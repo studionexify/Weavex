@@ -18,7 +18,7 @@ const ICONS = {
   sets: 'M16 5a11 11 0 1 0 0 22c3 0 1-4 3-5s8 1 8-6S22 5 16 5M11 13h.1M17 10h.1M10 19h.1', eye: 'M4 16c6-9 18-9 24 0-6 9-18 9-24 0zM16 13a3 3 0 1 0 .1 0', heat: 'M13 18V7a3 3 0 0 1 6 0v11a6 6 0 1 1-6 0z', limit: 'M5 22a11 11 0 1 1 22 0M16 22l5-7', base: 'M5 25h22M9 19h14M12 13h8', clock: 'M16 5a11 11 0 1 0 .1 0M16 10v6l4 3', machine: 'M6 27V5h20v22zM6 11h20M16 11v5M11 22h10',
 }
 export type IconName = keyof typeof ICONS
-export const Icon = ({ name }: { name: IconName }) => <svg viewBox="0 0 32 32" aria-hidden="true" className={`icon ${name}`}><path d={ICONS[name]} /></svg>
+export const Icon = ({ name }: { name: IconName }) => <svg viewBox="0 0 32 32" aria-hidden="true" className={`icon i-${name}`}><path d={ICONS[name]} /></svg>
 export const Title = ({ icon, children }: { icon: IconName; children: ReactNode }) => <h3><Icon name={icon} />{children}</h3>
 export const Tips = ({ items }: { items: ReactNode[] }) => <ul className="tips">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
 

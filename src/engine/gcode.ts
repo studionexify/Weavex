@@ -1,5 +1,5 @@
 import { type Design, MATERIALS } from './design.ts'
-import { type Toolpath, TRAVEL, beadArea, pace } from './path.ts'
+import { type Toolpath, TRAVEL, beadArea } from './path.ts'
 import { PRINTERS } from './printers.ts'
 import { type Vars, render } from './template.ts'
 
@@ -14,7 +14,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const P = d.print, pr = PRINTERS[P.printer], mat = MATERIALS[P.material], { pos, meta, flow, layerStart, layerSlot, stats } = path
   const [x0, y0, x1, y1] = stats.box
   const cx = pr.origin[0] + pr.bed[0] / 2 - (x0 + x1) / 2, cy = pr.origin[1] + pr.bed[1] / 2 - (y0 + y1) / 2
-  const area = beadArea(P.lw, P.lh), speed = pace(d)
+  const area = beadArea(P.lw, P.lh), speed = path.stats.speed
   const four = <T>(v: T) => [v, v, v, v]
   const count = Math.max(1, Math.round(FLUSH / 135)), flush = FLUSH / FILAMENT / count
   const first = layerSlot[0], used = [...new Set(layerSlot)].sort()

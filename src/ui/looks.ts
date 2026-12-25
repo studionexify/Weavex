@@ -2,7 +2,9 @@ import { type Color, type Design, type Pattern, type PatternType, type PuffType,
 import { fitGlass } from '../engine/glass.ts'
 import { type Motif, story } from './pictures.ts'
 
-interface Look { label: string; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: true }
+/** The container a design opens with: its flat sides, and full for one with a narrower base that fills more of the piece. */
+interface Hold { sides?: 4 | 6; full?: true }
+interface Look { label: string; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold }
 const on = (preset: string, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), ...more })
 const puffy = (preset: string, puff: PuffType, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), puff, ...PUFFS[puff].set, ...more })
 const pal = (a: string, b: string, c = '#2b2b30', d = '#e8b84a') => ({ palette: [a, b, c, d] })
@@ -26,9 +28,25 @@ const lamp = on('lantern', { height: 180, width: 112 }), tube = on('cylinder', {
 const cords = (label: string, shape: Shape, a: string, b: string, more: Partial<Stitch> = {}): Look => ({ label, shape, color: two(a, b), pattern: { type: 'all' }, stitch: { type: 'wave', count: Math.round(shape.width * 0.5), out: 1.8, width: 0.6, tall: 1, drift: 0, both: true, sides: 0.45, ...more } })
 /** One whole-wall stitch whose columns travel: crossing, combed, bunched. */
 const moves = (label: string, shape: Shape, color: Partial<Color>, stitch: Partial<Stitch>): Look => ({ label, shape, color, pattern: { type: 'all' }, stitch: { type: 'wave', width: 0.6, every: 1, tall: 1, drift: 0, ...stitch } })
-const glass = (l: Look): Look => ({ ...l, glass: true })
+const glass = (l: Look, how: Hold = {}): Look => ({ ...l, glass: how })
 /** Finished starting points. Each one opens as a normal design with every slider free. */
 export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
+  { label: 'With a glass inside', items: [
+    glass(moves('River glass', on('cylinder', { height: 200, width: 105 }), two('#2f7f9f', '#e4efe8'), { count: 56, out: 2, both: true, sides: 0.45, stream: 1.6, streamCount: 4, lift: 2, liftCount: 4, liftTurn: 0.5 })), glass(moves('Tulip sleeve', on('tulip', { height: 190, width: 125 }), melt('#7a1f3d', '#d6476b', '#f29a8e', '#fbe3cf'), { count: 80, out: 2.2, bunch: 0.8, bunchCount: 6, bunchTurn: 0.5 }), { full: true }),
+    glass(cords('Garden trumpet', on('trumpet', { height: 210, width: 135 }), '#3f8f5f', '#e8c24a', { count: 58, out: 2.2, sway: 3 }), { full: true }), glass(ribs('Milk drape', puffy('cylinder', 'drape', { height: 200, width: 115 }), one('#f3efe6'), { out: 0.7 })), glass(ribs('Cushion cooler', puffy('cylinder', 'cushions', { height: 170, width: 120 }), one('#c86b5a'))),
+    glass(moves('Square lantern', on('cylinder', { height: 170, width: 118, sides: 4, soft: 0.4 }), one('#e0a94a'), { count: 72, out: 2.4, cross: 12, climb: 1.2 }), { sides: 4 }), glass(moves('Twisted square', on('cylinder', { height: 200, width: 125, sides: 4, soft: 0.45, twist: 45 }), two('#22345e', '#d9a78a'), { count: 60, out: 2, both: true, sides: 0.45 })), glass(knit('Honeycomb hex', on('cylinder', { height: 180, width: 112, sides: 6, soft: 0.35 }), 'honeycomb', 9, '#e8a92e', '#4a3218'), { sides: 6 }),
+    glass(lines('Smoked glass', on('cylinder', { height: 220, width: 100 }), 'smoke', 14, 0.8, '#2f3138', '#d9dfe2')), glass(lines('Zebra tumbler', on('planter', { height: 160, width: 115 }), 'zebra', 13, 0.8, '#1f1d20', '#f2ece0'), { full: true }), glass(knit('Celtic holder', on('cylinder', { height: 190, width: 108 }), 'celtic', 9, '#1f5f4a', '#ead9a8')),
+    glass(moves('Tide pool', on('cylinder', { height: 180, width: 110, lobes: 6, lobeDepth: 0.06 }), melt('#0f3a5f', '#2f8fa8', '#a6dcd6', '#f7f5e8'), { count: 76, out: 2.4, lift: 2, liftCount: 6, liftTurn: 0.5, tie: 0.9 })), glass(moves('Candle well', on('cylinder', { height: 100, width: 110 }), one('#f0d3a8'), { type: 'keyhole', count: 52, out: 3.2, climb: 0.8 })), glass(moves('Bud vase sleeve', on('cylinder', { height: 230, width: 78, twist: 90, lobes: 5, lobeDepth: 0.06 }), one('#7a5fa0'), { count: 54, out: 1.6 })),
+    glass(moves('Fluted chalice', on('planter', { height: 175, width: 125 }), two('#b8322a', '#f4e4cf'), { count: 64, out: 2, both: true, sides: 0.4, bunch: 0.7, bunchCount: 7, bunchTurn: 0.6, bunchBoth: true }), { full: true }), glass(yarn('Woolly cooler', on('cylinder', { height: 150, width: 115 }), { type: 'curl', count: 60, out: 3.6, tall: 2, drift: 0.5 }, one('#efe7d8'))), glass(moves('Herringbone jug', on('cylinder', { height: 200, width: 112, swing: 12, swingCount: 2 }), one('#5f7f6a'), { count: 88, out: 1.8, climb: 1.6, climbWide: 2, sway: 3, swayCount: 2 })) ] },
+  { label: 'Both ways at once', items: [
+    moves('Ocean swell', tube, melt('#0f2f55', '#2370a0', '#7fc4d0', '#f3f7ee'), { count: 72, out: 2.2, lift: 3, liftCount: 5, liftTurn: 0.6, wavyRim: true, stream: 1.8, streamCount: 4 }), moves('Mountain rim', on('planter'), one('#6f6a78'), { count: 70, out: 2, lift: 4, liftCount: 6, liftForm: 'peaks', wavyRim: true }), moves('Colonnade', on('cylinder', { height: 170, width: 100 }), one('#ede3d0'), { count: 64, out: 2.2, lift: 3, liftCount: 8, liftForm: 'arches', wavyRim: true, bunch: 0.7, bunchCount: 8 }),
+    moves('Storm glass', on('classic'), two('#2a3a55', '#c8d6dc'), { count: 60, out: 2, both: true, sides: 0.45, lift: 2, liftCount: 6, liftForm: 'leaning', liftTurn: -0.6, tie: 0.5, sway: 3 }), moves('Chevron climb', on('jar'), one('#a8643c'), { count: 92, out: 1.8, climb: 1.8, climbWide: 2 }), moves('Tweed', tube, two('#5a4a3a', '#cdbb9a'), { count: 96, out: 1.6, climb: 2.6, climbWide: 4, moire: 4 }),
+    moves('Rope climb', on('spindle'), one('#d9c39a'), { count: 48, out: 2.6, climb: 1.4, sway: 5, swayCount: 1.5 }), moves('Climbing net', on('gourd'), one('#3f7f7a'), { count: 60, out: 2.2, cross: 14, climb: 1 }), moves('Sagging silk', on('trumpet'), melt('#4a1f4f', '#a8486f', '#e8a08f', '#fbe8d8'), { count: 70, out: 2.2, climb: -1.2, stream: 1.8, streamCount: 5 }),
+    moves('Flip side', on('monolith'), one('#c94f3f'), { count: 72, out: 2.6, lift: 2.5, liftCount: 6, liftBeat: 4, tie: 0.8 }), moves('Tidal lamp', on('dome'), one('#f3e2b8'), { count: 110, out: 2.6, lift: 2, liftCount: 7, liftTurn: 0.4, tie: 0.9, bunch: 0.5, bunchCount: 7, bunchTurn: -0.4 }), moves('Whirlpool', on('moonjar'), one('#2f6f9f'), { count: 90, out: 2.4, lift: 2.5, liftCount: 4, liftTurn: 1.5, tie: 0.9, sway: 6 }),
+    moves('Crown of waves', on('bowl', { height: 95 }), one('#d8a93a'), { count: 80, out: 2, lift: 4, liftCount: 7, liftForm: 'arches', wavyRim: true, cross: 6 }), moves('Woven wind', on('egg'), two('#3f8f7f', '#f0d9a8'), { count: 56, out: 2, cross: 10, lift: 2, liftCount: 5, liftTurn: 0.5 }), moves('Moiré tide', on('hourglass'), one('#8a7fb8'), { count: 80, out: 2.2, moire: 6, lift: 2.5, liftCount: 6, liftTurn: -0.5 }), moves('Eye of the storm', on('pebble', { height: 120 }), one('#55606a'), { count: 96, out: 1.8, stream: 3, streamCount: 6, streamUp: 2, lift: 2, liftCount: 6, liftBeat: 2 }) ] },
+  { label: 'Optical', items: [
+    knit('Bulging checks', tube, 'optic', 9, '#1f1d20', '#f4efe6'), knit('Bent stripes', on('monolith'), 'ribbonwave', 9, '#24407a', '#f1e4cd'), knit('Vortex', on('moonjar'), 'vortex', 10, '#c23b2a', '#f6e8d0'), knit('Guilloche', on('classic'), 'guilloche', 10, '#1f5f5a', '#f0e2b8'), knit('Celtic braid', on('jar'), 'celtic', 9, '#6b3a1f', '#ecd9b0'), knit('Interference checks', on('cylinder', { height: 200, width: 95 }), 'interfere', 9, '#3a2a5f', '#f0c6b8'),
+    knit('Kilim', on('planter'), 'kilim', 9, '#a8322a', '#f0dcb8'), knit('Starburst', on('gourd'), 'burst', 10, '#1c2f5a', '#f4c95d'), lines('Zebra', on('hourglass'), 'zebra', 13, 0.8, '#1a1a1c', '#f5f1e8'), lines('Flames', on('bulb'), 'flames', 12, 1, '#d8432a', '#f7c65a'), knit('Halftone', on('egg'), 'halftone', 8, '#e0564f', '#fbefdc'), lines('Lightning', on('reed', { width: 78 }), 'lightning', 11, 1, '#2b2350', '#f2d85a') ] },
   { label: 'Shaded lines', items: [
     lines('Cloud lines', lamp, 'clouds', 11, 0.32, '#1f3f6e', '#efe8dc'), lines('Ikat lamp', on('lantern', { height: 185, width: 115 }), 'ikat', 20, 0.6, '#1d5a45', '#efe6d3'),
     lines('Smoke', on('moonjar'), 'smoke', 14, 0.7, '#33343b', '#ece7de'), lines('Dunes', on('bulb'), 'dunes', 13, 0.7, '#c9713f', '#f6e3c5'), lines('Lagoon', on('egg'), 'water', 12, 0.6, '#0f6b78', '#e6f1ea'),
@@ -112,8 +130,8 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
 /** Printer settings are kept. */
 export function openLook(l: Look, now: Design): Design {
   const d = defaultDesign()
-  const next: Design = { ...d, name: l.label, shape: l.shape, stitch: { ...d.stitch, ...l.stitch }, pattern: { ...d.pattern, fade: 0, ...l.pattern }, color: { ...d.color, ...l.color }, print: now.print, glass: { ...now.glass, on: false } }
-  if (l.glass) next.glass = fitGlass(next)
+  const next: Design = { ...d, name: l.label, shape: l.shape, stitch: { ...d.stitch, ...l.stitch }, pattern: { ...d.pattern, fade: 0, ...l.pattern }, color: { ...d.color, ...l.color }, print: now.print, glass: { ...now.glass, on: false, foot: 1, sides: l.glass?.sides ?? 0 } }
+  if (l.glass) next.glass = fitGlass(next, l.glass.full)
   if (l.cast) next.pattern.image = story(l.cast, next)
   // thick lines need wider gaps
   next.stitch.count = Math.min(next.stitch.count, Math.floor((Math.PI * l.shape.width) / (now.print.lw * (l.stitch.type === 'line' ? 1.6 : 2.6))))

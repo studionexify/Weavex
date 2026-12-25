@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { MOTIONS, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { MOTIONS, RISES, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
 import { relief } from '../src/engine/relief.ts'
-import { steepest } from '../src/engine/shape.ts'
+import { outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
 import { beadArea, logoSpot, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
 import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
-import { fitGlass, liner } from '../src/engine/glass.ts'
+import { fitGlass, liner, tube } from '../src/engine/glass.ts'
 import { isTile, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
@@ -291,14 +291,14 @@ test('every starting shape can carry the logo, and a foot that cannot stops the 
 test('a container that fits stays clear of the wall, and prints to its own size', () => {
   const d = small(d => { d.shape = presetShape('classic'); d.print.loops = 3; d.color.mode = 'solid' }); d.glass = fitGlass(d)
   const { pos, meta, layerStart, stats } = makePath(d)
-  assert.ok(!stats.warnings.some(w => /glass/.test(w.text)))
+  assert.ok(!stats.warnings.some(w => /container/.test(w.text)))
   let near = Infinity
   for (let i = layerStart[4]; i < layerStart[stats.layers]; i++) if (meta[4 * i + 1] !== 65535) near = Math.min(near, Math.hypot(pos[3 * i], pos[3 * i + 1]) - d.print.lw / 2)
   assert.ok(near >= d.glass.width / 2 + d.glass.gap - 0.3, `${near} mm to the wall`)
   const tube = makePath(liner(d)).stats
   assert.ok(Math.abs(2 * tube.reach - 2 * d.print.lw - (d.glass.width - d.print.lw)) < 0.2 && tube.logo >= 30 && !tube.spiral)
   assert.match(makeGcode(liner(d), makePath(liner(d)), machine('u1')), /^G1 X/m)
-  assert.ok(makePath({ ...d, glass: { ...d.glass, width: d.glass.width + 10 } }).stats.warnings.some(w => /glass/.test(w.text)))
+  assert.ok(makePath({ ...d, glass: { ...d.glass, width: d.glass.width + 10 } }).stats.warnings.some(w => /container/.test(w.text)))
   assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).glass, d.glass)
 })
 
@@ -318,6 +318,49 @@ test('every toolpath motion closes its rings, stays in reach and survives a save
       assert.ok(Math.abs(turned - 2 * Math.PI) < 1e-3, `${id}: ring ${j} turns ${turned}`)
     }
     if (id !== 'straight' && mode === 'solid') assert.notDeepEqual(pos, plain, id)
+    assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).stitch, d.stitch)
+  }
+})
+
+test('a square or narrower container is measured by its own form, and the fullest fit holds more', () => {
+  const d = small(d => { d.shape = presetShape('trumpet'); d.shape.width = 140; d.color.mode = 'solid' })
+  const holds = (g: Design['glass']) => g.width ** 2 * (1 + g.foot + g.foot ** 2)
+  const straight = fitGlass(d), full = fitGlass(d, true)
+  assert.ok(straight.foot === 1 && full.foot < 1 && holds(full) > holds(straight))
+  for (const sides of [0, 4, 6]) {
+    const e = { ...d, glass: { ...full, sides } }; e.glass = fitGlass(e, true)
+    const { pos, meta, layerStart, stats } = makePath(e), base = 4 * d.print.lh, G = e.glass
+    assert.ok(!stats.warnings.some(w => /container/.test(w.text)) && makePath(liner(e)).stats.logo >= 30, `${sides}`)
+    // the wall keeps clear of the form at every height
+    for (let i = layerStart[4]; i < layerStart[stats.layers]; i++) if (meta[4 * i + 1] !== 65535) {
+      const o = outlines(tube(G), Math.min(1, Math.max(0, pos[3 * i + 2] - base) / G.height), 180)[0], r = Math.hypot(pos[3 * i], pos[3 * i + 1]), k = Math.round((Math.atan2(pos[3 * i + 1], pos[3 * i]) / Math.PI) * (o.length / 4)), q = 2 * ((k + o.length / 2) % (o.length / 2))
+      assert.ok(r - d.print.lw / 2 >= Math.hypot(o[q], o[q + 1]) + G.gap - 0.4, `${sides} sides: ${r}`)
+    }
+    const flat = outlines(tube(G), 1, 720)[0]; let w = Infinity
+    for (let i = 0; i < flat.length; i += 2) w = Math.min(w, Math.hypot(flat[i], flat[i + 1]))
+    assert.ok(Math.abs(2 * w - G.width) < 1, `${sides} sides: ${2 * w} for ${G.width}`)
+  }
+})
+
+test('up and down motion closes, clears the layer below, stays gentle and slows for the lifting axis', () => {
+  for (const { id, set } of RISES) for (const side of [{}, { sway: 4 }, { cross: 10 }, { stream: 2.4, streamCount: 4 }]) for (const necks of [1, 3]) {
+    const d = small(d => { d.color.mode = 'solid'; d.shape.necks = necks; d.pattern.type = 'all'; Object.assign(d.stitch, { type: 'wave', tall: 1, every: 1, drift: 0.5, out: 1.5, ...set, ...side }) })
+    const { pos, flow, meta, layerStart, stats } = makePath(d), name = `${id} ${JSON.stringify(side)} ${necks}`, lh = d.print.lh
+    let last: number[] = [], low = Infinity, high = -Infinity, off = 0
+    for (let j = 6; j < stats.layers; j++) {
+      const a = layerStart[j], b = layerStart[j + 1] - 1, now: number[] = [], flat = (j + 1) * lh
+      for (let i = a; i <= b; i++) {
+        off = Math.max(off, Math.abs(pos[3 * i + 2] - flat))
+        if (i < b && meta[4 * i + 2] !== TRAVEL) { const l = Math.hypot(pos[3 * i + 3] - pos[3 * i], pos[3 * i + 4] - pos[3 * i + 1]); if (l > 0.05) assert.ok(Math.abs(pos[3 * i + 5] - pos[3 * i + 2]) / l < 0.7, `${name}: climbs too steeply at ${j}`) }
+        if (necks === 1) now[Math.round(((Math.atan2(pos[3 * i + 1], pos[3 * i]) / (2 * Math.PI) + 1) % 1) * 720) % 720] = pos[3 * i + 2]
+      }
+      if (necks === 1) assert.ok(Math.abs(pos[3 * a + 2] - pos[3 * b + 2]) < 1e-3 || stats.spiral, `${name}: ring ${j} is open`)
+      for (const q in now) if (last[q] !== undefined) { low = Math.min(low, now[q] - last[q]); high = Math.max(high, now[q] - last[q]) }
+      last = now
+    }
+    if (necks === 1) assert.ok(low > 0.25 * lh && high < 1.75 * lh, `${name}: gap ${low} to ${high}`)
+    assert.ok(id === 'flat' ? off < lh + 0.01 : off > 0.05, `${name}: moves ${off} mm`)
+    assert.ok(stats.speed > 5 && stats.speed <= d.print.speed && flow.every(Number.isFinite), name)
     assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).stitch, d.stitch)
   }
 })

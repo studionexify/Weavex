@@ -41,7 +41,10 @@ export function fromJSON(raw: any): Design {
   const T = d.stitch
   T.cross = clamp(T.cross, -40, 40); T.moire = clamp(Math.round(T.moire), 0, 24); T.stream = clamp(T.stream, 0, 8); T.streamCount = clamp(Math.round(T.streamCount), 1, 16); T.streamUp = clamp(T.streamUp, 0, 8)
   T.bunch = clamp(T.bunch, 0, 1); T.bunchCount = clamp(Math.round(T.bunchCount), 1, 24); T.bunchTurn = clamp(T.bunchTurn, -3, 3)
+  T.lift = clamp(T.lift, 0, 6); T.liftCount = clamp(Math.round(T.liftCount), 1, 24); T.liftTurn = clamp(T.liftTurn, -3, 3); T.liftBeat = clamp(T.liftBeat, 0, 12); T.tie = clamp(T.tie, 0, 1); T.climb = clamp(T.climb, -4, 4); T.climbWide = clamp(Math.round(T.climbWide), 1, 8)
+  if (!['round', 'peaks', 'arches', 'leaning'].includes(T.liftForm)) T.liftForm = 'round'
   const G = d.glass
+  G.foot = clamp(G.foot, 0.4, 1); if (![0, 4, 6].includes(G.sides)) G.sides = 0
   G.width = clamp(G.width, 20, 300); G.height = clamp(G.height, 20, 476); G.gap = clamp(G.gap, 0, 10); G.loops = clamp(Math.round(G.loops), 1, 6); G.slot = clamp(Math.round(G.slot), 0, 3)
   d.pattern.size = clamp(d.pattern.size, 1, 60)
   const P = d.print

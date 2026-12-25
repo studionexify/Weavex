@@ -64,7 +64,7 @@ h3{margin:8px 0 -4px;font:600 17px/1.3 Gabarito,Figtree,system-ui,sans-serif;dis
 
 .choice.art canvas{width:66px;height:60px}
 .gallery{display:grid;gap:10px;min-width:0}
-.loops{display:grid;gap:10px}.loops h3{margin-bottom:0}.loops .choice{display:grid;grid-template-columns:repeat(6,1fr)}.loops .choice button{padding:0}
+.stack{display:grid;gap:14px}.stack h3,.stack p{margin:0}.loops{display:grid;gap:10px}.loops h3{margin-bottom:0}.loops .choice{display:grid;grid-template-columns:repeat(6,1fr)}.loops .choice button{padding:0}
 
 .slider{display:grid;grid-template-columns:1fr auto;align-items:baseline}
 .slider label{font-size:15px}

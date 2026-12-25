@@ -2,6 +2,7 @@ export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block'
 export type PatternType = typeof PATTERN_GROUPS[number]['items'][number][0]
 export type PuffType = 'none' | 'pillows' | 'drops' | 'capsules' | 'belts' | 'bubbles' | 'quilt' | 'rope' | 'petals' | 'weave' | 'folds' | 'dimples' | 'studs' | 'rings' | 'pebbles' | 'hearts' | 'skull' | 'face' | 'picture'
   | 'hexes' | 'bricks' | 'stars' | 'leaves' | 'shells' | 'waves' | 'arches' | 'spikes' | 'ripples' | 'columns' | 'crystal' | 'lattice' | 'blooms' | 'drape' | 'grain' | 'pearls' | 'lozenge' | 'fins' | 'plait' | 'cushions' | 'ruffles'
+export type RiseForm = 'round' | 'peaks' | 'arches' | 'leaning'
 export type ColorMode = 'solid' | 'stripes' | 'duet' | 'blend' | 'mosaic' | 'sunset'
 export type PrinterId = 'u1' | 'a1' | 'p1s' | 'n4m'
 export type Material = 'PLA' | 'PETG' | 'TPU'
@@ -43,6 +44,10 @@ export interface Stitch {
   both: boolean
   /** Extra plastic where a line is pushed out, so it swells: 0.5 is half as much again. */
   extra: number
+  /** The up-and-down wave: its form, turns round the piece from foot to top, how often it flips over, and how much shorter stitches get in its valleys. */
+  liftForm: RiseForm; liftTurn: number; liftBeat: number; tie: number
+  /** Height each cord climbs above its edges in mm, below 0 to sag, and how many cords share one climb. */
+  climb: number; climbWide: number
   /** In two-tone, how far the two colours stand beside each other, 0..1 stitch, so each side of a cord shows its own colour. */
   sides: number
   /** Columns that sway from side to side on their way up: how many stitches wide, and how often. */
@@ -81,8 +86,8 @@ export interface Print {
   /** Limits the user set, kept per printer: 'n4m.tip', 'n4m.wide', 'n4m.PLA.flow'. */
   machines: Record<string, number>
 }
-/** A straight container that stands inside. Width is its outside in mm, gap the free space all round. Loops and slot are for printing one. */
-export interface Glass { on: boolean; width: number; height: number; gap: number; loops: number; slot: number }
+/** A container that stands inside. Width is its outside at the rim in mm, foot the base width against it, sides 0 for round, gap the free space all round. Loops and slot are for printing one. */
+export interface Glass { on: boolean; width: number; height: number; foot: number; sides: number; gap: number; loops: number; slot: number }
 export interface Design {
   v: 1; name: string; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass
 }
@@ -213,6 +218,13 @@ export const MATERIALS: Record<Material, { nozzle: number; bed: number; density:
 }
 
 const STILL = { sway: 0, swayCount: 1, cross: 0, moire: 0, stream: 0, streamCount: 6, streamUp: 1, bunch: 0, bunchCount: 8, bunchTurn: 0, bunchBoth: false }
+const FLAT = { lift: 0, liftCount: 6, wavyRim: false, liftForm: 'round' as RiseForm, liftTurn: 0, liftBeat: 0, tie: 0, climb: 0, climbWide: 1 }
+/** Ways the nozzle rises and falls. Any of them goes with any of the sideways motions. */
+export const RISES = ([
+  ['flat', 'Level', {}], ['waves', 'Rolling', { lift: 2.5, liftCount: 5, wavyRim: true }], ['travel', 'Travelling', { lift: 2.5, liftCount: 5, liftTurn: 0.6 }], ['tide', 'Tide', { lift: 2.5, liftCount: 5, liftTurn: 0.5, tie: 0.9 }],
+  ['peaks', 'Peaks', { lift: 3, liftCount: 6, liftForm: 'peaks', wavyRim: true }], ['arches', 'Arches', { lift: 2.5, liftCount: 8, liftForm: 'arches', wavyRim: true }], ['flip', 'Flipping', { lift: 2.5, liftCount: 6, liftBeat: 3, tie: 0.5 }], ['storm', 'Storm', { lift: 2, liftCount: 6, liftForm: 'leaning', liftTurn: -0.5, tie: 0.6, climb: 0.8 }],
+  ['climb', 'Climbing cords', { climb: 1.2 }], ['sag', 'Sagging cords', { climb: -1.2 }], ['chevron', 'Chevrons', { climb: 1.8, climbWide: 2 }], ['tweed', 'Tweed', { climb: 2.6, climbWide: 4 }],
+] as [string, string, Partial<Stitch>][]).map(([id, label, set]) => ({ id, label, set: { ...FLAT, ...set } }))
 /** Ways the columns travel up the piece. Each one starts from straight columns. */
 export const MOTIONS = ([
   ['straight', 'Straight', {}], ['sway', 'Sway', { sway: 4 }], ['cross', 'Crossing', { cross: 10 }], ['moire', 'Moiré', { moire: 7 }], ['spun', 'Spun moiré', { moire: 6, bunch: 0.4, bunchCount: 6, bunchTurn: 0.5 }],
@@ -224,14 +236,14 @@ export const defaultDesign = (): Design => ({
   v: 1,
   name: 'Sage scatter',
   shape: presetShape('cylinder'),
-  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6, wavyRim: false, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0, sides: 0, ...STILL },
+  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, ...FLAT, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0, sides: 0, ...STILL },
   pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
   color: {
     mode: 'duet', palette: ['#5f8f7b', '#f3ead2', '#c9472f', '#a89a3c'], a: 0, b: 1,
     stripes: [{ slot: 1, h: 40 }, { slot: 2, h: 8 }, { slot: 3, h: 6 }, { slot: 0, h: 10 }],
   },
   bands: [],
-  glass: { on: false, width: 60, height: 180, gap: 1.5, loops: 3, slot: 1 },
+  glass: { on: false, width: 60, height: 180, foot: 1, sides: 0, gap: 1.5, loops: 3, slot: 1 },
   print: {
     printer: 'u1', material: 'PLA', lh: 0.3, lw: 0.6, speed: 45, floor: 4,
     loops: 1, brim: 0, tower: true, nozzle: 220, bed: 65,
@@ -259,6 +271,7 @@ export const PATTERN_GROUPS = [
     ['shimmer', 'Shimmer'], ['feather', 'Feather'], ['mist', 'Mist'], ['dashes', 'Dashes'], ['pools', 'Pools'], ['tide', 'Tide'], ['silk', 'Silk'], ['agate', 'Agate'], ['marble', 'Marble'], ['ripples', 'Ripples']] },
   { label: 'Geometric', items: [['diamonds', 'Diamonds'], ['chevron', 'Chevron'], ['honeycomb', 'Honeycomb'], ['triangles', 'Triangles'], ['cubes', 'Cubes'], ['herring', 'Herringbone'], ['argyle', 'Argyle'], ['nested', 'Nested'], ['net', 'Net'], ['zigzag', 'Zigzag'], ['maze', 'Maze'], ['loops', 'Loops'],
     ['targets', 'Targets'], ['pinwheel', 'Pinwheel'], ['pills', 'Pills'], ['ogee', 'Ogee'], ['circles', 'Circles'], ['bricks', 'Bricks'], ['peaks', 'Peaks'], ['key', 'Greek key']] },
+  { label: 'Optical', items: [['optic', 'Bulging checks'], ['ribbonwave', 'Bent stripes'], ['vortex', 'Vortex'], ['guilloche', 'Guilloche'], ['celtic', 'Celtic braid'], ['interfere', 'Interference'], ['kilim', 'Kilim'], ['burst', 'Starburst'], ['zebra', 'Zebra'], ['flames', 'Flames'], ['halftone', 'Halftone'], ['lightning', 'Lightning']] },
   { label: 'Woven and knit', items: [['stitches', 'Knit'], ['cable', 'Cable'], ['seed', 'Seed stitch'], ['ribbing', 'Ribbing'], ['weave2', 'Over under'], ['basket', 'Basket'], ['plaid', 'Plaid'], ['tartan', 'Tartan'], ['hounds', 'Houndstooth'], ['waveblock', 'Twill'], ['lace', 'Lace'], ['crosses', 'Crosses']] },
   { label: 'Nature', items: [['leaves', 'Leaves'], ['fern', 'Ferns'], ['vines', 'Vines'], ['daisies', 'Daisies'], ['tulips', 'Tulips'], ['grass', 'Grass'], ['trees', 'Trees'], ['shrooms', 'Mushrooms'], ['scales', 'Scales'], ['fans', 'Fans'], ['shells', 'Shells'], ['teardrops', 'Teardrops'],
     ['pebbles', 'Pebbles'], ['crackle', 'Crackle'], ['leopard', 'Leopard'], ['bubbles', 'Bubbles']] },

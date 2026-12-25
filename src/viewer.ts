@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { type Design, PAINT } from './engine/design.ts'
+import { type Design, type Glass, PAINT } from './engine/design.ts'
+import { tube } from './engine/glass.ts'
+import { outlines } from './engine/shape.ts'
 import type { Toolpath } from './engine/path.ts'
 
 /**
@@ -116,8 +118,7 @@ export class Viewer {
     this.bed = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8c4a4e, transparent: true, opacity: 0.4 }))
     this.bed.position.z = -0.1; this.bed.visible = false
     const pane = new THREE.MeshBasicMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), edge = new THREE.MeshBasicMaterial({ color: 0xf4ffff, transparent: true, opacity: 0.75 })
-    const rim = new THREE.TorusGeometry(1, 0.012, 8, 96), top = new THREE.Mesh(rim, edge); top.position.z = 1
-    this.glass.add(new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), pane), top); this.glass.visible = false
+    this.glass.add(new THREE.Mesh(new THREE.BufferGeometry(), pane), new THREE.Mesh(new THREE.BufferGeometry(), edge), new THREE.Mesh(new THREE.BufferGeometry(), edge)); this.glass.visible = false
     this.scene.add(this.table, this.shade, this.bed, this.glass)
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host)
     this.resize(); this.loop()
@@ -190,8 +191,20 @@ export class Viewer {
     } else this.orbit.target.z = path.stats.top * 0.42
     this.dirty = true
   }
-  setGlass(size: { width: number; height: number } | null, z: number) {
-    this.glass.visible = !!size; if (size) { this.glass.scale.set(size.width / 2, size.width / 2, size.height); this.glass.position.z = z }
+  private peek = 0
+  /** The container shows through the wall for a moment, so a short one can be seen while it changes. */
+  setGlass(g: Glass | null, z: number) {
+    this.glass.visible = !!g
+    if (g) {
+      const s = tube(g), [low, top] = [0, 1].map(t => outlines(s, t, 96)[0]), n = top.length / 2, [pane, ...rims] = this.glass.children as THREE.Mesh[]
+      const at = (o: Float32Array, i: number, h: number) => new THREE.Vector3(o[2 * (i % n)], o[2 * (i % n) + 1], h), up = Array.from({ length: n }, (_, i) => at(top, i, g.height))
+      const side = up.flatMap((p, i) => { const a = at(low, i, 0), b = at(low, i + 1, 0), q = up[(i + 1) % n]; return [a, b, q, a, q, p] })
+      pane.geometry.dispose(); pane.geometry = new THREE.BufferGeometry().setFromPoints(side)
+      rims.forEach((rim, k) => { rim.geometry.dispose(); rim.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(k ? up.map((_, i) => at(low, i, 0)) : up, true), n, 0.6, 6, true) })
+      const through = (on: boolean) => { for (const m of [pane, ...rims]) { (m.material as THREE.Material).depthTest = !on; m.renderOrder = on ? 2 : 0 } this.dirty = true }
+      through(true); clearTimeout(this.peek); this.peek = window.setTimeout(() => through(false), 1800)
+      this.glass.position.z = z
+    }
     this.dirty = true
   }
   /** Shows the piece printed up to this fraction of its layers. */

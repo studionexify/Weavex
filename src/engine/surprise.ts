@@ -1,4 +1,4 @@
-import { type Design, type PatternType, type PuffType, type StitchType, PATTERNS, PATTERN_GROUPS, MOTIONS, PUFFS, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
+import { type Design, type PatternType, type PuffType, type StitchType, PATTERNS, PATTERN_GROUPS, MOTIONS, PUFFS, RISES, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
 import { logoSpot } from './path.ts'
 import { steepest } from './shape.ts'
 
@@ -39,7 +39,7 @@ export function surprise(seed: number, now: Design): Design {
     type: pick<StitchType>(['bead', 'bead', 'wave', 'zigzag', 'loop', 'block', 'spike', 'shell', 'twin', 'arch', 'curl', 'cup', 'fringe', 'stair', 'keyhole', 'eight', 'hook', 'leaf', 'crown', 'pulse']), out: Math.round(between(1, 2.8) * 10) / 10,
     count: Math.round((d.shape.width * between(0.7, 1.15)) / 2) * 2, width: between(0.5, 0.85), drift: pick([0, 0.1, 0.25, 0.5]), every: 1, tall: pick([1, 2, 3, 4]),
     grow: maybe(0.3, () => between(-0.8, 0.8)), swell: maybe(0.25, () => between(0.4, 1)), swellCount: Math.floor(between(1, 5)), jitter: maybe(0.15, () => between(0.2, 0.6)), alt: maybe(0.15, () => between(0.3, 0.8)),
-    slant: maybe(0.25, () => between(-1, 1)), ...pick(r() < 0.45 ? MOTIONS : [MOTIONS[0]]).set, flip: r() < 0.5,
+    slant: maybe(0.25, () => between(-1, 1)), ...pick(r() < 0.45 ? MOTIONS : [MOTIONS[0]]).set, ...pick(r() < 0.35 ? RISES : [RISES[0]]).set, flip: r() < 0.5,
   })
   Object.assign(d.pattern, {
     type: pick<PatternType>(PATTERNS.map(x => x[0]).filter(x => x !== 'image')), density: between(0.35, 0.7),

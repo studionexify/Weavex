@@ -23,6 +23,7 @@ npm run build  # one self-contained dist/index.html
 | `glass.ts` | Room for a container inside, and the container as a printable design |
 | `design.ts` | What a design holds, and the libraries: shapes, stitches, `MOTIONS` (how columns travel) and patterns |
 | `path.ts` | The nozzle path, layer by layer, plus time, weight and warnings |
+| `rise.ts` | Up and down motion: wave forms, climbing cords, and the limits that keep the nozzle clear |
 | `gcode.ts`, `template.ts` | Writes G-code, filling in the vendor templates in `src/machines` |
 | `printers.ts` | Bed sizes and limits |
 | `viewer.ts` | 3D preview, layer view and picking a spot to paint |

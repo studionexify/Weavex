@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { type Band, type Design, type Material, type PrinterId, MATERIALS, MOTIONS, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { type Band, type Design, type Material, type PrinterId, MATERIALS, MOTIONS, RISES, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { type Toolpath, TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
-import { fitGlass, liner, room } from '../engine/glass.ts'
+import { fitGlass, liner, room, tube } from '../engine/glass.ts'
+import { outlines } from '../engine/shape.ts'
 import { isTile } from '../engine/pattern.ts'
 import { isSingle } from '../engine/relief.ts'
 import { PALETTES } from '../engine/surprise.ts'
@@ -54,24 +55,29 @@ function WallLoops({ d }: { d: Design }) {
 const raised = (s: Design['shape']) => Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('puff')))
 
 type Save = (kind: 'gcode' | '3mf', inside?: boolean) => void
+const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
 function GlassInside({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Save }) {
   const g = d.glass, set = (x: Partial<Design['glass']>, key = '') => commit({ ...d, glass: { ...g, ...x } }, key && `glass.${key}`)
-  const free = room(d).width, fits = free >= g.width + 2 * g.gap, bambu = PRINTERS[d.print.printer].flavor === 'bambu', tall = PRINTERS[d.print.printer].bed[2] - 6
+  const free = Math.floor(room(d).width), fits = free >= g.width, bambu = PRINTERS[d.print.printer].flavor === 'bambu', tall = PRINTERS[d.print.printer].bed[2] - 6
   const stop = !logoSpot(liner(d)).fits
   return <>
     <Toggle label="Put a container inside" note="Holds water, so the printed piece stays dry." on={g.on} onChange={on => commit({ ...d, glass: on ? fitGlass(d) : { ...g, on } })} />
     {g.on && <>
-      <p role="status">{fits ? `Fits. This piece has room for up to ${Math.floor(free - 2 * g.gap)} mm.` : free < 24 ? 'A straight container cannot get in here. Open up the neck, or choose another shape.' : `Too wide. This piece has room for ${Math.floor(free - 2 * g.gap)} mm.`}</p>
-      <Slider label="Container width" value={g.width} min={20} max={200} step={0.5} unit=" mm" onChange={width => set({ width }, 'w')} />
+      <p role="status">{fits ? `Fits. There is room for up to ${free} mm. It holds about ${litres(d)}.` : free < 20 ? 'A straight container cannot get in here. Open up the neck, or choose another shape.' : `Too wide. There is room for ${free} mm at this form and height.`}</p>
+      <Choice label="Container form" value={String(g.sides)} options={[{ id: '0', label: 'Round' }, { id: '4', label: 'Square' }, { id: '6', label: 'Six sides' }]} onPick={v => set({ sides: Number(v) })} />
+      <Slider label="Container width" value={g.width} min={20} max={300} step={0.5} unit=" mm" onChange={width => set({ width }, 'w')} />
+      <Slider label="Base width" value={Math.round(g.width * g.foot * 2) / 2} min={Math.ceil(g.width * 0.4)} max={g.width} step={0.5} unit=" mm" home={g.width} onChange={w => set({ foot: clamp(w / g.width, 0.4, 1) }, 'b')} />
       <Slider label="Container height" value={g.height} min={20} max={tall} unit=" mm" onChange={height => set({ height }, 'h')} />
       <Slider label="Free space all round" value={g.gap} min={0.5} max={8} step={0.1} unit=" mm" home={1.5} onChange={gap => set({ gap }, 'g')} />
-      <button className="soft" onClick={() => commit({ ...d, glass: fitGlass(d) })}><Icon name="size" />Fit it to this piece</button>
-      <Title icon="print">No glass? Print the container</Title>
+      <div className="row"><button className="soft" onClick={() => commit({ ...d, glass: fitGlass(d) })}><Icon name="size" />Fit straight</button>
+        <button className="soft" onClick={() => commit({ ...d, glass: fitGlass(d, true) })}><Icon name="glass" />Fit fullest</button></div>
+      <More groups={[{ id: 'own', icon: 'print', label: 'No glass? Print the container', hint: 'A separate file, the same size', body: <>
       <Slider label="Container wall loops" value={g.loops} min={1} max={6} home={3} onChange={loops => set({ loops }, 'l')} />
       <div className="pair"><span>Colour</span><Spools d={d} label="Container colour" value={g.slot} onPick={slot => set({ slot })} /></div>
       {stop && <ul className="notes"><li className="stop">Too narrow to print: the Nexify logo needs a base about 40 mm wide.</li></ul>}
       <button className="main" disabled={busy || stop} onClick={() => onSave(bambu ? '3mf' : 'gcode', true)}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save container G-code'}</button>
       <Tips items={['It is a separate file, and carries the logo too.', 'Fill it and leave it overnight on a tray before you trust it with water.', 'PETG and 3 or more loops hold water best.']} />
+      </> }]} />
     </>}
   </>
 }
@@ -88,10 +94,10 @@ export function ShapeStep({ d, say, busy, onSave }: { d: Design; say: (s: string
     <Title icon="size">Size</Title>
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
     <WallLoops d={d} />
+    <section className="stack"><Title icon="glass">Container inside</Title><GlassInside d={d} busy={busy} onSave={onSave} /></section>
     <Title icon="pen">Make it your own</Title>
     <More groups={[
       { id: 'raised', icon: 'raised', label: 'Raised forms', hint: 'Pillows, petals, words, faces', now: s.puff === 'none' ? '' : PUFFS[s.puff].label, body: <Raised d={d} say={say} /> },
-      { id: 'glass', icon: 'glass', label: 'Container inside', hint: 'For a glass, or print your own', now: d.glass.on ? `${d.glass.width} mm` : '', body: <GlassInside d={d} busy={busy} onSave={onSave} /> },
       { id: 'draw', icon: 'pen', label: 'Draw the side', hint: 'Drag the outline by hand', body: <><p>Drag the beads to pull the outline in or out.</p><ProfileEditor shape={s} onChange={pts => patch('shape', { pts }, 'pts')} /></> },
       { id: 'curve', icon: 'curve', label: 'Curves', hint: 'Foot, top, waist, lip, bulges', body: rows('shape', s, [
         pct('foot', 'Foot', 0.4, 1.6, 1), pct('top', 'Top', 0.4, 1.6, 1), pct('bellyPos', 'Belly height', 0.1, 0.9, 0.4), pct('neck', 'Waist', 0, 0.5), pct('neckPos', 'Waist height', 0.1, 0.95, 0.75),
@@ -109,7 +115,7 @@ export function ShapeStep({ d, say, busy, onSave }: { d: Design; say: (s: string
 }
 
 export function StitchStep({ d }: { d: Design }) {
-  const s = d.stitch, motion = MOTIONS.find(m => Object.entries(m.set).every(([k, v]) => s[k as keyof typeof s] === v))
+  const s = d.stitch, same = (m: { set: object }) => Object.entries(m.set).every(([k, v]) => s[k as keyof typeof s] === v), motion = MOTIONS.find(same), rise = RISES.find(same)
   return <>
     <Title icon="stitch">Stitch</Title>
     <Choice label="Stitch" value={s.type} options={STITCHES.map(([id, label]) => ({ id, label, art: <StitchArt type={id} width={s.width} /> }))} onPick={type => patch('stitch', type === 'line' ? { type, extra: s.extra || 0.6, out: Math.min(s.out, Math.round(d.print.lw * 7) / 10), count: Math.max(s.count, 140), tall: 1, drift: 0 } : { type })} />
@@ -118,9 +124,12 @@ export function StitchStep({ d }: { d: Design }) {
     <Title icon="size">Size and spacing</Title>
     {rows('stitch', s, [['out', 'How far out', 0, 8, 0.1, ' mm'], ['count', 'How many around', 12, 240, 1], ['tall', 'How tall', 1, 12, 1, ' layers', 1, 3], ['drift', 'Shift each row', 0, 1, 0.01, '%', 100, 0] as Row, pct('extra', 'Extra plastic outside', 0, 1.5)])}
     {s.extra > 0 && <Tips items={[`The line swells up to ${(d.print.lw * (1 + s.extra)).toFixed(2)} mm wide where it comes out.`, 'That gives the soft shading.']} />}
-    <Title icon="move">Toolpath motion</Title>
-    <Choice label="Toolpath motion" value={motion?.id ?? null} options={MOTIONS} onPick={id => patch('stitch', MOTIONS.find(m => m.id === id)!.set)} />
-    {motion?.id !== 'straight' && (d.pattern.type !== 'all' || s.tall > 1) && <><Tips items={['Motions show best when every layer stitches.']} />
+    <Title icon="move">Sideways motion</Title>
+    <Choice label="Sideways motion" value={motion?.id ?? null} options={MOTIONS} onPick={id => patch('stitch', MOTIONS.find(m => m.id === id)!.set)} />
+    <Title icon="wave">Up and down motion</Title>
+    <Choice label="Up and down motion" value={rise?.id ?? null} options={RISES} onPick={id => patch('stitch', RISES.find(m => m.id === id)!.set)} />
+    <Tips items={['Pick one of each. They work together.']} />
+    {(motion?.id !== 'straight' || rise?.id !== 'flat') && (d.pattern.type !== 'all' || s.tall > 1) && <><Tips items={['Motions show best when every layer stitches.']} />
       <button className="soft" onClick={() => commit({ ...d, pattern: { ...d.pattern, type: 'all', also: 'none' }, stitch: { ...s, type: s.type === 'line' ? 'wave' : s.type, tall: 1, every: 1, drift: 0, out: Math.max(s.out, 1.8) } })}><Icon name="ready" />Show it on the whole piece</button></>}
     <Title icon="pen">Make it your own</Title>
     <More groups={[
@@ -132,8 +141,10 @@ export function StitchStep({ d }: { d: Design }) {
         <Toggle label="Turn the lean each row" note="With some sideways lean, this looks knitted." on={s.flip} onChange={flip => patch('stitch', { flip })} /></> },
       { id: 'sway', icon: 'move', label: 'Swaying cords', hint: 'Columns wind from side to side', now: s.sway ? 'On' : '', body: rows('stitch', s, [['sway', 'Sway', -12, 12, 0.1, ' stitches', 1, 0], ['swayCount', 'Sways up the piece', 0.5, 6, 0.5, '', 1, 1]]) },
       { id: 'vary', icon: 'vary', label: 'Long and short', hint: 'Change the length up the piece', body: rows('stitch', s, [pct('grow', 'Longer towards the top', -1, 1), pct('swell', 'Swell in waves', 0, 1), ['swellCount', 'Swells', 1, 12, 1, '', 1, 3], pct('alt', 'Every other one shorter', 0, 1), pct('jitter', 'Uneven, by chance', 0, 1)]) },
-      { id: 'up', icon: 'wave', label: 'Up and down', hint: 'The nozzle rises and falls', now: s.lift ? `${s.lift} mm` : '', body: <><p>The nozzle rises and falls while it goes round. Weavex keeps it clear of the layer below.</p>{rows('stitch', s, [['lift', 'Lift', 0, 6, 0.1, ' mm', 1, 0], ['liftCount', 'Waves around', 1, 24, 1]])}
+      { id: 'up', icon: 'wave', label: 'Rolling layers', hint: 'Whole layers rise and fall', now: s.lift ? `${s.lift} mm` : '', body: <><p>The nozzle rises and falls while it goes round. Weavex keeps it clear of the layer below.</p>{rows('stitch', s, [['lift', 'Lift', 0, 6, 0.1, ' mm', 1, 0], ['liftCount', 'Waves around', 1, 24, 1], ['liftTurn', 'Travel around the piece', -3, 3, 0.05, ' turns', 1, 0], ['liftBeat', 'Flips up the piece', 0, 12, 1, '', 1, 0], pct('tie', 'Shorter stitches in the valleys', 0, 1)])}
+        <Choice label="Wave form" value={s.liftForm} options={[{ id: 'round', label: 'Round' }, { id: 'peaks', label: 'Peaks' }, { id: 'arches', label: 'Arches' }, { id: 'leaning', label: 'Leaning' }]} onPick={liftForm => patch('stitch', { liftForm })} />
         <Toggle label="Wavy rim" note="Keeps the waves right up to the top edge." on={s.wavyRim} onChange={wavyRim => patch('stitch', { wavyRim })} /></> },
+      { id: 'climb', icon: 'above', label: 'Climbing cords', hint: 'Each cord rises or sags by itself', now: s.climb ? `${s.climb} mm` : '', body: <>{rows('stitch', s, [['climb', 'Climb', -4, 4, 0.1, ' mm', 1, 0], ['climbWide', 'Cords in one climb', 1, 8, 1, '', 1, 1]])}<Tips items={['Below 0 the cords sag instead.', 'Weavex keeps the climb gentle, so many cords climb less.']} /></> },
       { id: 'rhythm', icon: 'rhythm', label: 'Rhythm', hint: 'Plain layers between stitches', body: takesTurns(d.color.mode) ? <p>Two-tone colour already takes turns: one layer stitches, the next sits back.</p> : rows('stitch', s, [['every', 'Stitch every … layers', 1, 12, 1, '', 1, 1]]) },
     ]} />
   </>
@@ -274,7 +285,7 @@ export const freshPrint = (p: Design['print']): Design['print'] => ({ ...default
 
 export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
-  const area = beadArea(p.lw, p.lh), real = pace(d), two = (v: number) => Math.round(v * 100) / 100
+  const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d), two = (v: number) => Math.round(v * 100) / 100
   const limit = (key: string, v: number, set: Partial<Design['print']>) => patch('print', { ...set, machines: { ...p.machines, [`${p.printer}.${key}`]: v } }, key)
   return <>
     {s && <dl><div><dt><Icon name="clock" />Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt><Icon name="loops" />Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt><Icon name="colour" />Colour changes</dt><dd>{s.changes}</dd></div></dl>}

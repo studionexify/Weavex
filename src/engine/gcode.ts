@@ -93,7 +93,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     if (layerSlot[j] !== slot) {
       const next = layerSlot[j]
       pull(pr.toolRetract); held[slot] = retracted
-      Object.assign(vars, flush(slot, next), { previous_extruder: slot, next_extruder: next, current: next, max_layer_z: top, layer_z: (j + 1) * P.lh, layer_num: j, toolchange_count: ++swaps })
+      Object.assign(vars, flush(slot, next), { previous_extruder: slot, next_extruder: next, current: next, max_layer_z: top, layer_z: path.layerTop[j], layer_num: j, toolchange_count: ++swaps })
       say(render(tpl.change, vars)); say('G90'); say('M83'); say('G92 E0')
       if (P.printer === 'u1') { retracted = held[next] } else retracted = pr.toolRetract
       slot = next; F = 0; jump = true

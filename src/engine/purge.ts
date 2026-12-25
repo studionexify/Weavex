@@ -20,7 +20,7 @@ export function flushed(from: string, to: string, held: number) {
 }
 
 export type Line = [number, number][]
-/** A square tower with a rib on each corner. area is the cross-section of a line, tall the height of the last colour change. */
+/** A square tower with a rib on each corner. area is the cross-section of the thinnest line that primes, tall the height of the last colour change. */
 export function towerShape(lw: number, area: number, tall: number, brim: number) {
   const w = Math.sqrt((PRIME * GAP * lw) / area), b = w / 2 + 0.9 * lw, r = Math.min(RIB, b) / 2
   const i = Math.max(1, STEADY.findIndex(s => s[0] >= tall)), [[h0, d0], [h1, d1]] = [STEADY[i - 1], STEADY[i]]
@@ -46,8 +46,8 @@ export function towerShape(lw: number, area: number, tall: number, brim: number)
   return {
     reach: tip + r / Math.SQRT2 + rings * lw * Math.SQRT2 + lw,
     /** What a layer lays down. A new colour is primed first, so the wall and the piece only get clean plastic. */
-    layer: (j: number, change: boolean): Line[] => j === 0
+    layer: (j: number, change: boolean, bead: number): Line[] => j === 0
       ? [...Array.from({ length: rings }, (_, i) => wall((rings - i) * lw)), wall(), zigzag(lw, false)]
-      : [zigzag(change ? GAP * lw : 4 * GAP * lw, j % 2 === 1), wall()],
+      : [zigzag(change ? (w * w * bead) / PRIME : 4 * GAP * lw, j % 2 === 1), wall()],
   }
 }

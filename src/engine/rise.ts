@@ -1,6 +1,7 @@
 import { type Design, type RiseForm, type Stitch } from './design.ts'
 import { SWAY_RATE, swayAt } from './motion.ts'
 import { profile } from './shape.ts'
+import type { Plan } from './support.ts'
 
 const TAU = Math.PI * 2
 // shortcut: one careful guess for all four printers, not measured; raise it per printer after a real print
@@ -23,8 +24,8 @@ export const waveAt = (T: Stitch, u: number, t: number, waves = Math.round(T.lif
  * a layer never gets thinner than 0.45 or thicker than 1.55 of its height, so the nozzle clears what is below,
  * and the line never climbs steeper than about 30 degrees, so the side of the nozzle does too.
  */
-export function rising(d: Design, L: number, floor: number, cords: number, comb: { most: number }) {
-  const { shape: S, stitch: T } = d, lh = d.print.lh, split = S.necks > 1 || S.legs > 1
+export function rising(d: Design, { L: layers, top, H, mid, at: section }: Plan, floor: number, cords: number, comb: { most: number }) {
+  const { shape: S, stitch: T } = d, lh = d.print.lh, L = H / lh, split = S.necks > 1 || S.legs > 1 // in whole layers: thinner ones move less, in step with their height
   let slim = Infinity
   for (let i = 0; i <= 20; i++) slim = Math.min(slim, profile(S, i / 20))
   if (split) slim *= 0.35
@@ -40,12 +41,12 @@ export function rising(d: Design, L: number, floor: number, cords: number, comb:
   const steep = FORMS[T.liftForm][0]
   const lift = up ? Math.min(T.lift, 6, slope / waves / steep, turn ? (step * L) / (TAU * waves * turn * steep) : 6, beat ? (step * L) / (Math.PI * beat) : 6) : 0
   const climb = climbs ? Math.min(Math.abs(T.climb), 4, (2 * slope * squeeze) / groups, wander ? step / (Math.PI * wander) : 4) : 0
-  const at = (z: number) => Math.round((z * S.height) / lh), splits = [...(S.necks > 1 ? [at(S.neckAt)] : []), ...(S.legs > 1 ? [at(S.legAt)] : [])]
+  const at = (s: number) => { let j = 0; while (j < layers - 1 && section(mid(j)) < s) j++; return j }, splits = [...(S.necks > 1 ? [at(S.neckAt)] : []), ...(S.legs > 1 ? [at(S.legAt)] : [])]
   /** Layers since the last flat one: at the floor, at a split, and at the rim unless it may wave. */
-  const free = (j: number) => Math.max(0, Math.min(j - floor, T.wavyRim ? Infinity : L - 1 - j, ...splits.map(s => Math.abs(j - s))))
+  const free = (j: number) => Math.max(0, Math.min(top[j] - top[floor], T.wavyRim ? Infinity : top[layers - 1] - top[j], ...splits.map(s => Math.abs(top[j] - top[s]))) / lh)
   const sway = (t: number) => (T.sway * swayAt(T, t) * groups) / cords
   const height = (j: number, u: number, raw: number) => {
-    const k = free(j) * step, t = (j + 0.5) / L
+    const k = free(j) * step, t = mid(j)
     let h = lift && k ? Math.min(lift, k) * waveAt(T, u, t, waves) : 0
     if (climb && k) h += Math.min(climb, k) * (0.5 - 0.5 * Math.sign(T.climb) * Math.cos(TAU * (groups * raw - sway(t))))
     return h

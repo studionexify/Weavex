@@ -66,8 +66,10 @@ export function around(width: number, off: number): Float32Array[] {
 export function placeLogo(feet: Float32Array[], margin: number) {
   let best = { x: 0, y: 0, angle: 0, width: 0, foot: 0 }
   for (const [foot, o] of feet.entries()) {
-    let x = 0, y = 0; const m = o.length / 2
-    for (let i = 0; i < m; i++) { x += o[2 * i] / m; y += o[2 * i + 1] / m }
+    // middle of the area, wherever the points of the outline crowd together
+    let x = 0, y = 0, area = 0; const m = o.length / 2
+    for (let i = 0, j = m - 1; i < m; j = i++) { const w = o[2 * j] * o[2 * i + 1] - o[2 * i] * o[2 * j + 1]; area += w; x += (o[2 * j] + o[2 * i]) * w; y += (o[2 * j + 1] + o[2 * i + 1]) * w }
+    x /= 3 * area; y /= 3 * area
     for (let q = 0; q < 12; q++) { // level if it fits so, else turned
       const angle = (q * Math.PI) / 12, c = Math.cos(angle), s = Math.sin(angle); let room = Infinity
       for (let i = 0; i < m; i++) { const u = o[2 * i] - x, v = o[2 * i + 1] - y; room = Math.min(room, Math.max(Math.abs(u * c + v * s) - margin, (Math.abs(v * c - u * s) - margin) * (WIDE / HIGH))) }

@@ -1,6 +1,7 @@
 import { type Design, type Glass, type Shape, clamp, defaultDesign, lerp, presetShape } from './design.ts'
 import { PRINTERS } from './printers.ts'
 import { outlines } from './shape.ts'
+import { plan } from './support.ts'
 
 const SOFT = 0.35
 /** The container as a shape. Width is measured across the flat sides. */
@@ -11,11 +12,11 @@ export function tube(g: Pick<Glass, 'width' | 'height' | 'foot' | 'sides'>, less
 
 /** Widest container of this form, in mm, that slides in from the top, stands on the floor and keeps its free space, and the height (mm) where it is tightest. */
 export function room(d: Design, g = d.glass) {
-  const S = d.shape, P = d.print, wall = P.lw / 2 + (P.loops - 1) * P.lw * 0.92 + g.gap, base = Math.max(4, P.floor) * P.lh
+  const S = d.shape, P = d.print, wall = P.lw / 2 + (P.loops - 1) * P.lw * 0.92 + g.gap, base = Math.max(4, P.floor) * P.lh, { at: section } = plan(d)
   const N = 360, ring = outlines(tube({ ...g, width: 200, foot: 1 }), 0, N)[0], reach = Array.from({ length: N }, (_, i) => Math.hypot(ring[2 * i], ring[2 * i + 1]) / 100)
   let best = Infinity, at = 0
   for (let i = 0; i <= 48; i++) {
-    const z = base + (S.height - base) * (i / 48), loops = outlines(S, z / S.height, 120), wide = lerp(g.foot, 1, Math.min(1, (z - base) / g.height))
+    const z = base + (S.height - base) * (i / 48), loops = outlines(S, section(z / S.height), 120), wide = lerp(g.foot, 1, Math.min(1, (z - base) / g.height))
     let r = loops.length > 1 ? 0 : Infinity // between separate legs or necks there is no straight way through
     if (r) for (let k = 0, o = loops[0]; k < o.length; k += 2) r = Math.min(r, (Math.hypot(o[k], o[k + 1]) - wall) / (wide * reach[(Math.round((Math.atan2(o[k + 1], o[k]) / Math.PI / 2) * N) + N) % N]))
     if (r < best) { best = r; at = z }

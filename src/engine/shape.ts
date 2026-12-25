@@ -64,6 +64,8 @@ export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
     const thick = useLegs ? s.legThick : s.neckThick
     gap = Math.min(d * SPLIT_SLOPE, o * (1 - thick))
   }
+  /** Even steps, crowded into the creases where necks or legs part, which would otherwise be cut short. */
+  const crowd = (w: number) => w + 0.42 * Math.sin(2 * w)
   const put = (out: Float32Array, i: number, a: number, r: number) => {
     // raised forms fade towards the middle, so necks and legs do not run into each other
     const q = r * section(s, a, t) + (puffs ? relief(s, a, t) * Math.min(1, r / o) ** 2 : 0), b = a + turn
@@ -73,21 +75,21 @@ export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
     out[2 * i + 1] = x * e + y * c
   }
   if (n === 1 || gap <= 0) {
-    const out = new Float32Array(detail * 2)
+    const count = n > 1 ? detail * 2 : detail, out = new Float32Array(count * 2)
     const v = n > 1 ? clamp(-gap / o, 0, 1) ** n : 1 // radii are relative to o, so powers stay tame
     const an = (1 - v) / 2, bn = (1 + v) / 2
-    for (let i = 0; i < detail; i++) {
-      const a = (i / detail) * TAU
+    for (let i = 0; i < count; i++) {
+      const a = n > 1 ? crowd((i / count) * TAU * n) / n : (i / count) * TAU
       const q = n > 1 ? an * Math.cos(n * a) + Math.sqrt(Math.max(0, bn * bn - (an * Math.sin(n * a)) ** 2)) : 1
       put(out, i, a, o * Math.max(q, 1e-9) ** (1 / n))
     }
     return [out]
   }
-  const g = (gap / o) ** n, an = (1 + g) / 2, bn = (1 - g) / 2, m = Math.max(72, Math.round((detail * 1.4) / n))
+  const g = (gap / o) ** n, an = (1 + g) / 2, bn = (1 - g) / 2, m = Math.max(96, Math.round((detail * 2) / n))
   return Array.from({ length: n }, (_, k) => {
     const out = new Float32Array(m * 2)
     for (let i = 0; i < m; i++) {
-      const w = (i / m) * TAU, psi = Math.asin((bn / an) * Math.sin(w))
+      const w = crowd((i / m) * TAU), psi = Math.asin((bn / an) * Math.sin(w))
       const q = an * Math.cos(psi) + bn * Math.cos(w)
       put(out, i, psi / n + (k * TAU) / n, o * Math.max(q, 1e-9) ** (1 / n))
     }
@@ -98,9 +100,12 @@ export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
 /** Place around the whole piece (0..1) for a place around one of its n outlines. A neck grows out of one lobe of the body, so counting both ways from its outer face runs straight on from below. */
 export const placeAround = (k: number, s: number, n: number) => { const u = (k + s - Math.floor(s + 0.5)) / n; return u - Math.floor(u) }
 
-function distance(px: number, py: number, o: Float32Array) {
+/** From a point to an outline, or only to the part of it `reach` numbers either side of number `from`. */
+export function distance(px: number, py: number, o: Float32Array, from = 0, reach = o.length / 2) {
   let best = Infinity
-  for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2) {
+  const n = o.length, r = 2 * Math.floor(reach / 2)
+  for (let q = from - r; q <= from + r; q += 2) {
+    const i = (q + 2 * n) % n, j = (i + n - 2) % n
     const ax = o[j], ay = o[j + 1], dx = o[i] - ax, dy = o[i + 1] - ay
     const u = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1)
     const ex = px - ax - u * dx, ey = py - ay - u * dy, d = ex * ex + ey * ey

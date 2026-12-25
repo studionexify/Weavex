@@ -276,15 +276,17 @@ export function LayersStep({ d, path, picked, pick }: { d: Design; path: Toolpat
   const L = path?.stats.layers ?? 1, b = d.bands.find(x => x.id === picked), [look, setLook] = useState(0.5)
   const set = (x: Partial<Band>, key = '') => commit({ ...d, bands: d.bands.map(y => (y.id === picked ? { ...y, ...x } : y)) }, key && `band${picked}.${key}`)
   const add = () => { const id = 1 + Math.max(0, ...d.bands.map(x => x.id)); commit({ ...d, bands: [...d.bands, { id, from: 0.4, to: 0.6, type: 'loop', size: 1.4, slot: null }] }); pick(id) }
-  const at = b ? (b.from + b.to) / 2 : look, layer = Math.min(L - 1, Math.floor(at * L)), N = (v: number) => Math.round(v * L)
+  const at = b ? (b.from + b.to) / 2 : look, top = path?.layerTop, H = top?.[L - 1] ?? 1
+  // layers can differ in height, so their numbers are counted, not worked out
+  const N = (v: number) => { let n = 0; while (top && n < L && ((top[n - 1] ?? 0) + top[n]) / 2 / H < v) n++; return n }, edge = (n: number) => (n > 0 && top ? top[Math.min(n, L) - 1] / H : 0), layer = Math.min(L - 1, N(at))
   return <>
     <Title icon="layers">Bands</Title>
     {!d.bands.length && <Tips items={['A band gives a run of layers its own stitch and colour.', 'It can be as thin as one layer.']} />}
     <div className="bandlist">{d.bands.map((x, i) => <button key={x.id} aria-pressed={x.id === picked} onClick={() => pick(x.id === picked ? null : x.id)}>Band {i + 1}<small>layers {N(x.from) + 1}–{Math.max(N(x.from) + 1, N(x.to))}</small></button>)}
       <button className="soft" disabled={d.bands.length >= 24} onClick={add}><Icon name="plus" />Add a band</button></div>
     {b && <>
-      <Slider label="From layer" value={N(b.from) + 1} min={1} max={L} onChange={v => { const from = (v - 1) / L; set({ from, to: Math.max(b.to, from + 1 / L) }, 'from') }} />
-      <Slider label="To layer" value={Math.max(1, N(b.to))} min={1} max={L} onChange={v => { const to = v / L; set({ to, from: Math.min(b.from, to - 1 / L) }, 'to') }} />
+      <Slider label="From layer" value={N(b.from) + 1} min={1} max={L} onChange={v => { const from = edge(v - 1); set({ from, to: Math.max(b.to, edge(v)) }, 'from') }} />
+      <Slider label="To layer" value={Math.max(1, N(b.to))} min={1} max={L} onChange={v => { const to = edge(v); set({ to, from: Math.min(b.from, edge(v - 1)) }, 'to') }} />
       <Pick label="Stitch in this band" value={b.type ?? 'same'} options={[{ id: 'same', label: 'Same' }, ...STITCHES.map(([id, label]) => ({ id, label }))]} onPick={v => set({ type: v === 'same' ? null : v as Band['type'] })} />
       <Slider label="Stitch size" value={b.size} min={0} max={3} step={0.05} unit="%" scale={100} home={1} onChange={size => set({ size }, 'size')} />
       <div className="pair"><span>Colour</span><Spools d={d} label="Band colour" value={b.slot} onPick={slot => set({ slot: b.slot === slot ? null : slot })} /></div>
@@ -310,6 +312,8 @@ export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath
     {!!s && s.tower + s.flush > 0 && <Tips items={[s.tower > 0 && `${grams(s.tower)} of that is the purge tower, which ends at the last colour change.`, s.flush > 0 && `The printer flushes about ${grams(s.flush)} more. Dark to light takes the most.`].filter(Boolean)} />}
     {!!s?.warnings.length && <ul className="notes">{s.warnings.map(w => <li key={w.text} className={w.level}>{w.text}</li>)}</ul>}
     {!!s && !s.logo && <button className="soft" onClick={() => patch('shape', { width: Math.min(PRINTERS[p.printer].bed[0] - 10, Math.ceil(d.shape.width * s.widen * 1.03)) })}><Icon name="size" />Make room for the logo</button>}
+    {!!s?.needs && <button className="soft" disabled={s.needs > PRINTERS[p.printer].bed[2] - 6} onClick={() => patch('shape', { height: s.needs })}><Icon name="size" />Make it {s.needs} mm tall</button>}
+    {!!s && !s.needs && s.thinnest < p.lh * 0.97 && <Tips items={[`Layers get as thin as ${s.thinnest.toFixed(2)} mm where the wall leans up to ${Math.round(s.lean)}°, so each line rests on the one below. No supports needed.`]} />}
     <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
     {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
     <Title icon="print">Printer settings</Title>

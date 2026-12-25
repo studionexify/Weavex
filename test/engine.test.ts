@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { MOTIONS, MOTION_GROUPS, RISES, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
 import { relief } from '../src/engine/relief.ts'
-import { outlines, steepest } from '../src/engine/shape.ts'
+import { distance, outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
 import { beadArea, logoSpot, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
@@ -13,6 +13,7 @@ import { steadied, swayAt } from '../src/engine/motion.ts'
 import { isTile, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fileName, freeName, fromJSON, toJSON } from '../src/engine/project.ts'
+import { plan } from '../src/engine/support.ts'
 import { PRIME, flushed } from '../src/engine/purge.ts'
 import { surprise } from '../src/engine/surprise.ts'
 import { createHash } from 'node:crypto'
@@ -399,7 +400,7 @@ test('flushing follows the matrix in the sliced cubes', () => {
 
 for (const id of ['a1', 'p1s', 'u1'] as const) test(`${id}: the purge tower primes every new colour first, and ends at the last change`, () => {
   const d = small(d => { d.print.printer = id; d.color.mode = 'solid'; d.bands = [{ from: 0.3, to: 0.6, size: 1, slot: 1 } as any] })
-  const { pos, meta, flow, layerStart, layerSlot, stats } = makePath(d), at = (j: number) => [...layerSlot].slice(1).findIndex((s, i) => i + 1 > j && s !== layerSlot[i]) + 1
+  const path = makePath(d), { pos, meta, flow, layerStart, layerSlot, stats } = path, at = (j: number) => [...layerSlot].slice(1).findIndex((s, i) => i + 1 > j && s !== layerSlot[i]) + 1
   const first = at(0), last = at(first), area = beadArea(d.print.lw, d.print.lh), own = (i: number) => meta[4 * i + 1] === 65535
   assert.equal(stats.changes, 2)
   for (let j = 0; j < stats.layers; j++) {
@@ -411,7 +412,7 @@ for (const id of ['a1', 'p1s', 'u1'] as const) test(`${id}: the purge tower prim
   // clear of the piece
   const gap = (() => { const T: number[] = [], S: number[] = []; for (let i = 0; i < layerStart[stats.layers]; i++) (own(i) ? T : S).push(i); let m = Infinity; for (const a of T.slice(0, 400)) for (const b of S.filter((_, k) => k % 5 === 0)) m = Math.min(m, Math.hypot(pos[3 * a] - pos[3 * b], pos[3 * a + 1] - pos[3 * b + 1])); return m })()
   assert.ok(gap > 3, `gap ${gap}`)
-  const g = makeGcode(d, { pos, meta, flow, layerStart, layerSlot, stats, count: flow.length }, machine(id))
+  const g = makeGcode(d, path, machine(id))
   assert.equal(stats.flush > 0, id !== 'u1'); assert.ok(stats.tower > 0); assert.doesNotMatch(g, /NaN|undefined/)
 })
 
@@ -424,4 +425,31 @@ test('file and library names are never shared', () => {
   const a = small(d => { d.name = 'Coral / vase\nG28' }), b = { ...a, shape: { ...a.shape, width: a.shape.width + 1 } }
   assert.match(fileName(a), /^[\w-]+$/); assert.equal(fileName(a), fileName(structuredClone(a))); assert.notEqual(fileName(a), fileName(b))
   assert.equal(freeName('Agate', []), 'Agate'); assert.equal(freeName('Agate', ['Agate', 'Agate 2']), 'Agate 3'); assert.equal(freeName('Agate 2', ['Agate', 'Agate 2']), 'Agate 3'); assert.equal(freeName(' ', []), 'Design 2')
+})
+
+test('support free: every layer rests at least half on the one below, however steep the shape is made', () => {
+  const steep: [string, object][] = [['cylinder', {}], ['shade', {}], ['dish', {}], ['candelabra', {}], ['stool', {}], ['cylinder', { flare: 0.6, height: 120 }], ['classic', { belly: 0.6, height: 90 }], ['cylinder', { lean: 0.4, twist: 200, sides: 4 }], ['bowl', { bulges: 3, bulgeDepth: 0.2 }], ['cylinder', PUFFS.spikes.set]]
+  for (const [id, set] of steep) for (const print of [{}, { lh: 0.2, lw: 0.44 }]) {
+    const d = small(d => { d.shape = { ...presetShape(id as any), ...(set === PUFFS.spikes.set ? { puff: 'spikes' } : {}), ...set } as any; Object.assign(d.print, print) }), p = plan(d), name = `${id} ${JSON.stringify(set)} ${JSON.stringify(print)}`
+    assert.equal(p.needs, 0, name); assert.ok(Math.abs(p.top[p.L - 1] - d.shape.height) < d.print.lh, name)
+    let was = outlines(d.shape, p.at(p.mid(0)), 180)
+    for (let j = 1; j < p.L; j++) {
+      const high = p.top[j] - p.top[j - 1], now = outlines(d.shape, p.at(p.mid(j)), 180)
+      assert.ok(high > 0.07 && high <= d.print.lh + 1e-4 && (j > 1 || Math.abs(high - d.print.lh) < 1e-4), `${name} layer ${j} is ${high} mm`)
+      if (j % 3 === 0 || p.eased !== null) for (const o of now) for (let i = 0; i < o.length; i += 6) {
+        if (Math.hypot(o[i], o[i + 1]) < 4 && (d.shape.necks > 1 || d.shape.legs > 1)) continue // the last bridge, where necks part
+        const off = Math.min(...was.map(w => distance(o[i], o[i + 1], w)))
+        assert.ok(off < d.print.lw * 0.56, `${name} layer ${j}: ${off} mm of ${d.print.lw} hangs over`)
+      }
+      was = now
+    }
+  }
+})
+
+test('gentle walls keep full layers, and a shape too flat for its width is stopped with the height it needs', () => {
+  const d = small(d => { d.shape = presetShape('cylinder') }), p = plan(d)
+  assert.equal(p.L, Math.round(d.shape.height / d.print.lh)); assert.equal(p.at(0.37), 0.37); assert.equal(p.eased, null)
+  const flat = small(d => { d.shape = { ...presetShape('bowl'), height: 20, width: 200 } }), { stats } = makePath(flat)
+  assert.ok(stats.needs > 20 && stats.warnings.some(w => w.level === 'stop' && /too wide and flat/.test(w.text)))
+  assert.equal(plan({ ...flat, shape: { ...flat.shape, height: stats.needs } }).needs, 0)
 })

@@ -40,3 +40,7 @@ The start, colour-change and end G-code in `src/machines` is taken from cubes sl
 - `src/engine/purge.ts` copies the slicers' prime tower: 45 mm³ of each new colour in dense lines, then the wall, a sparse fill on layers without a change, a brim, and no tower above the last change. The flush for each pair of colours follows the slicers' own matrix. Only printers that change colour by themselves get a tower.
 - `src/library.ts` keeps "My designs". In the artifact they are stored privately for each person (`db` and `user` capabilities), elsewhere in the browser.
 - Saved files are named `<design>-<printer>-<code>`. The code comes from every setting, so different designs never share a file name. It is also in the G-code header.
+
+## Support free
+
+`src/engine/support.ts` plans the layers so at least half of every line of the base wall rests on the line below. Where a wall leans, layers get thinner. Past 60° the wall is spread over more height, with the same outlines, and a shape too flat for its width is stopped with the height it needs. The lowest two layers keep their height for the logo. Stitches are not changed. The 60° limit is an estimate until it is tried on the printers.

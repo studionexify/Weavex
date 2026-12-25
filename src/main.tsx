@@ -9,12 +9,14 @@ import { profile } from './engine/shape.ts'
 import { liner } from './engine/glass.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
-import { boxed, save3mf, saveGcode, saveProject } from './export.ts'
+import { boxed, save3mf, saveGcode, savePicture, saveProject } from './export.ts'
 import { keepDesign } from './library.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign } from './store.ts'
 import { type Brush, ColorStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, clock, freshPrint } from './ui/steps.tsx'
 import { Icon, useKeys } from './ui/bits.tsx'
+import { RenderStep } from './ui/render.tsx'
+import { type Look, freshLook } from './studio.ts'
 import { Viewer } from './viewer.ts'
 import './style.css'
 
@@ -53,27 +55,29 @@ function App() {
   const [step, setStep] = useState<Step | null>('shape'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
   const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
+  const [look, setLook] = useState<Look>(() => freshLook(d.print.material)), [photo, setPhoto] = useState(false), [done, setDone] = useState(0)
   const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
   const tab = STEPS.find(x => x[0] === step)
-  const painting = step === 'pattern' && brush.on
+  const painting = !photo && step === 'pattern' && brush.on
 
   useEffect(() => {
     let v: Viewer
     try { v = view.current = new Viewer(host.current!) } catch { setFail('This browser cannot show 3D. Turn on hardware acceleration, or try another browser.'); return }
     const theme = () => { const c = getComputedStyle(document.documentElement); v.setTheme(c.getPropertyValue('--table').trim(), c.getPropertyValue('--table-side').trim()) }
-    theme()
+    theme(); v.onProgress = setDone
     const q = matchMedia('(prefers-color-scheme: dark)'), mo = new MutationObserver(theme)
     q.addEventListener('change', theme); mo.observe(document.documentElement, { attributeFilter: ['data-theme'] })
     return () => { q.removeEventListener('change', theme); mo.disconnect(); v.dispose() }
   }, [])
+  useEffect(() => { try { view.current?.setStudio(photo ? look : null) } catch (e) { setPhoto(false); say((e as Error).message) } }, [photo, look])
   const shown = useRef(d); shown.current = d
   useEffect(() => { if (path) view.current?.setPath(path, shown.current) }, [path])
   useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette])
   useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting])
   useEffect(() => { view.current?.show(upto) }, [upto, path])
   useEffect(() => { view.current?.setGlass(d.glass.on && upto >= 1 ? d.glass : null, Math.max(4, d.print.floor) * d.print.lh) }, [d.glass, d.print.floor, d.print.lh, upto])
-  useEffect(() => { const b = step === 'layers' && d.bands.find(x => x.id === band); view.current?.setFocus(b ? [b.from, b.to] : null) }, [step, band, d.bands])
-  useEffect(() => { view.current?.setBed(step === 'print' ? [PRINTERS[d.print.printer].bed[0], PRINTERS[d.print.printer].bed[1]] : null, path?.stats.box) }, [step, d.print.printer, path])
+  useEffect(() => { const b = !photo && step === 'layers' && d.bands.find(x => x.id === band); view.current?.setFocus(b ? [b.from, b.to] : null) }, [photo, step, band, d.bands])
+  useEffect(() => { view.current?.setBed(!photo && step === 'print' ? [PRINTERS[d.print.printer].bed[0], PRINTERS[d.print.printer].bed[1]] : null, path?.stats.box) }, [photo, step, d.print.printer, path])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => say(''), 5000); return () => clearTimeout(t) }, [toast])
   useEffect(() => {
     if (!playing) return
@@ -117,6 +121,11 @@ function App() {
     }, file => `Saved as ${file}.${boxed && kind === 'gcode' ? ' Unzip it to get the .gcode file.' : ''}`)
     setBusy(false)
   }
+  const shoot = async (solid: boolean) => {
+    setBusy(true); setDone(0); const now = current()
+    await attempt(async () => savePicture(now, await view.current!.shoot(look.size, solid), solid), file => `Saved as ${file}.`)
+    setBusy(false)
+  }
   const keep = () => attempt(() => saveProject(d, toJSON(d)), file => `Saved as ${file}.`)
   /** Puts a copy in the person's own library, and gives the open design the name it got there. */
   const shelve = () => attempt(async () => { const now = current(), x = await keepDesign(now); if (x.fresh && x.name !== now.name && current() === now) commit({ ...now, name: x.name }); return x }, x => x.fresh ? `${x.name} is in My designs.` : `This is already in My designs, as ${x.name}.`)
@@ -132,21 +141,23 @@ function App() {
   }
   const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(surprise(n, current())); setBand(null); setUpto(1) }
   useKeys(e => {
+    if (photo && busy) return // the picture being saved must not change
     if ((e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox])')) return
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
     if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (k === 'escape') setMenu(false)
   })
   const s = path?.stats, stop = s?.warnings.filter(w => w.level === 'stop').length ?? 0, layer = s ? Math.max(1, Math.round(upto * s.layers)) : 0
 
-  return <div className={`app ${step ? 'open' : ''}`}>
+  return <div className={`app ${photo ? 'open photo' : step ? 'open' : ''}`}>
     <div className="stage" ref={host} aria-label="3D view of the piece" role="img" />
     {fail && <p className="broken">{fail}</p>}
-    <header>
+    <header inert={photo && busy}>
       <h1>Weavex</h1>
       <input id="design-name" aria-label="Design name" value={d.name} maxLength={60} size={Math.max(6, d.name.length)} onChange={e => commit({ ...d, name: e.target.value }, 'name')} />
       <nav aria-label="Design">
         <button aria-label="Undo" title="Undo" disabled={!canUndo()} onClick={undo}><Icon name="undo" /></button>
         <button aria-label="Redo" title="Redo" disabled={!canRedo()} onClick={redo}><Icon name="redo" /></button>
+        <button className="render" aria-pressed={photo} disabled={!path || busy} onClick={() => setPhoto(!photo)}><Icon name="camera" />Render</button>
         <button className="roll" onClick={() => roll()}><Icon name="dice" />Surprise me</button>
         <button aria-label="Files" title="Files" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots" /></button>
       </nav>
@@ -159,10 +170,15 @@ function App() {
       </div>}
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
     </header>
-    <button className={`status ${stop || error ? 'bad' : ''}`} onClick={() => setStep('print')}>
-      {error || !s ? error || 'Weaving…' : stop ? s.warnings.find(w => w.level === 'stop')!.text : `${clock(s.seconds)} · ${Math.round(s.grams.reduce((a, b) => a + b))} g`}</button>
+    {!photo && <button className={`status ${stop || error ? 'bad' : ''}`} onClick={() => setStep('print')}>
+      {error || !s ? error || 'Weaving…' : stop ? s.warnings.find(w => w.level === 'stop')!.text : `${clock(s.seconds)} · ${Math.round(s.grams.reduce((a, b) => a + b))} g`}</button>}
 
-    {tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
+    {photo && <aside inert={busy} data-step="print" aria-label="Render">
+      <div className="head"><Icon name="camera" /><h2>Render<small>A realistic photo of the print</small></h2>
+        <button aria-label="Reset Render" title="Reset Render" onClick={() => setLook(freshLook(d.print.material))}><Icon name="reset" /></button>
+        <button aria-label="Close" title="Close" disabled={busy} onClick={() => setPhoto(false)}><Icon name="close" /></button></div>
+      <RenderStep look={look} set={x => setLook({ ...look, ...x })} view={v => view.current?.view(v)} busy={busy} done={done} onShoot={shoot} /></aside>}
+    {!photo && tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
       <div className="head"><Icon name={tab[0]} /><h2>{tab[1]}<small>{tab[2]}</small></h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
@@ -174,13 +190,13 @@ function App() {
       {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} />}
     </aside>}
 
-    <div className="rail">
+    {!photo && <div className="rail">
       <button aria-label={playing ? 'Pause' : 'Watch it print'} title={playing ? 'Pause' : 'Watch it print'} onClick={() => setPlaying(!playing)}><Icon name={playing ? 'pause' : 'play'} /></button>
       <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
       <output>{layer}</output>
       {(['home', 'side', 'top', 'under'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}
-    </div>
-    <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label]) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><Icon name={id} />{label}</button>)}</footer>
+    </div>}
+    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label]) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><Icon name={id} />{label}</button>)}</footer>}
     <p className="toast" role="status">{toast}</p>
   </div>
 }

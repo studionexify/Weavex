@@ -35,6 +35,8 @@ export function saveGcode(d: Design, text: string) {
   return save(name.replace('.gcode', '.zip'), new Blob([zipSync({ [name]: strToU8(text) }, { level: 6 }) as BlobPart]))
 }
 
+export const savePicture = (d: Design, picture: Blob, solid: boolean) => save(`${fileName(d)}${solid ? '' : '-no-background'}.png`, picture)
+
 /** The package Bambu printers read AMS colours from. Built from the BambuStudio format; not yet tried on a printer. */
 export function save3mf(d: Design, text: string, stats: Stats, picture: Uint8Array) {
   const pr = PRINTERS[d.print.printer], mat = MATERIALS[d.print.material], gcode = strToU8(text), total = stats.grams.reduce((a, b) => a + b, 0)

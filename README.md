@@ -44,3 +44,7 @@ The start, colour-change and end G-code in `src/machines` is taken from cubes sl
 ## Support free
 
 `src/engine/support.ts` plans the layers so at least half of every line of the base wall rests on the line below. Where a wall leans, layers get thinner. Past 60° the wall is spread over more height, with the same outlines, and a shape too flat for its width is stopped with the height it needs. The lowest two layers keep their height for the logo. Stitches are not changed. The 60° limit is an estimate until it is tried on the printers.
+
+## Render
+
+`src/studio.ts` photographs the piece. It draws the real toolpath, every line as a rounded bead, with small print flaws (layers that sit a hair off, uneven flow, blobs, strings, dull spots). Each of 96 light samples casts a true shadow, and the picture sharpens as they add up. The flaws and the light are made to look right; they do not predict a certain printer. Pictures save as PNG, with the background or without it.

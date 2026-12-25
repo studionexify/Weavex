@@ -4,6 +4,7 @@ import { type Design, type Glass, PAINT } from './engine/design.ts'
 import { tube } from './engine/glass.ts'
 import { outlines } from './engine/shape.ts'
 import type { Toolpath } from './engine/path.ts'
+import { FRAMES, type Look, Studio } from './studio.ts'
 
 /**
  * Draws every printed line as one camera-facing quad shaded like a round bead.
@@ -86,6 +87,9 @@ export class Viewer {
   private path?: Toolpath
   private upto = 1
   private ro: ResizeObserver
+  private studio?: Studio; private frameShape = 0; private told = -1
+  /** Hears how far the realistic picture is, 0..1. */
+  onProgress = (_: number) => {}
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(private host: HTMLElement) {
@@ -125,7 +129,9 @@ export class Viewer {
   }
 
   private resize() {
-    const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1
+    let w = this.host.clientWidth || 1, h = this.host.clientHeight || 1; const el = this.gl.domElement, a = this.frameShape
+    if (a) { if (w / h > a) w = Math.round(h * a); else h = Math.round(w / a) }
+    el.style.width = a ? `${w}px` : ''; el.style.height = a ? `${h}px` : ''
     this.gl.setSize(w, h, false); this.mat.uniforms.px.value = this.gl.domElement.height; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true
   }
   private loop = () => {
@@ -135,8 +141,24 @@ export class Viewer {
       if (this.cam.position.distanceTo(this.goal) < 0.5) this.goal = null
     }
     this.orbit.update()
-    if (this.dirty) { this.dirty = false; this.gl.render(this.scene, this.cam) }
+    if (this.frameShape) {
+      const f = this.studio!.frame(this.cam, this.dirty); this.dirty = false
+      if (f !== this.told) this.onProgress(this.told = f)
+    } else if (this.dirty) { this.dirty = false; this.gl.render(this.scene, this.cam) }
   }
+
+  /** Turns the photo studio on with these settings, or off with null. */
+  setStudio(look: Look | null) {
+    const was = this.frameShape; this.frameShape = look ? FRAMES[look.frame][0] : 0
+    if (look) {
+      if (!this.studio) { try { this.studio = new Studio(this.gl, this.mat.uniforms, this.glass.children as THREE.Mesh[]) } catch (e) { this.frameShape = 0; throw e } this.stage() }
+      this.studio.set(look)
+    }
+    if (was !== this.frameShape) { this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); this.view(was && look ? 'keep' : 'home') }
+    this.dirty = true
+  }
+  private stage() { if (this.mesh && this.path) this.studio?.setPath(this.mesh.geometry, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y) }
+  shoot(long: number, solid: boolean) { return this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) }
 
   setTheme(top: string, side: string) {
     const [s, t] = this.table.material as THREE.MeshBasicMaterial[]
@@ -182,7 +204,7 @@ export class Viewer {
     this.mat.uniforms.hollowAt.value = print.lh * 2.4
     this.mat.uniforms.duo.value.set(color.a, color.b, color.mode === 'duet' && pattern.type === 'all' && (stitch.cross || stitch.moire) ? 3 : stitch.sides ? 2 : stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
     this.scene.add(this.mesh); this.show(this.upto)
-    const r = path.stats.reach
+    this.stage(); const r = path.stats.reach
     this.table.scale.set(r * 1.35 + 14, r * 1.35 + 14, 7); this.table.position.z = -4
     this.shade.scale.setScalar(r * 1.5)
     const first = !this.height
@@ -215,12 +237,12 @@ export class Viewer {
     this.mesh.geometry.instanceCount = Math.max(0, Math.min(this.path.count - 1, this.path.layerStart[j]))
     this.dirty = true
   }
-  view(which: 'home' | 'side' | 'top' | 'under' | 'keep') {
+  view(which: 'home' | 'side' | 'top' | 'under' | 'close' | 'keep') {
     // from below the table would be in the way
-    if (which !== 'keep') { const under = which === 'under'; this.table.visible = this.shade.visible = !under; this.orbit.maxPolarAngle = Math.PI * (under ? 1 : 0.56) }
+    if (which !== 'keep') { const under = which === 'under'; this.table.visible = this.shade.visible = !under; this.orbit.maxPolarAngle = Math.PI * (under ? 1 : this.frameShape ? 0.497 : 0.56) }
     const t = this.orbit.target.set(0, 0, which === 'under' ? 0 : this.height * 0.42)
-    const fit = Math.max(which === 'under' ? 0 : this.height * 0.78, this.radius * 1.5 / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * 1.12
-    const dir = { home: [0.38, -0.86, 0.36], side: [0, -1, 0.02], top: [0, -0.02, 1], under: [0, 0.12, -1], keep: this.cam.position.clone().sub(t).toArray() }[which]
+    const fit = Math.max(which === 'under' ? 0 : this.height * 0.78, this.radius * 1.5 / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * (which === 'close' ? 0.3 : this.frameShape ? 0.96 : 1.12)
+    const dir = { home: [0.38, -0.86, 0.36], side: [0, -1, 0.02], close: [0.3, -0.9, 0.3], top: [0, -0.02, 1], under: [0, 0.12, -1], keep: this.cam.position.clone().sub(t).toArray() }[which]
     this.goal = new THREE.Vector3(...(dir as [number, number, number])).normalize().multiplyScalar(fit).add(t)
     if (which === 'home' && !this.mesh) this.cam.position.copy(this.goal)
   }
@@ -248,5 +270,5 @@ export class Viewer {
     return new Uint8Array(await (await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('No picture'))), 'image/png'))).arrayBuffer())
   }
   get canvas() { return this.gl.domElement }
-  dispose() { cancelAnimationFrame(this.frame); this.ro.disconnect(); this.orbit.dispose(); this.mesh?.geometry.dispose(); this.mat.dispose(); this.gl.dispose(); this.gl.domElement.remove() }
+  dispose() { cancelAnimationFrame(this.frame); this.studio?.dispose(); this.ro.disconnect(); this.orbit.dispose(); this.mesh?.geometry.dispose(); this.mat.dispose(); this.gl.dispose(); this.gl.domElement.remove() }
 }

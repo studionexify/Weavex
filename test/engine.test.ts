@@ -16,6 +16,7 @@ import { fileName, freeName, fromJSON, toJSON } from '../src/engine/project.ts'
 import { plan } from '../src/engine/support.ts'
 import { PRIME, flushed } from '../src/engine/purge.ts'
 import { surprise } from '../src/engine/surprise.ts'
+import { LIGHTS, SAMPLES, freshLook, rays } from '../src/studio.ts'
 import { createHash } from 'node:crypto'
 import { evaluate, render } from '../src/engine/template.ts'
 
@@ -452,4 +453,15 @@ test('gentle walls keep full layers, and a shape too flat for its width is stopp
   const flat = small(d => { d.shape = { ...presetShape('bowl'), height: 20, width: 200 } }), { stats } = makePath(flat)
   assert.ok(stats.needs > 20 && stats.warnings.some(w => w.level === 'stop' && /too wide and flat/.test(w.text)))
   assert.equal(plan({ ...flat, shape: { ...flat.shape, height: stats.needs } }).needs, 0)
+})
+
+test('photo light: every lamp keeps its full power, and the first samples already hold the look of the whole', () => {
+  for (const light of Object.keys(LIGHTS) as (keyof typeof LIGHTS)[]) {
+    const all = rays({ ...freshLook(), light }), power = (n: number) => all.slice(0, n).reduce((a, r) => a + r.color.y * Math.max(0, r.dir.z), 0) / n
+    assert.equal(all.length, SAMPLES)
+    for (const r of all) assert.ok(Math.abs(r.dir.length() - 1) < 1e-6 && [r.color.x, r.color.y, r.color.z].every(c => c > 0 && Number.isFinite(c)), light)
+    const L = LIGHTS[light], want = L.sky[1] + L.lamps.reduce((a, l) => a + l.power * l.color[1] * Math.sin((l.from[1] * Math.PI) / 180), 0)
+    assert.ok(Math.abs(power(SAMPLES) / want - 1) < 0.1, `${light}: ${power(SAMPLES)} for ${want}`)
+    assert.ok(Math.abs(power(16) / power(SAMPLES) - 1) < 0.35, `${light} starts at ${power(16)} of ${power(SAMPLES)}`)
+  }
 })

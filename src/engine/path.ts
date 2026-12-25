@@ -124,7 +124,7 @@ export function makePath(d: Design): Toolpath {
   const printer = PRINTERS[P.printer], lh = P.lh, lw = P.lw
   const L = Math.max(4, Math.round(S.height / lh)), H = L * lh
   const floor = Math.min(P.floor, L - 2)
-  const spiral = S.necks < 2 && S.legs < 2 && !P.liner
+  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2
   const slots = layerSlots(d, L)
   const p = new Points(), layerStart = new Uint32Array(L + 1)
   const turns = takesTurns(d.color.mode), every = turns ? 2 : Math.max(1, T.every)
@@ -198,6 +198,24 @@ export function makePath(d: Design): Toolpath {
         for (let i = 0; i <= 120; i++) { const [x, y] = at(i / 120, off, 0); p.add(x, y, z, (k + i / 120) / loops.length, V, slot, 0, flow) }
         p.travel()
       }
+      /** A plain ring further in. Corners too tight for it fold over themselves, so those points are left out. */
+      const inner = (off: number) => {
+        let cx = 0, cy = 0, room = Infinity
+        for (let i = 0; i < m; i++) { cx += o[2 * i] / m; cy += o[2 * i + 1] / m }
+        for (let i = 0; i < m; i++) room = Math.min(room, Math.hypot(o[2 * i] - cx, o[2 * i + 1] - cy))
+        if (off > room - lw * 1.5) return
+        const n = puffs || S.ribs || S.lobes ? 240 : 120, keep: number[] = []
+        let [ax, ay] = at(-1 / n, 0, 0), [bx, by] = at(-1 / n, -off, 0)
+        for (let i = 0; i < n; i++) {
+          const [x, y] = at(i / n, 0, 0), [X, Y] = at(i / n, -off, 0)
+          if ((x - ax) * (X - bx) + (y - ay) * (Y - by) > 0) keep.push(X, Y, i / n)
+          ax = x; ay = y; bx = X; by = Y
+        }
+        if (keep.length < 30) return
+        keep.push(keep[0], keep[1], 1)
+        for (let i = 0; i < keep.length; i += 3) { const wave = Math.sin(TAU * waves * keep[i + 2]); p.add(keep[i], keep[i + 1], z1 + lift * wave, (k + keep[i + 2]) / loops.length, V, slot, 0, clamp(1 + (dLift * wave) / lh, 0.4, 1.6)) }
+        p.travel()
+      }
       if (!spiral || j <= floor) p.travel()
       if (j === 0) for (let i = P.brim; i >= 1; i--) ring(i * lw, z1, 1)
       if (j < floor) {
@@ -205,7 +223,6 @@ export function makePath(d: Design): Toolpath {
         fill(p, o, z1, lw, j % 2 ? Math.PI / 4 : -Math.PI / 4, slot)
         continue
       }
-      if (P.liner) ring(-lw * 0.9, z1, 1)
 
       const N = Math.max(3, Math.round(T.count / loops.length)), pitch = girth / N
       minPitch = Math.min(minPitch, pitch)
@@ -216,6 +233,7 @@ export function makePath(d: Design): Toolpath {
       const slant = T.flip && row % 2 ? -T.slant : T.slant
       const on = j % every === 0, second = turns && !on
       const lift = liftAt(j), dLift = lift - liftAt(j - 1)
+      for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92)
       const begin = p.n
       for (let c = 0; c < N; c++) {
         const mid = seam + (c + 0.5) / N, su = mid - Math.floor(mid)
@@ -227,18 +245,17 @@ export function makePath(d: Design): Toolpath {
         const both = T.both || type === 'line', push = second ? (both ? 1 : 0.5) * (1 - strength) : on ? strength : 0
         // creases are drawn darker
         const deep = puffs && loops.length === 1 ? 0.3 + 0.7 * clamp(relief(S, (corner(mid) / m) * TAU, t) / (S.puffOut * 0.8), 0, 1) : 1
+        let most = Math.min(reachOut, free)
+        if (push && (loops.length > 1 || S.necks > 1 || S.legs > 1)) { const [x, y] = at(mid, 0, 0); most *= splitRoom(x, y, push * most, loops, k) }
         const shape: [number, number][] = type !== 'line' && ((second ? !both : !on) || push === 0) ? [[0, 0], [0.5, 0]] : unit
         for (const [x, y] of shape) {
           const s = (c + x) / N, w = second && !both ? push : push * y
-          let off = w * Math.min(reachOut, free)
-          let [px, py] = at(seam + s, 0, off * slant)
-          if (loops.length > 1 || S.necks > 1 || S.legs > 1) off *= splitRoom(px, py, off, loops, k)
-          if (off) [px, py] = at(seam + s, off, off * slant)
+          const off = w * most, [px, py] = at(seam + s, off, off * slant)
           const wave = Math.sin(TAU * waves * (seam + s))
           const ramp = spiral ? clamp(s, 0, 1) : 1
           const z = (spiral ? z0 + lh * ramp : z1) + lift * wave
           const under = spiral && wall === 0 ? ramp : 1
-          p.add(px, py, z, (k + (((seam + s) % 1) + 1) % 1) / loops.length, V, slot, w * deep, Math.max(0.05, under * clamp(1 + (dLift * wave) / lh, 0.4, 1.6)))
+          p.add(px, py, z, (k + (((seam + s) % 1) + 1) % 1) / loops.length, V, slot, w * deep, Math.max(0.05, under * (1 + T.extra * w) * clamp(1 + (dLift * wave) / lh, 0.4, 1.6)))
         }
       }
       p.add(p.pos[3 * begin], p.pos[3 * begin + 1], z1 + lift * Math.sin(TAU * waves * seam), (k + seam) / loops.length, V, slot, 0, 1) // close the ring
@@ -266,8 +283,9 @@ function splitRoom(x: number, y: number, off: number, loops: Float32Array[], k: 
   let near = Infinity
   for (let i = 0; i < loops.length; i++) if (i !== k) {
     const o = loops[i]
-    for (let q = 0; q < o.length; q += 6) near = Math.min(near, Math.hypot(o[q] - x, o[q + 1] - y))
+    for (let q = 0; q < o.length; q += 6) near = Math.min(near, (o[q] - x) ** 2 + (o[q + 1] - y) ** 2)
   }
+  near = Math.sqrt(near)
   if (loops.length === 1) near = Math.hypot(x - centre(loops[0], 0), y - centre(loops[0], 1)) * 1.2
   return clamp((near - off) / (3 * off), 0, 1)
 }
@@ -281,9 +299,12 @@ function centre(o: Float32Array, axis: 0 | 1) {
 /** Cross-section of a printed line, mm2. */
 export const beadArea = (lw: number, lh: number) => (lw - lh) * lh + Math.PI * (lh / 2) ** 2
 
+/** Print speed that keeps even the fattest line under the flow limit, mm/s. */
+export const pace = (d: Design) => Math.min(d.print.speed, d.print.flow / (beadArea(d.print.lw, d.print.lh) * (1 + d.stitch.extra)))
+
 function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; spiral: boolean; box: Stats['box']; reach: number; top: number; L: number; minPitch: number; lift: number }): Stats {
   const P = d.print, S = d.shape, mat = MATERIALS[P.material], printer = PRINTERS[P.printer], area = beadArea(P.lw, P.lh)
-  const speed = Math.min(P.speed, P.flow / area), grams = [0, 0, 0, 0]
+  const speed = pace(d), grams = [0, 0, 0, 0]
   let seconds = 0
   for (let i = 0; i + 1 < p.n; i++) {
     const l = Math.hypot(p.pos[3 * i + 3] - p.pos[3 * i], p.pos[3 * i + 4] - p.pos[3 * i + 1], p.pos[3 * i + 5] - p.pos[3 * i + 2])
@@ -303,7 +324,8 @@ function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; 
   const st = steepest(S)
   if (st.angle > 62) stop(`The wall leans ${Math.round(st.angle)}° at ${Math.round(st.at * S.height)} mm up, so it would fall in. Soften the curve there.`)
   else if (st.angle > 50) care(`The wall leans ${Math.round(st.angle)}° at ${Math.round(st.at * S.height)} mm up. Expect some droop.`)
-  if (P.lw > P.tip * 2.05) care(`A ${P.lw.toFixed(2)} mm line is more than twice the ${P.tip} mm nozzle. The edges may not press down well.`)
+  if (P.lw * (1 + d.stitch.extra) > P.tip * 3.1) care('The lines swell to more than three times the nozzle. Lower "Extra plastic", or fit a bigger nozzle.')
+  else if (P.lw > P.tip * 2.05) care(`A ${P.lw.toFixed(2)} mm line is more than twice the ${P.tip} mm nozzle. The edges may not press down well.`)
   const usual = heat(P.printer, P.material).flow
   if (P.flow > usual * 1.5) care(`The flow limit is well above the usual ${usual} mm³/s for ${P.material}. If the line gets thin or the motor clicks, lower it.`)
   if (m.lift > 2) care('Waves this high can touch the fan duct around the nozzle. Check the space on your printer first.')

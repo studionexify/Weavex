@@ -1,21 +1,7 @@
 import { type Pattern, PAINT, clamp, hash } from './design.ts'
+import { FIELDS, TILES, soft } from './fields.ts'
 
-/** Small drawings that repeat, one mark per stitch at size 8. */
-const TILES: Partial<Record<Pattern['type'], string[]>> = {
-  hounds: ['####....', '####...#', '####..#.', '####.#..', '..######', '.#..####', '#...####', '....####'],
-  key: ['##########', '..........', '#########.', '#.......#.', '#.#####.#.', '#.#...#.#.', '#.#.###.#.', '#.#.....#.', '#.#######.', '..........'],
-  nordic: ['.......#.......', '..#...###...#..', '.###..###..###.', '..###..#..###..', '...###.#.###...', '....###.###....', '.##..##.##..##.', '#####..#..#####', '.##..##.##..##.', '....###.###....', '...###.#.###...', '..###..#..###..', '.###..###..###.', '..#...###...#..', '.......#.......', '...............'],
-  crosses: ['...#....', '...#....', '.#####..', '...#....', '...#....', '........', '.......#', '........'],
-  lace: ['#..##..#..##..', '.#.#.#..#.#.#.', '..##..##..##..', '###.#.##.#.###', '...#.#..#.#...', '.##..#..#..##.', '#..#..##..#..#', '#.#..####..#.#', '..#.#.##.#.#..', '.#..#....#..#.', '#.##..##..##.#', '....#.##.#....', '##.#..##..#.##', '..............'],
-  fern: ['.....#.....', '....###....', '..#.###.#..', '.##..#..##.', '..##.#.##..', '#...###...#', '##...#...##', '.##..#..##.', '..##.#.##..', '....###....', '.....#.....', '.....#.....', '...........'],
-}
 export const isTile = (t: Pattern['type']) => t in TILES
-/** Soft noise 0..1 that closes after n cells around. */
-function soft(x: number, y: number, n: number, seed: number) {
-  const i = Math.floor(x), j = Math.floor(y), e = (f: number) => f * f * (3 - 2 * f), f = e(x - i), g = e(y - j), w = (i: number) => ((i % n) + n) % n
-  const a = hash(w(i), j, seed), b = hash(w(i + 1), j, seed), c = hash(w(i), j + 1, seed), d = hash(w(i + 1), j + 1, seed)
-  return (a + (b - a) * f) * (1 - g) + (c + (d - c) * f) * g
-}
 
 /**
  * How strongly to stitch (0..1) one stitch. u is around the piece, v is up it (0..1),
@@ -47,7 +33,11 @@ function one(p: Pattern, type: Pattern['type'], u: number, v: number, col: numbe
   // the drawn motifs: x and y count tiles, X tiles go around
   const wide = (n: number) => Math.max(1, Math.round(around / n)), y = (v * rows) / p.size / p.stretch / aspect, r = Math.floor(y), odd = ((r % 2) + 2) % 2
   let k = 1
-  const tile = TILES[type]
+  if (type in FIELDS) {
+    const [gentle, f] = FIELDS[type as keyof typeof FIELDS], x = f({ u, v, y, row, seed: p.seed, wide })
+    return gentle ? clamp((many - x) * gentle + 0.5, 0, 1) : x < many ? 1 : 0
+  }
+  const tile = (TILES as Partial<Record<Pattern['type'], string[]>>)[type]
   if (tile) {
     const w = tile[0].length, h = tile.length, turns = Math.max(1, Math.round(((cols / w) * 8) / p.size)), cell = cols / turns / w // stitches per mark
     const x = Math.floor(frac(u * turns) * w), line = h - 1 - Math.floor(frac((v * rows) / aspect / cell / p.stretch / h) * h)
@@ -134,7 +124,7 @@ function one(p: Pattern, type: Pattern['type'], u: number, v: number, col: numbe
     }
     case 'clouds': {
       const n = wide(1.2), x = u * n, z = y / 1.2
-      k = clamp((0.66 * soft(x, z, n, p.seed) + 0.34 * soft(x * 3, z * 2.6, n * 3, p.seed + 1) - 1 + many) * 4 + 0.5, 0, 1)
+      k = clamp((0.66 * soft(x, z, n, p.seed) + 0.34 * soft(x * 3, z * 2.6, n * 3, p.seed + 1) - 1 + many) * 2.6 + 0.5, 0, 1)
       break
     }
     case 'ikat': { // diamonds whose every row has slipped a little

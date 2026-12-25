@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, PATTERNS, PUFFS, STITCHES, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
-import { type Toolpath, TRAVEL, beadArea } from '../engine/path.ts'
+import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { type Toolpath, TRAVEL, beadArea, pace } from '../engine/path.ts'
 import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
 import { isTile } from '../engine/pattern.ts'
 import { isSingle } from '../engine/relief.ts'
 import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch } from '../store.ts'
-import { Choice, More, ProfileEditor, PuffArt, Rings, ShapeArt, Slider, StitchArt, Toggle, patternOptions } from './bits.tsx'
-import { LOOKS, openLook } from './looks.ts'
+import { Choice, Gallery, More, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Toggle, patternOption } from './bits.tsx'
+import { LOOK_GROUPS, openLook } from './looks.ts'
 import { MOTIFS, type Motif, fromFile, letters, story } from './pictures.ts'
 
 const BAD_PICTURE = 'That picture could not be opened. Try a JPG or PNG.'
@@ -22,7 +22,7 @@ function Raised({ d, say }: { d: Design; say: (s: string) => void }) {
   const load = async (f?: File) => { if (f) try { patch('shape', { ...PUFFS.picture.set, puff: 'picture', puffPic: await fromFile(f, 96) }) } catch { say(BAD_PICTURE) } }
   return <>
     <input ref={file} type="file" accept="image/*" hidden onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
-    <Choice label="Raised forms" value={s.puff} options={(Object.keys(PUFFS) as PuffType[]).map(id => ({ id, label: PUFFS[id].label, art: <PuffArt id={id} /> }))}
+    <Gallery<PuffType> label="Raised forms" value={s.puff} groups={PUFF_GROUPS} options={id => ({ label: PUFFS[id].label, art: <PuffArt id={id} /> })}
       onPick={puff => (puff === 'picture' && !s.puffPic ? file.current!.click() : patch('shape', { ...PUFFS[puff].set, puff }))} />
     {s.puff !== 'none' && <>
       {rows('shape', s, [['puffOut', 'How far out', 0, 20, 0.5, ' mm'], ...(s.puff === 'rings' ? [] : [['puffAround', 'How many around', 1, single ? 6 : 20, 1] as Row]), ...(single ? [pct('puffAt', 'Height on the piece', 0, 1, 0.6)] : [['puffUp', 'Rows', 1, 16, 1] as Row]),
@@ -36,6 +36,19 @@ function Raised({ d, say }: { d: Design; say: (s: string) => void }) {
   </>
 }
 
+/** Patterns with chance in them. */
+const SHUFFLES: PatternType[] = ['scatter', 'blocks', 'streaks', 'marble', 'clouds', 'ikat', 'smoke', 'dunes', 'water', 'contours', 'aurora', 'rain', 'wood', 'breeze', 'mist', 'dashes', 'pools', 'silk', 'agate', 'maze', 'loops', 'pebbles', 'crackle', 'terrazzo', 'leopard', 'bubbles', 'confetti', 'grass']
+const PATTERN_GROUPS_IDS = PATTERN_GROUPS.map(g => ({ label: g.label as string, items: g.items.map(x => x[0]) as PatternType[] }))
+const SECOND = PATTERN_GROUPS_IDS.map((g, i) => ({ label: g.label, items: [...(i ? [] : ['none' as const]), ...g.items.filter(x => x !== 'all' && x !== 'image')] }))
+const LOOKS = LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.map(l => l.label) })), BY_NAME = new Map(LOOK_GROUPS.flatMap(g => g.items.map(l => [l.label, l] as const))), PLAIN = defaultDesign()
+
+function WallLoops({ d }: { d: Design }) {
+  const n = d.print.loops, thick = d.print.lw * (1 + (n - 1) * 0.92)
+  return <section className="loops"><h3>Wall loops<b>{thick.toFixed(1)} mm thick</b></h3>
+    <Choice label="Wall loops" value={String(n)} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: String(i) }))} onPick={v => patch('print', { loops: Number(v) })} />
+    <p>{n === 1 ? 'One loop is light and lets light through. Add loops for a solid, stronger wall.' : `${n - 1} plain ${n === 2 ? 'loop' : 'loops'} inside the stitched one. Each loop adds time and filament.`}</p></section>
+}
+
 /** A raised form stays when the shape under it changes. */
 const raised = (s: Design['shape']) => Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('puff')))
 
@@ -46,10 +59,11 @@ export function ShapeStep({ d, say }: { d: Design; say: (s: string) => void }) {
     onPick={v => patch('shape', { [n]: Number(v) })} />
   return <>
     <button className="soft" aria-expanded={looks} onClick={() => setLooks(!looks)}>{looks ? 'Hide ready designs' : 'Start from a ready design'}</button>
-    {looks && <Choice label="Ready designs" value={null} options={LOOKS.map((l, i) => ({ id: String(i), label: l.label, art: <Rings s={l.shape} colors={l.color.palette!.slice(0, l.color.mode === 'solid' ? 1 : 2)} /> }))} onPick={i => commit(openLook(LOOKS[Number(i)], d))} />}
-    <Choice label="Starting shape" value={s.preset} options={Object.entries(SHAPES).map(([id, x]) => ({ id, label: x.label, art: <ShapeArt id={id} /> }))}
+    {looks && <Gallery label="Ready designs" value={null} groups={LOOKS} options={id => ({ label: BY_NAME.get(id)!.label, art: <Thumb id={id} make={() => openLook(BY_NAME.get(id)!, PLAIN)} /> })} onPick={id => commit(openLook(BY_NAME.get(id)!, d))} />}
+    <Gallery<string> label="Starting shape" value={s.preset} groups={SHAPE_GROUPS} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
       onPick={id => patch('shape', { ...presetShape(id), ...raised(s) })} />
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
+    <WallLoops d={d} />
     <More groups={[
       { id: 'raised', label: 'Raised forms', body: <Raised d={d} say={say} /> },
       { id: 'draw', label: 'Draw the side', body: <><p>Drag the beads to pull the outline in or out.</p><ProfileEditor shape={s} onChange={pts => patch('shape', { pts }, 'pts')} /></> },
@@ -71,9 +85,10 @@ export function ShapeStep({ d, say }: { d: Design; say: (s: string) => void }) {
 export function StitchStep({ d }: { d: Design }) {
   const s = d.stitch
   return <>
-    <Choice label="Stitch" value={s.type} options={STITCHES.map(([id, label]) => ({ id, label, art: <StitchArt type={id} width={s.width} /> }))} onPick={type => patch('stitch', type === 'line' ? { type, out: Math.min(s.out, Math.round(d.print.lw * 7) / 10), count: Math.max(s.count, 140), tall: 1, drift: 0 } : { type })} />
+    <Choice label="Stitch" value={s.type} options={STITCHES.map(([id, label]) => ({ id, label, art: <StitchArt type={id} width={s.width} /> }))} onPick={type => patch('stitch', type === 'line' ? { type, extra: s.extra || 0.6, out: Math.min(s.out, Math.round(d.print.lw * 7) / 10), count: Math.max(s.count, 140), tall: 1, drift: 0 } : { type })} />
     {takesTurns(d.color.mode) && s.type !== 'line' && <Toggle label="Stitch both colours" note="The second colour fills in wherever the first one rests, like knitting with two yarns." on={s.both} onChange={both => patch('stitch', { both })} />}
-    {rows('stitch', s, [['out', 'How far out', 0, 8, 0.1, ' mm'], ['count', 'How many around', 12, 240, 1], ['tall', 'How tall', 1, 12, 1, ' layers', 1, 3], ['drift', 'Shift each row', 0, 1, 0.01, '%', 100, 0] as Row])}
+    {rows('stitch', s, [['out', 'How far out', 0, 8, 0.1, ' mm'], ['count', 'How many around', 12, 240, 1], ['tall', 'How tall', 1, 12, 1, ' layers', 1, 3], ['drift', 'Shift each row', 0, 1, 0.01, '%', 100, 0] as Row, pct('extra', 'Extra plastic outside', 0, 1.5)])}
+    {s.extra > 0 && <p>The line swells up to {(d.print.lw * (1 + s.extra)).toFixed(2)} mm wide where it comes out, which gives soft shading.</p>}
     <More groups={[
       { id: 'form', label: 'Stitch form', body: <>{rows('stitch', s, [pct('width', 'Fullness', 0.2, 0.94, 0.75), ['slant', 'Sideways lean', -1.5, 1.5, 0.05, '', 1, 0]])}
         <Toggle label="Turn the lean each row" note="With some sideways lean, this looks knitted." on={s.flip} onChange={flip => patch('stitch', { flip })} /></> },
@@ -106,11 +121,11 @@ export function PatternStep({ d, brush, setBrush, say }: { d: Design; brush: Bru
   return <>
     <input ref={file} type="file" accept="image/*" hidden onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
     {!brush.on && <>
-      <Choice label="Pattern" value={p.type} options={patternOptions(p)} onPick={type => (type === 'image' && !p.image ? file.current!.click() : patch('pattern', { type }))} />
+      <Gallery<PatternType> label="Pattern" value={p.type} groups={PATTERN_GROUPS_IDS} options={id => patternOption(p, id)} onPick={type => (type === 'image' && !p.image ? file.current!.click() : patch('pattern', { type }))} />
       {p.type === 'image' && <button className="soft" onClick={() => file.current!.click()}>Choose another picture</button>}
       {p.type !== 'all' && rows('pattern', p, [...(isTile(p.type) ? [] : [many]), ...(p.type === 'scatter' || p.type === 'fade' ? [] : [['size', p.type === 'image' ? 'Repeat' : 'Size', p.type === 'image' ? 4 : 2, p.type === 'image' ? 32 : 40, p.type === 'image' ? 4 : 1, '', p.type === 'image' ? 0.25 : 1] as Row]),
         ...(p.type === 'image' || isTile(p.type) ? [] : [pct('fade', 'More at the top', -1, 1)]), ...(p.type === 'streaks' ? [pct('angle', 'Slant', -1, 1, 0.3)] : [])])}
-      {['scatter', 'blocks', 'streaks', 'marble', 'clouds', 'ikat'].includes(p.type) && <button className="soft" onClick={() => patch('pattern', { seed: p.seed + 1 })}>Shuffle</button>}
+      {SHUFFLES.includes(p.type) && <button className="soft" onClick={() => patch('pattern', { seed: p.seed + 1 })}>Shuffle</button>}
       <Toggle label="Swap stitched and plain" on={p.invert} onChange={invert => patch('pattern', { invert })} />
       <More groups={[
         { id: 'story', label: 'Folk pictures', body: <><p>Pick a few. They line up around the piece.</p><div className="choice art" role="group" aria-label="Folk pictures">
@@ -119,7 +134,7 @@ export function PatternStep({ d, brush, setBrush, say }: { d: Design; brush: Bru
           image: letters(t, 256, Math.round(clamp((512 * d.shape.height) / (Math.PI * d.shape.width), 64, 1024))) } })} /> },
         { id: 'move', label: 'Turn and stretch', body: rows('pattern', p, [['turn', 'Turn around the piece', -3, 3, 0.05, ' turns', 1, 0], ['stretch', 'Stretch upwards', 0.25, 4, 0.05, '×', 1, 1]]) },
         { id: 'mix', label: 'Mix two patterns', body: <>
-          <Choice label="Second pattern" value={p.also} options={[{ id: 'none', label: 'None' }, ...PATTERNS.filter(x => x[0] !== 'all' && x[0] !== 'image' && x[0] !== p.type).map(([id, label]) => ({ id, label }))]} onPick={also => patch('pattern', { also })} />
+          <Gallery<PatternType | 'none'> label="Second pattern" value={p.also} groups={SECOND} options={id => (id === 'none' ? { label: 'None', art: <PuffArt id="none" /> } : patternOption(p, id))} onPick={also => patch('pattern', { also })} />
           {p.also !== 'none' && <><h3>Stitch where</h3><Choice label="Stitch where" value={p.how} options={[{ id: 'cut', label: 'Both meet' }, { id: 'add', label: 'Either one is' }, { id: 'swap', label: 'Only one is' }, { id: 'edge', label: 'Second at foot and rim' }]} onPick={how => patch('pattern', { how })} />{p.how === 'edge' && rows('pattern', p, [pct('edge', 'Border height', 0.02, 0.45, 0.14)])}</>}</> },
       ]} />
     </>}
@@ -210,7 +225,7 @@ export const clock = (s: number) => { const m = Math.round(s / 60); return m < 6
 
 export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
-  const area = beadArea(p.lw, p.lh), real = Math.min(p.speed, p.flow / area), two = (v: number) => Math.round(v * 100) / 100
+  const area = beadArea(p.lw, p.lh), real = pace(d), two = (v: number) => Math.round(v * 100) / 100
   const limit = (key: string, v: number, set: Partial<Design['print']>) => patch('print', { ...set, machines: { ...p.machines, [`${p.printer}.${key}`]: v } }, key)
   const [settings, setSettings] = useState(false)
   return <>
@@ -229,14 +244,14 @@ export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath
       <Choice label="Nozzle size" value={String(p.tip)} options={[...new Set([0.2, 0.4, 0.6, 0.8, 1, 1.2, p.tip])].sort((a, b) => a - b).map(v => ({ id: String(v), label: String(v) }))} onPick={v => limit('tip', Number(v), line(Number(v)))} />
       <p>In mm. Pick the one fitted to your printer.</p>
       {rows('print', p, [['lw', 'Line thickness', p.tip, two(p.tip * p.wide), 0.01, ' mm', 1, line(p.tip).lw], ['lh', 'Layer height', two(p.tip * 0.2), two(p.tip * 0.8), 0.01, ' mm', 1, line(p.tip).lh], ['speed', 'Top speed', 5, 200, 1, ' mm/s', 1, 45]])}
-      <p role="status">{real < p.speed - 0.5 ? `This line slows the print to ${real < 10 ? real.toFixed(1) : Math.round(real)} mm/s, to stay under ${p.flow} mm³/s of plastic.` : `Uses ${(real * area).toFixed(1)} of ${p.flow} mm³/s of plastic.`}</p>
+      <p role="status">{real < p.speed - 0.5 ? `This line slows the print to ${real < 10 ? real.toFixed(1) : Math.round(real)} mm/s, to stay under ${p.flow} mm³/s of plastic.` : `Uses ${(real * area * (1 + d.stitch.extra)).toFixed(1)} of ${p.flow} mm³/s of plastic.`}</p>
       <button className="soft" onClick={() => patch('print', { lw: two(p.tip * p.wide), lh: line(p.tip).lh })}>Thickest line</button>
       <More groups={[
         { id: 'limits', label: 'Machine limits', body: <><p>Kept for the {PRINTERS[p.printer].name}. Raise them only if your nozzle and hot end can do more.</p>
           <Slider label={`Most plastic for ${p.material}`} value={p.flow} min={1} max={40} step={0.5} unit=" mm³/s" home={usual.flow} onChange={flow => limit(`${p.material}.flow`, flow, { flow })} />
           <Slider label="Widest line allowed" value={p.wide} min={1} max={3} step={0.05} scale={100} unit="% of nozzle" home={2} onChange={wide => limit('wide', wide, { wide, lw: Math.min(p.lw, two(p.tip * wide)) })} /></> },
         { id: 'base', label: 'Base and walls', body: <>{rows('print', p, [['floor', 'Solid floor layers', 0, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
-          <Toggle label="Smooth inner wall" note="Stronger and better at holding water. Doubles the time." on={p.liner} onChange={liner => patch('print', { liner })} />
+          <WallLoops d={d} />
           <Toggle label="Wipe tower" note="Cleans the nozzle beside the piece when colours change often." on={p.tower} onChange={tower => patch('print', { tower })} /></> },
       ]} />
       <button className="soft" onClick={() => patch('print', { ...defaultDesign().print, printer: p.printer, material: p.material, ...usual, machines: Object.fromEntries(Object.entries(p.machines).filter(([k]) => !k.startsWith(`${p.printer}.`))) })}>Reset settings</button>

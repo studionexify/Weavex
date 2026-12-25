@@ -69,7 +69,7 @@ function App() {
     return () => { q.removeEventListener('change', theme); mo.disconnect(); v.dispose() }
   }, [])
   const shown = useRef(d); shown.current = d
-  useEffect(() => { if (path) view.current?.setPath(path, shown.current.print.lw, shown.current.print.lh) }, [path])
+  useEffect(() => { if (path) view.current?.setPath(path, shown.current.print.lw, shown.current.print.lh, shown.current.stitch.extra) }, [path])
   useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette])
   useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting])
   useEffect(() => { view.current?.show(upto) }, [upto, path])

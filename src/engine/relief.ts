@@ -75,6 +75,19 @@ function tiled(s: Shape, X: number, Y: number, n: number): number {
       }
       return clamp((b - a) * (0.7 + size), 0, 1) ** 0.6
     }
+    case 'hexes': return near((x, y) => 1 - clamp(Math.max(Math.abs(x), Math.abs(x) / 2 + Math.abs(y) * 0.75) / (0.5 * size), 0, 1) ** 5)
+    case 'bricks': return near((x, y) => (1 - clamp(Math.abs(x) / (0.49 * size), 0, 1) ** 8) * (1 - clamp(Math.abs(y) / (0.48 * size), 0, 1) ** 4))
+    case 'stars': return near((x, y) => clamp(1.15 - (2.2 / size) * Math.hypot(x, y) * (1 - 0.4 * Math.sin(5 * Math.atan2(y, x))), 0, 1))
+    case 'leaves': return near((x, y, r) => { const lean = odd(r) ? 0.35 : -0.35, q = clamp(y / 1.3 + 0.5, 0, 1), w = 0.46 * size * Math.sin(Math.PI * q ** 0.8), e = Math.abs(x - y * lean); return w > 0.001 ? clamp(1 - e / w, 0, 1) ** 0.6 * (1 - 0.45 * spot(e, 0, 0.06)) : 0 })
+    case 'shells': return near((x, y) => { const r = Math.hypot(x, y + 0.5), a = Math.atan2(x, y + 0.5); return dome((r / (1.02 * size) * 2 - 1) ** 2) * clamp(1.6 * (1 - Math.abs(a) / 0.85), 0, 1) * (0.72 + 0.28 * Math.cos(a * 16)) })
+    case 'waves': return 0.5 + 0.5 * Math.cos(TAU * (Y + 0.28 * size * Math.sin(TAU * X)))
+    case 'arches': { const r = Math.hypot(X - odd(Math.floor(Y)) / 2 - Math.floor(X - odd(Math.floor(Y)) / 2) - 0.5, frac(Y) * 0.6); return Math.abs(Math.cos(Math.PI * 3 * r)) ** (1.4 - 0.6 * size) }
+    case 'spikes': return near((x, y) => clamp(1 - Math.hypot(x, y) / (0.52 * size), 0, 1))
+    case 'ripples': return near((x, y) => { const r = Math.hypot(x, y); return (0.5 + 0.5 * Math.cos(TAU * 4 * r)) * clamp(1.6 - (2.2 * r) / size, 0, 1) })
+    case 'columns': return near((x, y) => dome((x / (0.5 * size)) ** 2 + (Math.max(0, Math.abs(y) - 0.3) / 0.3) ** 2))
+    case 'crystal': { let a = 9; for (let r = Math.floor(Y) - 1; r <= Math.floor(Y) + 1; r++) for (let i = Math.floor(X) - 1; i <= Math.floor(X) + 1; i++) { const c = ((i % n) + n) % n; a = Math.min(a, Math.abs(X - i - 0.15 - 0.7 * hash(c, r, s.seed)) + Math.abs(Y - r - 0.15 - 0.7 * hash(c, r, s.seed + 9))) } return clamp(1 - a / size, 0, 1) }
+    case 'lattice': return Math.max(Math.abs(Math.cos(Math.PI * (X + Y / 2))), Math.abs(Math.cos(Math.PI * (X - Y / 2)))) ** (8 - 4 * size)
+    case 'blooms': return near((x, y) => { const r = Math.hypot(x, y), w = 0.5 * size * (0.7 + 0.3 * Math.cos(6 * Math.atan2(y, x))); return Math.max(dome((r / w) ** 2) * (0.55 + 0.45 * clamp(r / 0.2, 0, 1)), dome((r / 0.1) ** 2)) })
     case 'hearts': return near((x, y) => { const a = x * 2.5 / size, z = y * 2.5 / size + 0.1, c = a * a + z * z - 1, f = c * c * c - a * a * z * z * z; return clamp(-f, 0, 1) ** 0.4 })
   }
   return 0

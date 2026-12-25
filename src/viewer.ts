@@ -8,7 +8,7 @@ import type { Toolpath } from './engine/path.ts'
  * Two triangles per segment keeps half a million segments smooth.
  */
 const vert = /* glsl */ `
-uniform vec2 size; uniform bool tower;
+uniform vec2 size; uniform bool tower; uniform float extra;
 in vec3 a; in vec3 b; in vec4 ma; in vec4 mb;
 out float vx; out vec3 vN; out vec3 vE; out vec2 vUV; flat out int slot; out float push; flat out int piece; out vec3 world;
 void main() {
@@ -19,7 +19,7 @@ void main() {
   vec3 p = mix(A, B, position.y);
   vec3 view = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - p);
   vec3 e = cross(dir, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
-  float r = length(vec2(length(e.xy) * size.x, e.z * size.y)) * .5;
+  float r = length(vec2(length(e.xy) * size.x * (1. + extra * mix(ma.w, mb.w, position.y) / 65535.), e.z * size.y)) * .5;
   p += e * position.x * r * 1.06 + dir * (position.y * 2. - 1.) * size.y * .35;
   world = p; vx = position.x; vE = e; vN = normalize(view - dir * dot(view, dir));
   float du = mb.x - ma.x;
@@ -88,7 +88,7 @@ export class Viewer {
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
       uniforms: {
-        size: { value: new THREE.Vector2(0.6, 0.3) }, pick: { value: false }, tower: { value: false },
+        size: { value: new THREE.Vector2(0.6, 0.3) }, pick: { value: false }, tower: { value: false }, extra: { value: 0 },
         colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, focus: { value: new THREE.Vector2(0, 1) }, focusOn: { value: false },
         paint: { value: this.paintTex }, painting: { value: false }, key: { value: new THREE.Vector3(-0.5, -0.62, 0.6).normalize() },
       },
@@ -153,7 +153,7 @@ export class Viewer {
     this.orbit.touches.TWO = on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN
   }
 
-  setPath(path: Toolpath, lw: number, lh: number) {
+  setPath(path: Toolpath, lw: number, lh: number, extra: number) {
     this.path = path
     this.mesh?.geometry.dispose(); if (this.mesh) this.scene.remove(this.mesh)
     const g = new THREE.InstancedBufferGeometry()
@@ -162,7 +162,7 @@ export class Viewer {
     g.setAttribute('a', new THREE.InterleavedBufferAttribute(pos, 3, 0)); g.setAttribute('b', new THREE.InterleavedBufferAttribute(pos, 3, 3))
     g.setAttribute('ma', new THREE.InterleavedBufferAttribute(meta, 4, 0)); g.setAttribute('mb', new THREE.InterleavedBufferAttribute(meta, 4, 4))
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false
-    this.mat.uniforms.size.value.set(lw, lh)
+    this.mat.uniforms.size.value.set(lw, lh); this.mat.uniforms.extra.value = extra
     this.scene.add(this.mesh); this.show(this.upto)
     const r = path.stats.reach
     this.table.scale.set(r * 1.35 + 14, r * 1.35 + 14, 7); this.table.position.z = -4

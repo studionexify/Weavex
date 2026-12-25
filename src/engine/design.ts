@@ -1,8 +1,7 @@
 export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block' | 'spike' | 'shell' | 'twin' | 'arch' | 'line'
-export type PatternType = 'all' | 'scatter' | 'blocks' | 'streaks' | 'bands' | 'diamonds' | 'ripples' | 'fade' | 'image'
-  | 'checks' | 'dots' | 'spiral' | 'chevron' | 'honeycomb' | 'bricks' | 'hearts' | 'leaves' | 'scales' | 'peaks' | 'plaid' | 'basket' | 'marble'
-  | 'clouds' | 'ikat' | 'lace' | 'hounds' | 'key' | 'nordic' | 'crosses' | 'fern'
+export type PatternType = typeof PATTERN_GROUPS[number]['items'][number][0]
 export type PuffType = 'none' | 'pillows' | 'drops' | 'capsules' | 'belts' | 'bubbles' | 'quilt' | 'rope' | 'petals' | 'weave' | 'folds' | 'dimples' | 'studs' | 'rings' | 'pebbles' | 'hearts' | 'skull' | 'face' | 'picture'
+  | 'hexes' | 'bricks' | 'stars' | 'leaves' | 'shells' | 'waves' | 'arches' | 'spikes' | 'ripples' | 'columns' | 'crystal' | 'lattice' | 'blooms'
 export type ColorMode = 'solid' | 'stripes' | 'duet' | 'blend' | 'mosaic' | 'sunset'
 export type PrinterId = 'u1' | 'a1' | 'p1s' | 'n4m'
 export type Material = 'PLA' | 'PETG' | 'TPU'
@@ -40,6 +39,8 @@ export interface Stitch {
   flip: boolean
   /** In two-tone, the background colour stitches wherever the first one does not. */
   both: boolean
+  /** Extra plastic where a line is pushed out, so it swells: 0.5 is half as much again. */
+  extra: number
 }
 export interface Pattern {
   type: PatternType; density: number; size: number; fade: number; angle: number; seed: number; invert: boolean
@@ -59,7 +60,8 @@ export interface Color {
 export interface Band { id: number; from: number; to: number; type: StitchType | null; size: number; slot: number | null }
 export interface Print {
   printer: PrinterId; material: Material; lh: number; lw: number; speed: number; floor: number
-  liner: boolean; brim: number; tower: boolean; nozzle: number; bed: number
+  /** Rings per layer: the stitched outer one and plain ones inside it. */
+  loops: number; brim: number; tower: boolean; nozzle: number; bed: number
   /** Nozzle hole in mm, widest line as a multiple of it, and the most plastic the hot end melts, mm3/s. */
   tip: number; wide: number; flow: number
   /** Limits the user set, kept per printer: 'n4m.tip', 'n4m.wide', 'n4m.PLA.flow'. */
@@ -94,6 +96,33 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   lantern: { label: 'Lantern', set: { pts: [0.74, 0.98, 1, 1, 1, 0.98, 0.76], height: 170, width: 105 } },
   totem: { label: 'Totem', set: { pts: [0.94, 0.86, 0.78, 0.72, 0.92, 1, 0.82], height: 220, width: 110 } },
   goblet: { label: 'Goblet', set: { pts: [0.72, 0.52, 0.38, 0.5, 0.8, 0.98, 1], height: 200, width: 115 } },
+  moonjar: { label: 'Moon jar', set: { pts: [0.5, 0.86, 1, 1, 0.9, 0.64, 0.5], height: 165, width: 145 } },
+  teardrop: { label: 'Teardrop', set: { pts: [0.62, 0.95, 1, 0.84, 0.58, 0.36, 0.26], height: 200, width: 105 } },
+  flask: { label: 'Flask', set: { pts: [1, 0.98, 0.8, 0.54, 0.36, 0.34, 0.4], height: 180, width: 110 } },
+  pitcher: { label: 'Pitcher', set: { pts: [0.74, 0.96, 1, 0.86, 0.66, 0.68, 0.84], height: 200, width: 110, asym: 0.08, oval: 0.06 } },
+  reed: { label: 'Reed', set: { pts: [0.9, 0.84, 0.8, 0.8, 0.84, 0.9, 1], height: 240, width: 60 } },
+  bulb: { label: 'Bulb', set: { pts: [0.64, 0.94, 1, 0.8, 0.48, 0.42, 0.52], height: 170, width: 120 } },
+  pot: { label: 'Pot', set: { pts: [0.8, 0.95, 1, 1, 0.97, 0.94, 0.96], height: 115, width: 130 } },
+  cup: { label: 'Cup', set: { pts: [0.8, 0.86, 0.9, 0.93, 0.95, 0.97, 1], height: 100, width: 85 } },
+  dish: { label: 'Dish', set: { pts: [0.68, 0.79, 0.86, 0.91, 0.95, 0.98, 1], height: 45, width: 170, lobes: 10, lobeDepth: 0.03 } },
+  urn: { label: 'Urn', set: { pts: [0.6, 0.56, 0.74, 0.94, 1, 0.92, 0.9], height: 160, width: 135 } },
+  mushroom: { label: 'Mushroom', set: { pts: [0.8, 1, 0.98, 0.88, 0.72, 0.54, 0.4], height: 160, width: 170 } },
+  dome: { label: 'Dome', set: { pts: [1, 0.99, 0.96, 0.9, 0.8, 0.66, 0.48], height: 150, width: 170 } },
+  pagoda: { label: 'Pagoda', set: { pts: [1, 0.88, 0.8, 0.72, 0.64, 0.56, 0.48], height: 170, width: 140, bulges: 4, bulgeDepth: 0.12 } },
+  beehive: { label: 'Beehive', set: { pts: [0.86, 0.98, 1, 0.95, 0.84, 0.68, 0.46], height: 165, width: 140, bulges: 7, bulgeDepth: 0.06 } },
+  bell: { label: 'Bell', set: { pts: [1, 0.86, 0.78, 0.74, 0.7, 0.6, 0.42], height: 160, width: 150 } },
+  stack: { label: 'Stack', set: { pts: [0.9, 0.95, 1, 0.98, 0.92, 0.86, 0.8], height: 190, width: 105, bulges: 5, bulgeDepth: 0.16 } },
+  clover: { label: 'Clover', set: { pts: [0.92, 1, 1, 0.98, 0.94, 0.94, 1], height: 170, width: 100, lobes: 4, lobeDepth: 0.2, twist: 45 } },
+  column: { label: 'Column', set: { pts: [1, 0.88, 0.84, 0.84, 0.84, 0.88, 1], height: 210, width: 85, ribs: 18, ribDepth: 3 } },
+  ribbon: { label: 'Ribbon', set: { pts: [0.8, 0.92, 1, 0.98, 0.9, 0.84, 0.88], height: 190, width: 100, lobes: 3, lobeDepth: 0.16, twist: 200 } },
+  cactus: { label: 'Cactus', set: { pts: [0.7, 0.92, 1, 1, 0.96, 0.84, 0.62], height: 170, width: 100, lobes: 11, lobeDepth: 0.1, lobeSharp: 0.4 } },
+  tower: { label: 'Twist tower', set: { pts: [1, 0.96, 0.92, 0.88, 0.84, 0.8, 0.78], height: 220, width: 90, sides: 4, soft: 0.25, twist: 90 } },
+  shellform: { label: 'Sea shell', set: { pts: [0.56, 0.82, 0.98, 1, 0.92, 0.8, 0.76], height: 170, width: 115, lobes: 14, lobeDepth: 0.07, twist: 130, swing: 10 } },
+  crystal: { label: 'Crystal', set: { pts: [0.7, 0.9, 1, 0.94, 0.84, 0.74, 0.62], height: 180, width: 105, sides: 5, soft: 0.05, twist: 70 } },
+  trio: { label: 'Three necks', set: { pts: [0.8, 0.98, 1, 1, 1, 1, 1], height: 200, width: 130, necks: 3, neckAt: 0.5 } },
+  stool: { label: 'Four legs', set: { pts: [1, 1, 1, 0.98, 0.9, 0.84, 0.86], height: 170, width: 130, legs: 4, legAt: 0.32 } },
+  candelabra: { label: 'Five necks', set: { pts: [0.7, 0.9, 1, 1, 1, 1, 1], height: 190, width: 150, necks: 5, neckAt: 0.5, neckThick: 0.6 } },
+  walker: { label: 'Legs and necks', set: { pts: [1, 1, 1, 0.98, 0.98, 1, 1], height: 240, width: 90, legs: 3, legAt: 0.18, necks: 2, neckAt: 0.82 } },
   egg: { label: 'Egg', set: { pts: [0.6, 0.88, 1, 0.98, 0.85, 0.66, 0.46], height: 150, width: 115 } },
   twins: { label: 'Two necks', set: { pts: [0.84, 0.98, 1, 0.98, 0.96, 0.96, 1], height: 190, width: 110, necks: 2, neckAt: 0.55 } },
 }
@@ -123,6 +152,19 @@ export const PUFFS: Record<PuffType, { label: string; set: Partial<Shape> }> = {
   studs: { label: 'Studs', set: { puffAround: 10, puffUp: 8, puffOut: 8 } },
   rings: { label: 'Rings', set: { puffUp: 6, puffOut: 9 } },
   pebbles: { label: 'Pebbles', set: { puffAround: 9, puffUp: 7, puffOut: 7 } },
+  hexes: { label: 'Honeycomb', set: { puffAround: 9, puffUp: 7, puffOut: 6 } },
+  bricks: { label: 'Bricks', set: { puffAround: 9, puffUp: 8, puffOut: 5 } },
+  stars: { label: 'Stars', set: { puffAround: 7, puffUp: 5, puffOut: 7 } },
+  leaves: { label: 'Leaves', set: { puffAround: 9, puffUp: 5, puffOut: 7 } },
+  shells: { label: 'Shells', set: { puffAround: 7, puffUp: 5, puffOut: 9 } },
+  waves: { label: 'Waves', set: { puffAround: 6, puffUp: 6, puffOut: 7 } },
+  arches: { label: 'Arches', set: { puffAround: 7, puffUp: 4, puffOut: 7 } },
+  spikes: { label: 'Spikes', set: { puffAround: 9, puffUp: 6, puffOut: 12 } },
+  ripples: { label: 'Ripples', set: { puffAround: 4, puffUp: 2, puffOut: 5, puffFull: 0.4 } },
+  columns: { label: 'Columns', set: { puffAround: 12, puffUp: 3, puffOut: 8 } },
+  crystal: { label: 'Crystal', set: { puffAround: 7, puffUp: 5, puffOut: 9 } },
+  lattice: { label: 'Lattice', set: { puffAround: 8, puffUp: 6, puffOut: 5 } },
+  blooms: { label: 'Blooms', set: { puffAround: 6, puffUp: 4, puffOut: 8 } },
   hearts: { label: 'Hearts', set: { puffAround: 6, puffUp: 4, puffOut: 6 } },
   skull: { label: 'Skull', set: { puffAround: 1, puffOut: 13 } },
   face: { label: 'Face', set: { puffAround: 1, puffOut: 16 } },
@@ -141,7 +183,7 @@ export const defaultDesign = (): Design => ({
   v: 1,
   name: 'Sage scatter',
   shape: presetShape('cylinder'),
-  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6, wavyRim: false, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false },
+  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6, wavyRim: false, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0 },
   pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
   color: {
     mode: 'duet', palette: ['#5f8f7b', '#f3ead2', '#c9472f', '#a89a3c'], a: 0, b: 1,
@@ -150,7 +192,7 @@ export const defaultDesign = (): Design => ({
   bands: [],
   print: {
     printer: 'u1', material: 'PLA', lh: 0.3, lw: 0.6, speed: 45, floor: 4,
-    liner: false, brim: 0, tower: true, nozzle: 220, bed: 65,
+    loops: 1, brim: 0, tower: true, nozzle: 220, bed: 65,
     tip: 0.4, wide: 2, flow: 12, machines: {},
   },
 })
@@ -169,10 +211,29 @@ export function hash(x: number, y: number, seed: number) {
 export const STITCHES: [StitchType, string][] = [['bead', 'Bead'], ['wave', 'Wave'], ['zigzag', 'Zigzag'], ['loop', 'Loop'], ['plain', 'Plain'], ['block', 'Block'], ['spike', 'Spike'], ['shell', 'Shell'], ['twin', 'Twin'], ['arch', 'Arch'], ['line', 'Smooth line']]
 /** Layers take turns between a stitch colour and a background colour. */
 export const takesTurns = (m: ColorMode) => m === 'duet' || m === 'mosaic'
-export const PATTERNS: [PatternType, string][] = [
-  ['all', 'All over'], ['scatter', 'Scatter'], ['blocks', 'Blocks'], ['streaks', 'Streaks'], ['bands', 'Bands'],
-  ['diamonds', 'Diamonds'], ['ripples', 'Ripples'], ['image', 'Picture'], ['fade', 'Fade'],
-  ['checks', 'Checks'], ['dots', 'Dots'], ['spiral', 'Spiral'], ['chevron', 'Chevron'], ['honeycomb', 'Honeycomb'], ['bricks', 'Bricks'], ['hearts', 'Hearts'],
-  ['leaves', 'Leaves'], ['scales', 'Scales'], ['peaks', 'Peaks'], ['plaid', 'Plaid'], ['basket', 'Basket'], ['marble', 'Marble'],
-  ['clouds', 'Clouds'], ['ikat', 'Ikat'], ['lace', 'Lace'], ['nordic', 'Nordic star'], ['hounds', 'Houndstooth'], ['key', 'Greek key'], ['crosses', 'Crosses'], ['fern', 'Ferns'],
-]
+export const PATTERN_GROUPS = [
+  { label: 'Simple', items: [['all', 'All over'], ['scatter', 'Scatter'], ['blocks', 'Blocks'], ['bands', 'Bands'], ['image', 'Picture'], ['checks', 'Checks'], ['dots', 'Dots'], ['fade', 'Fade'], ['streaks', 'Streaks'], ['spiral', 'Spiral'], ['grid', 'Grid'], ['steps', 'Steps']] },
+  { label: 'Soft shades', items: [['clouds', 'Clouds'], ['ikat', 'Ikat'], ['waves', 'Waves'], ['smoke', 'Smoke'], ['dunes', 'Dunes'], ['water', 'Water'], ['contours', 'Contours'], ['aurora', 'Aurora'], ['rain', 'Rain'], ['wood', 'Wood'], ['dusk', 'Dusk'], ['breeze', 'Breeze'],
+    ['shimmer', 'Shimmer'], ['feather', 'Feather'], ['mist', 'Mist'], ['dashes', 'Dashes'], ['pools', 'Pools'], ['tide', 'Tide'], ['silk', 'Silk'], ['agate', 'Agate'], ['marble', 'Marble'], ['ripples', 'Ripples']] },
+  { label: 'Geometric', items: [['diamonds', 'Diamonds'], ['chevron', 'Chevron'], ['honeycomb', 'Honeycomb'], ['triangles', 'Triangles'], ['cubes', 'Cubes'], ['herring', 'Herringbone'], ['argyle', 'Argyle'], ['nested', 'Nested'], ['net', 'Net'], ['zigzag', 'Zigzag'], ['maze', 'Maze'], ['loops', 'Loops'],
+    ['targets', 'Targets'], ['pinwheel', 'Pinwheel'], ['pills', 'Pills'], ['ogee', 'Ogee'], ['circles', 'Circles'], ['bricks', 'Bricks'], ['peaks', 'Peaks'], ['key', 'Greek key']] },
+  { label: 'Woven and knit', items: [['stitches', 'Knit'], ['cable', 'Cable'], ['seed', 'Seed stitch'], ['ribbing', 'Ribbing'], ['weave2', 'Over under'], ['basket', 'Basket'], ['plaid', 'Plaid'], ['tartan', 'Tartan'], ['hounds', 'Houndstooth'], ['waveblock', 'Twill'], ['lace', 'Lace'], ['crosses', 'Crosses']] },
+  { label: 'Nature', items: [['leaves', 'Leaves'], ['fern', 'Ferns'], ['vines', 'Vines'], ['daisies', 'Daisies'], ['tulips', 'Tulips'], ['grass', 'Grass'], ['trees', 'Trees'], ['shrooms', 'Mushrooms'], ['scales', 'Scales'], ['fans', 'Fans'], ['shells', 'Shells'], ['teardrops', 'Teardrops'],
+    ['pebbles', 'Pebbles'], ['crackle', 'Crackle'], ['leopard', 'Leopard'], ['bubbles', 'Bubbles']] },
+  { label: 'Folk and fun', items: [['nordic', 'Nordic star'], ['snow', 'Snowflake'], ['reindeer', 'Reindeer'], ['folkheart', 'Folk heart'], ['hearts', 'Hearts'], ['birds', 'Birds'], ['cats', 'Cats'], ['fishes', 'Fish'], ['butterfly', 'Butterflies'], ['bows', 'Bows'], ['stars', 'Stars'], ['moons', 'Moons'],
+    ['suns', 'Suns'], ['arrows', 'Arrows'], ['confetti', 'Confetti'], ['terrazzo', 'Terrazzo']] },
+] as const
+export const PATTERNS: (readonly [PatternType, string])[] = PATTERN_GROUPS.flatMap(g => [...g.items] as (readonly [PatternType, string])[])
+export const SHAPE_GROUPS = [
+  { label: 'Vases', items: ['cylinder', 'classic', 'bottle', 'gourd', 'jar', 'amphora', 'trumpet', 'tulip', 'hourglass', 'goblet', 'moonjar', 'teardrop', 'flask', 'pitcher', 'reed', 'bulb'] },
+  { label: 'Bowls and pots', items: ['bowl', 'planter', 'pebble', 'egg', 'pot', 'cup', 'dish', 'urn'] },
+  { label: 'Lamps', items: ['shade', 'cone', 'lantern', 'mushroom', 'dome', 'pagoda', 'beehive', 'bell'] },
+  { label: 'Bold', items: ['star', 'fluted', 'gem', 'totem', 'stack', 'clover', 'column', 'ribbon', 'cactus', 'tower', 'shellform', 'crystal'] },
+  { label: 'Necks and legs', items: ['twins', 'tripod', 'trio', 'stool', 'candelabra', 'walker'] },
+] as const
+export const PUFF_GROUPS = [
+  { label: 'Soft', items: ['none', 'pillows', 'bubbles', 'belts', 'drops', 'capsules', 'quilt', 'pebbles', 'dimples', 'columns', 'rings', 'petals'] },
+  { label: 'Woven', items: ['weave', 'rope', 'folds', 'waves', 'lattice', 'bricks', 'hexes', 'arches'] },
+  { label: 'Sharp', items: ['studs', 'spikes', 'stars', 'crystal', 'leaves', 'shells', 'ripples', 'blooms'] },
+  { label: 'Pictures', items: ['hearts', 'skull', 'face', 'picture'] },
+] as const

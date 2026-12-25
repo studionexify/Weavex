@@ -1,9 +1,10 @@
 import { type ReactNode, memo, useEffect, useId, useRef, useState } from 'react'
-import { type Pattern, type PuffType, type Shape, type StitchType, PATTERNS, PUFFS, clamp, presetShape } from '../engine/design.ts'
-import { patternAt } from '../engine/pattern.ts'
+import { type Design, type Pattern, type PatternType, type PuffType, type Shape, type StitchType, PATTERNS, PUFFS, clamp, presetShape } from '../engine/design.ts'
+import { isTile, patternAt } from '../engine/pattern.ts'
 import { stitchPoints } from '../engine/path.ts'
 import { form, isSingle } from '../engine/relief.ts'
 import { outlines, profile } from '../engine/shape.ts'
+import { TH, TW, later, paintThumb } from './thumb.ts'
 
 const round = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(4))
 
@@ -49,6 +50,35 @@ export function Choice<T extends string>({ label, options, value, onPick }: {
   )
 }
 
+/** A big library in named groups. Only the open group is drawn, and it starts on the one in use. */
+export function Gallery<T extends string>({ label, groups, value, options, onPick }: {
+  label: string; groups: readonly { label: string; items: readonly T[] }[]; value: T | null
+  options: (id: T) => { label: string; art?: ReactNode }; onPick: (v: T) => void
+}) {
+  const mine = groups.findIndex(g => value !== null && g.items.includes(value)), [open, setOpen] = useState(Math.max(0, mine))
+  const last = useRef(value)
+  if (last.current !== value) { last.current = value; if (mine >= 0 && mine !== open) setOpen(mine) }
+  return (
+    <div className="gallery">
+      <div className="tabs" role="group" aria-label={`${label} groups`}>{groups.map((g, i) => <button key={g.label} aria-expanded={i === open} onClick={() => setOpen(i)}>{g.label}</button>)}</div>
+      <div className="choice art" key={open} role="group" aria-label={label}>
+        {groups[open].items.map(id => { const o = options(id); return <button key={id} aria-pressed={id === value} onClick={() => onPick(id)}>{o.art}<span>{o.label}</span></button> })}
+      </div>
+    </div>
+  )
+}
+
+const drawn = new Map<string, HTMLCanvasElement>()
+/** The picture of a ready design. Painted once, when there is a free moment, and kept. */
+export const Thumb = memo(({ id, make }: { id: string; make: () => Design }) => {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const show = () => { let c = drawn.get(id); if (!c) drawn.set(id, c = paintThumb(make())); ref.current?.getContext('2d')!.drawImage(c, 0, 0) }
+    if (drawn.has(id)) show(); else return later(show)
+  }, [id])
+  return <canvas ref={ref} width={TW} height={TH} aria-hidden="true" />
+}, (a, b) => a.id === b.id)
+
 /** Fine-tuning stays folded until asked for, and only one group opens at a time. */
 export function More({ groups }: { groups: { id: string; label: string; body: ReactNode }[] }) {
   const [open, setOpen] = useState<string | null>(null), g = groups.find(x => x.id === open)
@@ -65,13 +95,13 @@ export const Toggle = ({ label, note, on, onChange }: { label: string; note?: st
 )
 
 /** The real form, stacked from its outlines, so petals, grooves and necks show. */
-export const Rings = memo(({ s, colors }: { s: Shape; colors?: string[] }) => {
+const Rings = memo(({ s }: { s: Shape }) => {
   const k = Math.min(36 / s.height, 40 / (s.width * 1.25)), rings: string[] = []
   for (let i = 0; i <= 20; i++) {
     const z = 43 - (i / 20) * s.height * k
-    for (const o of outlines(s, i / 20, s.puff === 'none' ? 60 : 90)) rings.push('M' + Array.from({ length: o.length / 2 }, (_, q) => `${(24 + o[2 * q] * k).toFixed(1)} ${(z - o[2 * q + 1] * k * 0.3).toFixed(1)}`).join('L') + 'Z')
+    for (const o of outlines(s, i / 20, 60)) rings.push('M' + Array.from({ length: o.length / 2 }, (_, q) => `${(24 + o[2 * q] * k).toFixed(1)} ${(z - o[2 * q + 1] * k * 0.3).toFixed(1)}`).join('L') + 'Z')
   }
-  return <svg viewBox="0 0 48 48" aria-hidden="true" className="rings">{rings.map((d, i) => <path key={i} d={d} style={colors && { fill: colors[i % colors.length] }} />)}</svg>
+  return <svg viewBox="0 0 48 48" aria-hidden="true" className="rings">{rings.map((d, i) => <path key={i} d={d} />)}</svg>
 })
 const PRESETS = new Map<string, Shape>()
 export const ShapeArt = ({ id }: { id: string }) => { let s = PRESETS.get(id); if (!s) PRESETS.set(id, s = presetShape(id)); return <Rings s={s} /> }
@@ -102,9 +132,10 @@ export const PatternArt = memo(({ pattern }: { pattern: Pattern }) => {
   }
   return <svg viewBox="0 0 48 48" aria-hidden="true" className="motif"><path d={d} /></svg>
 }, (a, b) => a.pattern.type === b.pattern.type && a.pattern.seed === b.pattern.seed && a.pattern.angle === b.pattern.angle && a.pattern.image === b.pattern.image)
-export const patternOptions = (p: Pattern) => PATTERNS.map(([id, label]) => ({
-  id, label, art: <PatternArt pattern={{ ...p, type: id === 'image' && !p.image ? 'ripples' : id, size: id === 'image' ? 4 : 5, density: 0.5, invert: false, fade: 0, turn: 0, stretch: 1, also: 'none' }} />,
-}))
+const NAMES = new Map(PATTERNS)
+export const patternOption = (p: Pattern, id: PatternType) => ({
+  label: NAMES.get(id)!, art: <PatternArt pattern={{ ...p, type: id === 'image' && !p.image ? 'ripples' : id, size: id === 'image' ? 4 : isTile(id) ? 8 : 5, density: 0.5, invert: false, fade: 0, turn: 0, stretch: 1, also: 'none' }} />,
+})
 
 /** Side view of the piece with seven beads to drag. */
 export function ProfileEditor({ shape, onChange }: { shape: Shape; onChange: (pts: number[]) => void }) {

@@ -1,10 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { PUFFS, SHAPES, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
 import { relief } from '../src/engine/relief.ts'
 import { steepest } from '../src/engine/shape.ts'
-import { beadArea, makePath, stitchPoints, TRAVEL } from '../src/engine/path.ts'
+import { TILES } from '../src/engine/fields.ts'
+import { beadArea, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
 import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
 import { isTile, patternAt } from '../src/engine/pattern.ts'
@@ -173,4 +174,42 @@ test('smooth line: the two colours trade places, and each layer still rests on t
   const { meta, layerStart } = makePath(d), push = (j: number) => Array.from({ length: 119 }, (_, c) => meta[4 * (layerStart[j] + c) + 3] / 65535)
   const a = push(60), b = push(61)
   assert.ok(a.every((x, i) => Math.abs(x + b[i] - 1) < 0.25)); assert.ok(Math.max(...a) - Math.min(...a) > 0.6)
+})
+
+test('wall loops: each one adds a ring inside the last, and none leaves the wall', () => {
+  const at = (loops: number, f: (d: Design) => void = () => {}) => { const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; d.print.loops = loops; f(d) }); return makePath(d) }
+  const one = at(1), four = at(4), sum = (g: number[]) => g.reduce((a, b) => a + b)
+  assert.equal(one.stats.spiral, true); assert.equal(four.stats.spiral, false)
+  const least = (p: typeof one, j: number) => { let r = Infinity; for (let i = p.layerStart[j]; i < p.layerStart[j + 1]; i++) r = Math.min(r, Math.hypot(p.pos[3 * i], p.pos[3 * i + 1])); return r }
+  assert.ok(Math.abs(least(one, 60) - least(four, 60) - 3 * 0.92 * 0.6) < 0.05)
+  assert.ok(sum(four.stats.grams) > sum(one.stats.grams) * 1.8)
+  // narrow legs and sharp petals: no point may cross to the far side
+  for (const f of [(d: Design) => { d.shape = { ...presetShape('stool'), height: 40, width: 60 } }, (d: Design) => { d.shape = { ...presetShape('star'), height: 40 } }]) { const p = at(6, f); assert.ok(p.pos.every(Number.isFinite)); assert.ok(p.count > 1000) }
+})
+
+test('extra plastic swells the line where it comes out, and the print slows to stay under the flow limit', () => {
+  const d = small(d => { Object.assign(d.stitch, { type: 'line', out: 0.42, count: 120, tall: 1, extra: 0.6 }); Object.assign(d.pattern, { type: 'clouds', size: 12, fade: 0 }); Object.assign(d.print, { tower: false, speed: 200 }) })
+  const { flow, meta, layerStart } = makePath(d)
+  for (let i = layerStart[60]; i < layerStart[61]; i++) assert.ok(Math.abs(flow[i] - (1 + 0.6 * (meta[4 * i + 3] / 65535))) < 0.01)
+  assert.ok(Math.abs(pace(d) * beadArea(d.print.lw, d.print.lh) * 1.6 - d.print.flow) < 1e-6)
+  assert.equal(fromJSON({ ...toJSON(d), print: { ...d.print, loops: undefined, liner: true } }).print.loops, 2)
+})
+
+test('every shape, form and pattern is in one group, and drawings are not ragged', () => {
+  assert.deepEqual(SHAPE_GROUPS.flatMap(g => [...g.items] as string[]).sort(), Object.keys(SHAPES).sort())
+  assert.deepEqual(PUFF_GROUPS.flatMap(g => [...g.items] as string[]).sort(), Object.keys(PUFFS).sort())
+  assert.equal(new Set(PATTERNS.map(p => p[0])).size, PATTERNS.length)
+  for (const [id, t] of Object.entries(TILES)) assert.equal(new Set(t.map(l => l.length)).size, 1, id)
+})
+
+test('stitches on separate necks never reach into each other', () => {
+  const d = small(d => { d.shape = { ...presetShape('twins'), height: 120, width: 70 }; d.color.mode = 'solid'; d.pattern.type = 'all'; d.stitch.out = 4 })
+  const { pos, meta, layerStart, stats } = makePath(d)
+  for (let j = Math.floor(stats.layers * 0.62); j < stats.layers; j += 7) {
+    const sides: number[][][] = [[], []]
+    for (let i = layerStart[j]; i < layerStart[j + 1]; i++) sides[meta[4 * i] < 32767 ? 0 : 1].push([pos[3 * i], pos[3 * i + 1]])
+    let near = Infinity
+    for (const a of sides[0]) for (const b of sides[1]) near = Math.min(near, Math.hypot(a[0] - b[0], a[1] - b[1]))
+    assert.ok(near > d.print.lw, `layer ${j}: ${near} mm apart`)
+  }
 })

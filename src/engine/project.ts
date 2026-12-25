@@ -36,10 +36,12 @@ export function fromJSON(raw: any): Design {
   S.puffFull = clamp(S.puffFull, 0, 1); S.puffTurn = clamp(S.puffTurn, -2, 2); S.puffMix = clamp(S.puffMix, 0, 1); S.puffEdge = clamp(S.puffEdge, 0, 0.25); S.puffFade = clamp(S.puffFade, -1, 1); S.puffAt = clamp(S.puffAt, 0, 1)
   S.puffPic = picture(raw.shape.puffPic)
   d.stitch.count = clamp(Math.round(d.stitch.count), 6, 400); d.stitch.every = clamp(Math.round(d.stitch.every), 1, 12); d.stitch.tall = clamp(Math.round(d.stitch.tall), 1, 20)
+  d.stitch.extra = clamp(d.stitch.extra, 0, 1.5)
   d.pattern.size = clamp(d.pattern.size, 1, 60)
   const P = d.print
   P.tip = clamp(P.tip, 0.2, 1.2); P.wide = clamp(P.wide, 1, 3); P.flow = clamp(P.flow, 1, 60)
   P.lh = clamp(P.lh, 0.06, P.tip * 0.8); P.lw = clamp(P.lw, P.tip, P.tip * P.wide); P.speed = clamp(P.speed, 5, 200); P.floor = clamp(Math.round(P.floor), 0, 12); P.brim = clamp(Math.round(P.brim), 0, 20)
+  P.loops = clamp(Math.round(raw.print?.liner === true ? 2 : P.loops), 1, 6) // 'liner' was the old name for one extra loop
   P.nozzle = clamp(P.nozzle, 180, 270); P.bed = clamp(P.bed, 0, 90)
   const def = defaultDesign()
   if (!(P.printer in PRINTERS)) P.printer = def.print.printer

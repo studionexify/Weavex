@@ -1,4 +1,4 @@
-import { type Design, type PatternType, type PuffType, type StitchType, PUFFS, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
+import { type Design, type PatternType, type PuffType, type StitchType, PATTERNS, PATTERN_GROUPS, PUFFS, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
 import { steepest } from './shape.ts'
 
 export const PALETTES = [
@@ -41,15 +41,15 @@ export function surprise(seed: number, now: Design): Design {
     slant: maybe(0.25, () => between(-1, 1)), flip: r() < 0.5,
   })
   Object.assign(d.pattern, {
-    type: pick<PatternType>(['all', 'scatter', 'blocks', 'streaks', 'bands', 'diamonds', 'ripples', 'fade', 'checks', 'dots', 'spiral', 'chevron', 'honeycomb', 'bricks', 'hearts', 'leaves', 'scales', 'peaks', 'plaid', 'basket', 'marble', 'clouds', 'ikat', 'lace', 'nordic', 'hounds', 'key', 'crosses', 'fern']), density: between(0.35, 0.7),
+    type: pick<PatternType>(PATTERNS.map(x => x[0]).filter(x => x !== 'image')), density: between(0.35, 0.7),
     size: Math.round(between(3, 9)), fade: pick([-0.8, 0, 0, 0.8]), angle: between(-0.6, 0.6), turn: maybe(0.25, () => between(-0.6, 0.6)), also: r() < 0.15 ? pick(['bands', 'spiral', 'fade'] as const) : 'none', how: pick(['cut', 'swap'] as const), seed: seed % 991,
   })
   if (d.shape.puff !== 'none') { // big forms read best under fine ribs
     Object.assign(d.stitch, { type: 'wave', out: 1.4, width: 0.6, count: Math.round(d.shape.width * 1.3), tall: 1, drift: 0, slant: 0, jitter: 0, alt: 0, swell: 0, grow: 0 })
     d.pattern.type = 'all'; d.pattern.also = 'none'
   } else if (r() < 0.2) {
-    Object.assign(d.stitch, { type: 'line', out: Math.round(now.print.lw * 7) / 10, count: 160, tall: 1, drift: 0 })
-    Object.assign(d.pattern, { type: pick(['clouds', 'ikat', 'marble', 'ripples'] as const), size: Math.round(between(8, 20)), stretch: between(0.4, 1.2), also: 'none' })
+    Object.assign(d.stitch, { type: 'line', extra: between(0.3, 0.8), out: Math.round(now.print.lw * 7) / 10, count: 160, tall: 1, drift: 0 })
+    Object.assign(d.pattern, { type: pick<PatternType>(PATTERN_GROUPS[1].items.map(x => x[0])), size: Math.round(between(8, 20)), stretch: between(0.4, 1.2), also: 'none' })
   } else d.stitch.both = r() < 0.35
   d.color.palette = [...pick(PALETTES)]
   d.color.mode = d.pattern.type === 'all' ? pick(['stripes', 'solid', 'blend', 'sunset'] as const) : pick(['duet', 'duet', 'mosaic'] as const)

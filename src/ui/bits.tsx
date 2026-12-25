@@ -6,6 +6,29 @@ import { form, isSingle } from '../engine/relief.ts'
 import { outlines, profile } from '../engine/shape.ts'
 import { TH, TW, later, paintThumb } from './thumb.ts'
 
+const ICONS = {
+  shape: 'M9 4h14l-3 7c6 4 7 14 1 17H11C5 25 6 15 12 11z', stitch: 'M3 21c4 0 3-11 7-11s3 11 7 11 3-11 7-11 3 11 6 11', pattern: 'M8 8h.1M16 8h.1M24 8h.1M8 16h.1M16 16h.1M24 16h.1M8 24h.1M16 24h.1M24 24h.1',
+  colour: 'M16 4c6 7 9 11 9 15a9 9 0 0 1-18 0c0-4 3-8 9-15z', layers: 'M5 9h22M5 14h22M5 19h22M5 24h22', print: 'M7 5h18v7l-6 5v4h-6v-4l-6-5zM16 24v4',
+  undo: 'M12 8 6 14l6 6M7 14h12a7 7 0 0 1 0 12h-4', redo: 'm20 8 6 6-6 6M25 14H13a7 7 0 0 0 0 12h4', dice: 'M7 7h18v18H7zM12 12h.1M20 12h.1M16 16h.1M12 20h.1M20 20h.1', dots: 'M8 16h.1M16 16h.1M24 16h.1', play: 'M11 7v18l14-9z', pause: 'M12 8v16M20 8v16',
+  reset: 'M8 10a10 10 0 1 1-2 6M8 4v6h6', close: 'M9 9l14 14M23 9 9 23', down: 'm10 13 6 6 6-6', plus: 'M16 7v18M7 16h18', bin: 'M7 10h18M13 10V6h6v4M9 10l1 16h12l1-16', save: 'M16 5v14M10 14l6 6 6-6M6 27h20', open: 'M4 25V8h8l3 4h13v13z',
+  ready: 'M16 4l3.500 8.500L28 16l-8.500 3.500L16 28l-3.500-8.500L4 16l8.500-3.500z', size: 'M16 4v24M11 9l5-5 5 5M11 23l5 5 5-5', loops: 'M16 5a11 11 0 1 0 .1 0M16 11a5 5 0 1 0 .1 0', raised: 'M11 7a5 5 0 1 0 .1 0M21 15a5 5 0 1 0 .1 0', pen: 'M6 26l2-7L21 6l5 5-13 13z', curve: 'M8 27C8 16 24 16 24 5',
+  above: 'M16 16c-8-3-6-11 0-11s8 8 0 11c8-3 11 3 8 8s-8 1-8-8c0 9-5 13-8 8s0-11 8-8', ribs: 'M8 6v20M16 6v20M24 6v20', move: 'M4 20c4-12 8 5 12-5 2-5 6-5 11-4M22 6l5 5-5 5', necks: 'M8 5v6l8 6 8-6V5M16 17v10', legs: 'M8 27v-6l8-6 8 6v6M16 15V5',
+  form: 'M4 23h5c0-16 14-16 14 0h5', vary: 'M6 26V15M12 26V6M18 26V18M24 26V9', wave: 'M4 16c4-10 8-10 12 0s8 10 12 0', rhythm: 'M6 8h20M6 14h9M6 20h20M6 26h9', heart: 'M16 26C6 18 5 13 7 9c3-4 8-2 9 2 1-4 6-6 9-2 2 4 1 9-9 17z', word: 'M8 8h16M16 8v17',
+  turn: 'M5 18c0 8 22 8 22 0s-14-7-18-4M13 8l-5 6 7 3', mix: 'M12 8a8 8 0 1 0 .1 0M20 8a8 8 0 1 0 .1 0', brush: 'M26 5 15 16M12 17c-4 0-5 4-5 9 5 0 9-1 9-5z', shuffle: 'M5 10h5l12 12h5M5 22h5l3-3M19 13l3-3h5M24 7l3 3-3 3M24 19l3 3-3 3', picture: 'M5 7h22v18H5zM5 21l7-6 5 5 4-3 6 5M20 12h.1',
+  sets: 'M16 5a11 11 0 1 0 0 22c3 0 1-4 3-5s8 1 8-6S22 5 16 5M11 13h.1M17 10h.1M10 19h.1', eye: 'M4 16c6-9 18-9 24 0-6 9-18 9-24 0zM16 13a3 3 0 1 0 .1 0', heat: 'M13 18V7a3 3 0 0 1 6 0v11a6 6 0 1 1-6 0z', limit: 'M5 22a11 11 0 1 1 22 0M16 22l5-7', base: 'M5 25h22M9 19h14M12 13h8', clock: 'M16 5a11 11 0 1 0 .1 0M16 10v6l4 3', machine: 'M6 27V5h20v22zM6 11h20M16 11v5M11 22h10',
+}
+export type IconName = keyof typeof ICONS
+export const Icon = ({ name }: { name: IconName }) => <svg viewBox="0 0 32 32" aria-hidden="true" className={`icon ${name}`}><path d={ICONS[name]} /></svg>
+export const Title = ({ icon, children }: { icon: IconName; children: ReactNode }) => <h3><Icon name={icon} />{children}</h3>
+export const Tips = ({ items }: { items: ReactNode[] }) => <ul className="tips">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
+
+/** A dropdown, for one choice out of a list of names. */
+export function Pick<T extends string>({ label, value, options, onPick, bare }: { label: string; value: T; options: { id: T; label: string }[]; onPick: (v: T) => void; bare?: boolean }) {
+  const id = useId()
+  return <div className="pick"><label htmlFor={id} className={bare ? 'unseen' : ''}>{label}</label>
+    <span><select id={id} value={value} onChange={e => onPick(e.target.value as T)}>{options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select><Icon name="down" /></span></div>
+}
+
 const round = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(4))
 
 /** A slider drawn as yarn: the part you have pulled is wavy, the rest hangs straight. */
@@ -37,14 +60,14 @@ export function Slider({ label, value, min, max, step = 1, unit = '', scale = 1,
 }
 
 export function Choice<T extends string>({ label, options, value, onPick }: {
-  label: string; options: { id: T; label: string; art?: ReactNode }[]; value: T | null; onPick: (v: T) => void
+  label: string; options: { id: T; label: string; art?: ReactNode; note?: string }[]; value: T | null; onPick: (v: T) => void
 }) {
   const [all, setAll] = useState(false), many = !!options[0]?.art && options.length > 8
   const first = options.slice(0, 7), mine = options.find(o => o.id === value)
   const shown = all || !many ? options : [...first, mine && !first.includes(mine) ? mine : options[7]]
   return (
-    <div className={`choice ${options[0]?.art ? 'art' : ''}`} role="group" aria-label={label}>
-      {shown.map(o => <button key={o.id} aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.art}<span>{o.label}</span></button>)}
+    <div className={`choice ${options[0]?.note ? 'list' : options[0]?.art ? 'art' : ''}`} role="group" aria-label={label}>
+      {shown.map(o => <button key={o.id} aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.art}<span>{o.label}{o.note && <small>{o.note}</small>}</span></button>)}
       {many && <button className="all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${options.length}`}</button>}
     </div>
   )
@@ -60,7 +83,7 @@ export function Gallery<T extends string>({ label, groups, value, options, onPic
   if (last.current !== value) { last.current = value; if (mine >= 0 && mine !== open) setOpen(mine) }
   return (
     <div className="gallery">
-      <div className="tabs" role="group" aria-label={`${label} groups`}>{groups.map((g, i) => <button key={g.label} aria-expanded={i === open} onClick={() => setOpen(i)}>{g.label}</button>)}</div>
+      <Pick bare label={`${label}, group`} value={String(open)} options={groups.map((g, i) => ({ id: String(i), label: `${g.label} (${g.items.length})` }))} onPick={i => setOpen(Number(i))} />
       <div className="choice art" key={open} role="group" aria-label={label}>
         {groups[open].items.map(id => { const o = options(id); return <button key={id} aria-pressed={id === value} onClick={() => onPick(id)}>{o.art}<span>{o.label}</span></button> })}
       </div>
@@ -79,15 +102,12 @@ export const Thumb = memo(({ id, make }: { id: string; make: () => Design }) => 
   return <canvas ref={ref} width={TW} height={TH} aria-hidden="true" />
 }, (a, b) => a.id === b.id)
 
-/** Fine-tuning stays folded until asked for, and only one group opens at a time. */
-export function More({ groups }: { groups: { id: string; label: string; body: ReactNode }[] }) {
-  const [open, setOpen] = useState<string | null>(null), g = groups.find(x => x.id === open)
-  return (
-    <section className="more">
-      <div className="chips">{groups.map(x => <button key={x.id} aria-expanded={x.id === open} onClick={() => setOpen(x.id === open ? null : x.id)}>{x.label}</button>)}</div>
-      {g && <div className="fold" key={g.id}>{g.body}</div>}
-    </section>
-  )
+/** Fine-tuning stays folded in a list until asked for, and only one row opens at a time. */
+export function More({ groups }: { groups: { id: string; icon: IconName; label: string; hint: string; now?: string; body: ReactNode }[] }) {
+  const [open, setOpen] = useState<string | null>(null)
+  return <ul className="more">{groups.map(g => <li key={g.id}>
+    <button aria-expanded={g.id === open} onClick={() => setOpen(g.id === open ? null : g.id)}><Icon name={g.icon} /><span>{g.label}<small>{g.hint}</small></span>{g.now && <b>{g.now}</b>}<Icon name="down" /></button>
+    {g.id === open && <div className="fold">{g.body}</div>}</li>)}</ul>
 }
 
 export const Toggle = ({ label, note, on, onChange }: { label: string; note?: string; on: boolean; onChange: (v: boolean) => void }) => (

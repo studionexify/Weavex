@@ -12,7 +12,13 @@ export async function fromFile(file: File, most: number) {
   const b = new Image(), url = URL.createObjectURL(file); b.src = url
   try { await b.decode() } finally { URL.revokeObjectURL(url) }
   const k = Math.min(1, most / Math.max(b.width, b.height)), w = Math.max(1, Math.round(b.width * k)), h = Math.max(1, Math.round(b.height * k))
-  return draw(w, h, g => g.drawImage(b, 0, 0, w, h))
+  // the right edge melts into the left one, so a photo meets itself round the piece without a line
+  const over = Math.ceil(w * 0.12), p = draw(w + over, h, g => g.drawImage(b, 0, 0, w + over, h)), data = new Uint8Array(w * h)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * p.w + x, k = x / over
+    data[y * w + x] = k < 1 ? p.data[i + w] * (1 - k) + p.data[i] * k : p.data[i]
+  }
+  return { w, h, data }
 }
 
 export const letters = (text: string, w: number, h: number) => draw(w, h, g => {

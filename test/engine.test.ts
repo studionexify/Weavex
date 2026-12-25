@@ -171,13 +171,13 @@ test('raised forms print without support, close around the piece and keep a plai
 
 test('smooth line: the two colours trade places, and each layer still rests on the last', () => {
   const d = small(d => { Object.assign(d.stitch, { type: 'line', out: 0.42, count: 120, tall: 1, drift: 0 }); Object.assign(d.pattern, { type: 'clouds', size: 12, fade: 0 }); d.print.tower = false })
-  const { meta, layerStart } = makePath(d), push = (j: number) => Array.from({ length: 119 }, (_, c) => meta[4 * (layerStart[j] + c) + 3] / 65535)
+  const { meta, layerStart } = makePath(d), at = (j: number, c: number) => 4 * (layerStart[j] + c), push = (j: number) => Array.from({ length: 120 }, (_, c) => c).sort((p, q) => meta[at(j, p)] - meta[at(j, q)]).map(c => meta[at(j, c) + 3] / 65535)
   const a = push(60), b = push(61)
   assert.ok(a.every((x, i) => Math.abs(x + b[i] - 1) < 0.25)); assert.ok(Math.max(...a) - Math.min(...a) > 0.6)
 })
 
 test('wall loops: each one adds a ring inside the last, and none leaves the wall', () => {
-  const at = (loops: number, f: (d: Design) => void = () => {}) => { const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; d.print.loops = loops; f(d) }); return makePath(d) }
+  const at = (loops: number, f: (d: Design) => void = () => {}) => { const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; Object.assign(d.stitch, { tall: 1, every: 1, drift: 0 }); d.print.loops = loops; f(d) }); return makePath(d) }
   const one = at(1), four = at(4), sum = (g: number[]) => g.reduce((a, b) => a + b)
   assert.equal(one.stats.spiral, true); assert.equal(four.stats.spiral, false)
   const least = (p: typeof one, j: number) => { let r = Infinity; for (let i = p.layerStart[j]; i < p.layerStart[j + 1]; i++) r = Math.min(r, Math.hypot(p.pos[3 * i], p.pos[3 * i + 1])); return r }
@@ -207,9 +207,46 @@ test('stitches on separate necks never reach into each other', () => {
   const { pos, meta, layerStart, stats } = makePath(d)
   for (let j = Math.floor(stats.layers * 0.62); j < stats.layers; j += 7) {
     const sides: number[][][] = [[], []]
-    for (let i = layerStart[j]; i < layerStart[j + 1]; i++) sides[meta[4 * i] < 32767 ? 0 : 1].push([pos[3 * i], pos[3 * i + 1]])
+    let side = 0
+    for (let i = layerStart[j]; i < layerStart[j + 1]; i++) { sides[side].push([pos[3 * i], pos[3 * i + 1]]); if (meta[4 * i + 2] === TRAVEL) side++ }
     let near = Infinity
     for (const a of sides[0]) for (const b of sides[1]) near = Math.min(near, Math.hypot(a[0] - b[0], a[1] - b[1]))
     assert.ok(near > d.print.lw, `layer ${j}: ${near} mm apart`)
   }
+})
+
+test('no design has a seam: nothing about the wall gives away where a ring starts', () => {
+  const looks: [string, (d: Design) => void][] = [
+    ['two-tone', () => {}], ['one colour', d => { d.color.mode = 'solid' }],
+    ['drifting line', d => { Object.assign(d.stitch, { type: 'line', count: 90, tall: 1, drift: 0.5, extra: 0.6 }); d.pattern.type = 'clouds' }],
+    ['uneven count', d => { d.color.mode = 'solid'; Object.assign(d.stitch, { count: 35, alt: 0.6, tall: 1, every: 1, drift: 0 }) }],
+    ['spiral', d => { d.color.mode = 'solid'; d.pattern.type = 'all'; d.shape.top = 1.5; Object.assign(d.stitch, { tall: 1, every: 1, drift: 0 }) }],
+    ['necks', d => { d.shape.necks = 3; d.pattern.type = 'honeycomb' }], ['loops', d => { d.color.mode = 'solid'; d.print.loops = 3 }],
+  ]
+  for (const [name, f] of looks) {
+    const d = small(d => { d.print.tower = false; f(d) }), { pos, meta, layerStart, stats } = makePath(d), lh = d.print.lh, starts: number[] = []
+    for (let j = 12; j < stats.layers - 4; j++) for (let i = layerStart[j]; i < layerStart[j + 1]; i++) {
+      const fresh = i === layerStart[j] || meta[4 * i - 2] === TRAVEL
+      if (fresh) starts.push(Math.round(Math.atan2(pos[3 * i + 1], pos[3 * i]) * 20))
+      if (stats.spiral) { // one unbroken climb, no step where a turn ends
+        const rise = pos[3 * i + 5] - pos[3 * i + 2]
+        assert.ok(rise > -1e-4 && rise < lh * 0.2, `${name}: climbs ${rise} mm at once`)
+        if (fresh) assert.ok(Math.hypot(pos[3 * i] - pos[3 * i - 3], pos[3 * i + 1] - pos[3 * i - 2]) < Math.PI * d.shape.width * 1.5 / d.stitch.count, `${name}: jumps sideways`)
+      } else assert.ok(Math.abs(pos[3 * i + 2] - (j + 1) * lh) < 1e-3, `${name}: ring ${j} is not level`)
+    }
+    if (!stats.spiral) { const most = Math.max(...Object.values(Object.groupBy(starts, x => x)).map(x => x!.length)); assert.ok(most <= starts.length * 0.12, `${name}: ${most} of ${starts.length} rings start in one place`) }
+  }
+})
+
+test('necks: the pattern runs on from the body, and meets itself between the necks', () => {
+  const d = small(d => { d.shape = { ...presetShape('twins'), height: 90, width: 70 }; Object.assign(d.stitch, { type: 'line', count: 200, tall: 1, drift: 0, out: 0.4 }); Object.assign(d.pattern, { type: 'clouds', size: 30, fade: 0 }); d.print.tower = false })
+  const { meta, layerStart, stats } = makePath(d), rings = (j: number) => { const all: number[][][] = [[]]; for (let i = layerStart[j]; i < layerStart[j + 1]; i++) { all.at(-1)!.push([meta[4 * i] / 65534, meta[4 * i + 3] / 65535]); if (meta[4 * i + 2] === TRAVEL) all.push([]) } return all.filter(r => r.length) }
+  let split = 60; while (rings(split).length < 2) split += 2 // even layers all hold the stitch colour
+  const below = rings(split - 2)[0].sort((a, b) => a[0] - b[0])
+  let off = 0, seen = 0
+  for (const ring of rings(split)) {
+    for (const [u, w] of ring) { const near = below.reduce((a, b) => (Math.abs(b[0] - u) < Math.abs(a[0] - u) ? b : a)); off += Math.abs(near[1] - w); seen++ }
+  }
+  for (const ring of rings(stats.layers - 10)) for (let i = 1; i < ring.length; i++) assert.ok(Math.abs(ring[i][1] - ring[i - 1][1]) < 0.35, `jump of ${ring[i][1] - ring[i - 1][1]}`)
+  assert.ok(stats.layers > split && off / seen < 0.08, `the pattern shifts by ${off / seen} at the split`)
 })

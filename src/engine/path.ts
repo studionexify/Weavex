@@ -1,10 +1,11 @@
-import { type Design, type StitchType, MATERIALS, clamp, hash, smooth, takesTurns } from './design.ts'
-import { outlines, profile, steepest } from './shape.ts'
+import { type Design, type StitchType, MATERIALS, clamp, hash, lerp, smooth, takesTurns } from './design.ts'
+import { outlines, placeAround, profile, steepest } from './shape.ts'
 import { relief } from './relief.ts'
 import { patternAt } from './pattern.ts'
 import { PRINTERS, heat } from './printers.ts'
 
 const TAU = Math.PI * 2
+const frac = (x: number) => x - Math.floor(x)
 /** Marks a point whose following segment is a travel move, not plastic. */
 export const TRAVEL = 255
 
@@ -124,7 +125,6 @@ export function makePath(d: Design): Toolpath {
   const printer = PRINTERS[P.printer], lh = P.lh, lw = P.lw
   const L = Math.max(4, Math.round(S.height / lh)), H = L * lh
   const floor = Math.min(P.floor, L - 2)
-  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2
   const slots = layerSlots(d, L)
   const p = new Points(), layerStart = new Uint32Array(L + 1)
   const turns = takesTurns(d.color.mode), every = turns ? 2 : Math.max(1, T.every)
@@ -134,8 +134,10 @@ export function makePath(d: Design): Toolpath {
   for (let j = 0; j < floor; j++) slots[j] = slots[floor]
   let changes = 0
   for (let j = 1; j < L; j++) if (slots[j] !== slots[j - 1]) changes++
+  // A spiral meets itself one layer higher, so it only has no join where every layer is alike. Everything else is made of level, closed rings.
+  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2 && !turns && !changes && !d.bands.length && tall === 1 && T.drift % 1 === 0 && !T.flip
   const tower = P.tower && changes > L / 4 && printer.multi
-  let minPitch = Infinity, seam = 0
+  let minPitch = Infinity
   const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
 
   // the tower needs a place beside the piece, so measure the piece first
@@ -160,7 +162,9 @@ export function makePath(d: Design): Toolpath {
     const t = (j + 0.5) / L, z0 = j * lh, z1 = z0 + lh, slot = slots[j], band = bandAt(j), V = Math.min(65534, Math.round(t * 65534))
     const type = band?.type ?? T.type, size = T.out * (band?.size ?? 1), unit = stitchPoints(type, T.width)
     // stitches are spaced along the wall without its raised forms, so ribs run straight over them
-    const loops = outlines(S, t), flat = puffs ? outlines(smoothWall, t, 360) : loops, row = Math.floor(j / tall)
+    const loops = outlines(S, t), flat = puffs ? outlines(smoothWall, t, 360) : loops, row = Math.floor(j / tall), above = spiral ? outlines(S, Math.min(1, t + 1 / L))[0] : null
+    // rings start in a new place each layer, so the starts never line up into a scar
+    const begin = spiral ? 0 : frac(j * 0.6180339887)
     if (tower) {
       p.travel()
       for (const r of [tw, tw - lw]) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) p.add(tx + a * r, ty + b * r, z1, 0, 65535, slot, 0, 1)
@@ -177,7 +181,7 @@ export function makePath(d: Design): Toolpath {
         nx[i] = dy / q; ny[i] = -dx / q
       }
       const girth = len[m]
-      let hint = 0
+      let hint = 0, rise = 0 // how far a spiral has moved on towards the next layer's outline
       /** Point at distance s (in turns) along the outline, moved `out` mm outwards and `along` mm sideways. */
       const at = (s: number, out: number, along: number): [number, number] => {
         let g = (s * girth + along) % girth; if (g < 0) g += girth
@@ -185,7 +189,9 @@ export function makePath(d: Design): Toolpath {
         while (hint < m - 1 && len[hint + 1] <= g) hint++
         const f = (g - len[hint]) / (len[hint + 1] - len[hint] || 1), a = hint, b = (hint + 1) % m
         const X = nx[a] + (nx[b] - nx[a]) * f, Y = ny[a] + (ny[b] - ny[a]) * f
-        return [o[2 * a] + (o[2 * b] - o[2 * a]) * f + X * out, o[2 * a + 1] + (o[2 * b + 1] - o[2 * a + 1]) * f + Y * out]
+        let x = o[2 * a] + (o[2 * b] - o[2 * a]) * f, y = o[2 * a + 1] + (o[2 * b + 1] - o[2 * a + 1]) * f
+        if (above) { x += (above[2 * a] + (above[2 * b] - above[2 * a]) * f - x) * rise; y += (above[2 * a + 1] + (above[2 * b + 1] - above[2 * a + 1]) * f - y) * rise }
+        return [x + X * out, y + Y * out]
       }
       const corner = (s: number) => {
         const g = (s - Math.floor(s)) * girth; let a = 0, b = m
@@ -195,7 +201,7 @@ export function makePath(d: Design): Toolpath {
       /** How far the wall turns inwards between two places, in radians. */
       const bend = (s0: number, s1: number) => { const a = corner(s0), b = corner(s1); return Math.atan2(nx[b] * ny[a] - nx[a] * ny[b], nx[a] * nx[b] + ny[a] * ny[b]) }
       const ring = (off: number, z: number, flow: number) => {
-        for (let i = 0; i <= 120; i++) { const [x, y] = at(i / 120, off, 0); p.add(x, y, z, (k + i / 120) / loops.length, V, slot, 0, flow) }
+        for (let i = 0; i <= 120; i++) { const s = i / 120 + begin, [x, y] = at(s, off, 0); p.add(x, y, z, placeAround(k, s, loops.length), V, slot, 0, flow) }
         p.travel()
       }
       /** A plain ring further in. Corners too tight for it fold over themselves, so those points are left out. */
@@ -205,15 +211,15 @@ export function makePath(d: Design): Toolpath {
         for (let i = 0; i < m; i++) room = Math.min(room, Math.hypot(o[2 * i] - cx, o[2 * i + 1] - cy))
         if (off > room - lw * 1.5) return
         const n = puffs || S.ribs || S.lobes ? 240 : 120, keep: number[] = []
-        let [ax, ay] = at(-1 / n, 0, 0), [bx, by] = at(-1 / n, -off, 0)
+        let [ax, ay] = at(begin - 1 / n, 0, 0), [bx, by] = at(begin - 1 / n, -off, 0)
         for (let i = 0; i < n; i++) {
-          const [x, y] = at(i / n, 0, 0), [X, Y] = at(i / n, -off, 0)
-          if ((x - ax) * (X - bx) + (y - ay) * (Y - by) > 0) keep.push(X, Y, i / n)
+          const [x, y] = at(begin + i / n, 0, 0), [X, Y] = at(begin + i / n, -off, 0)
+          if ((x - ax) * (X - bx) + (y - ay) * (Y - by) > 0) keep.push(X, Y, frac(begin + i / n))
           ax = x; ay = y; bx = X; by = Y
         }
         if (keep.length < 30) return
-        keep.push(keep[0], keep[1], 1)
-        for (let i = 0; i < keep.length; i += 3) { const wave = Math.sin(TAU * waves * keep[i + 2]); p.add(keep[i], keep[i + 1], z1 + lift * wave, (k + keep[i + 2]) / loops.length, V, slot, 0, clamp(1 + (dLift * wave) / lh, 0.4, 1.6)) }
+        keep.push(keep[0], keep[1], keep[2])
+        for (let i = 0; i < keep.length; i += 3) { const wave = Math.sin(TAU * waves * keep[i + 2]); p.add(keep[i], keep[i + 1], z1 + lift * wave, placeAround(k, keep[i + 2], loops.length), V, slot, 0, clamp(1 + (dLift * wave) / lh, 0.4, 1.6)) }
         p.travel()
       }
       if (!spiral || j <= floor) p.travel()
@@ -224,7 +230,7 @@ export function makePath(d: Design): Toolpath {
         continue
       }
 
-      const N = Math.max(3, Math.round(T.count / loops.length)), pitch = girth / N
+      const N = T.alt ? 2 * Math.max(2, Math.round(T.count / loops.length / 2)) : Math.max(3, Math.round(T.count / loops.length)), pitch = girth / N
       minPitch = Math.min(minPitch, pitch)
       const wall = j - floor
       // stitches grow in from the floor, and shrink where they would touch each other or a neighbouring neck
@@ -234,14 +240,18 @@ export function makePath(d: Design): Toolpath {
       const on = j % every === 0, second = turns && !on
       const lift = liftAt(j), dLift = lift - liftAt(j - 1)
       for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92)
-      const begin = p.n
+      // narrow at the split, so the pattern runs straight on from the body, then wider
+      const apart = Math.min(S.necks > 1 ? Math.abs(z1 - S.neckAt * S.height) : Infinity, S.legs > 1 ? Math.abs(z1 - S.legAt * S.height) : Infinity), meltWide = 0.22 * clamp(apart / 25, 0.03, 1)
+      const cols = loops.length > 1 ? T.count : N, shift = frac(row * T.drift) / N, first = Math.floor(begin * N), open = p.n
       for (let c = 0; c < N; c++) {
-        const mid = seam + (c + 0.5) / N, su = mid - Math.floor(mid)
-        const u = (k + su) / loops.length, col = Math.floor(su * N)
-        const strength = patternAt(d.pattern, u, t, col + k * N, row, T.count, rows, aspect)
+        const col = (first + c) % N, mid = shift + (col + 0.5) / N, su = frac(mid)
+        const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(d.pattern, u, spiral ? t + (c + 0.5) / N / L : t, Math.floor(u * cols), row, cols, rows, aspect)
+        // a neck holds a slice of the pattern, so its two ends melt together on the hidden side, between the necks
+        const melt = loops.length > 1 ? clamp((su - 0.5) / meltWide + 1, 0, 1) * Number(su < 0.5) : 0
+        const strength = melt ? lerp(print(place), print(frac(place - 1 / loops.length)), melt) : print(place)
         // inside a crease the stitches fan in towards each other, so they stop before they touch
-        const fold = bend(seam + (c - 0.5) / N, seam + (c + 1.5) / N) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
-        const reachOut = out * (1 - T.jitter * hash(col + k * N, row, S.seed)) * (c % 2 ? 1 - T.alt : 1)
+        const fold = bend(shift + (col - 0.5) / N, shift + (col + 1.5) / N) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
+        const reachOut = out * (1 - T.jitter * hash(col + k * N, row, S.seed)) * (col % 2 ? 1 - T.alt : 1)
         const both = T.both || type === 'line', push = second ? (both ? 1 : 0.5) * (1 - strength) : on ? strength : 0
         // creases are drawn darker
         const deep = puffs && loops.length === 1 ? 0.3 + 0.7 * clamp(relief(S, (corner(mid) / m) * TAU, t) / (S.puffOut * 0.8), 0, 1) : 1
@@ -249,23 +259,24 @@ export function makePath(d: Design): Toolpath {
         if (push && (loops.length > 1 || S.necks > 1 || S.legs > 1)) { const [x, y] = at(mid, 0, 0); most *= splitRoom(x, y, push * most, loops, k) }
         const shape: [number, number][] = type !== 'line' && ((second ? !both : !on) || push === 0) ? [[0, 0], [0.5, 0]] : unit
         for (const [x, y] of shape) {
-          const s = (c + x) / N, w = second && !both ? push : push * y
-          const off = w * most, [px, py] = at(seam + s, off, off * slant)
-          const wave = Math.sin(TAU * waves * (seam + s))
+          const s = shift + (col + x) / N, w = second && !both ? push : push * y
           const ramp = spiral ? clamp(s, 0, 1) : 1
+          rise = ramp
+          const off = w * most, [px, py] = at(s, off, off * slant)
+          const wave = Math.sin(TAU * waves * s)
           const z = (spiral ? z0 + lh * ramp : z1) + lift * wave
           const under = spiral && wall === 0 ? ramp : 1
-          p.add(px, py, z, (k + (((seam + s) % 1) + 1) % 1) / loops.length, V, slot, w * deep, Math.max(0.05, under * (1 + T.extra * w) * clamp(1 + (dLift * wave) / lh, 0.4, 1.6)))
+          p.add(px, py, z, placeAround(k, s, loops.length), V, slot, w * deep, Math.max(0.05, under * (1 + T.extra * w) * clamp(1 + (dLift * wave) / lh, 0.4, 1.6)))
         }
       }
-      p.add(p.pos[3 * begin], p.pos[3 * begin + 1], z1 + lift * Math.sin(TAU * waves * seam), (k + seam) / loops.length, V, slot, 0, 1) // close the ring
-      if (!spiral) { p.travel() } else if (j === L - 1) {
+      if (!spiral) { p.add(p.pos[3 * open], p.pos[3 * open + 1], p.pos[3 * open + 2], p.meta[4 * open] / 65534, V, slot, p.meta[4 * open + 3] / 65535, p.flow[open]); p.travel() } // close the ring exactly where it began
+      else if (j === L - 1) {
         // last turn of a spiral: go round once more, thinning out, to leave a level rim
-        for (let i = 0; i <= 120; i++) { const [x, y] = at(seam + i / 120, 0, 0); p.add(x, y, H + lift * Math.sin(TAU * waves * (seam + i / 120)), i / 120, V, slot, 0, Math.max(0.05, 1 - i / 120)) }
+        rise = 1
+        for (let i = 0; i <= 120; i++) { const [x, y] = at(i / 120, 0, 0); p.add(x, y, H + lift * Math.sin(TAU * waves * (i / 120)), i / 120, V, slot, 0, Math.max(0.05, 1 - i / 120)) }
         p.travel()
       }
     }
-    if (j % tall === tall - 1) seam = (seam + ((T.drift % 1) + 1) % 1 / Math.max(3, Math.round(T.count / loops.length))) % 1
   }
   layerStart[L] = p.n
   p.travel()

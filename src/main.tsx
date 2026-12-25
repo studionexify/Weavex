@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { type Design, PAINT } from './engine/design.ts'
+import { type Design, PAINT, defaultDesign } from './engine/design.ts'
 import type { Toolpath } from './engine/path.ts'
 import type { Answer, Ask } from './engine/worker.ts'
 import { PRINTERS } from './engine/printers.ts'
@@ -11,21 +11,16 @@ import Engine from './engine/worker.ts?worker&inline'
 import { boxed, save3mf, saveGcode, saveProject } from './export.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign } from './store.ts'
-import { type Brush, ColorStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, clock } from './ui/steps.tsx'
-import { useKeys } from './ui/bits.tsx'
+import { type Brush, ColorStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, clock, freshPrint } from './ui/steps.tsx'
+import { Icon, useKeys } from './ui/bits.tsx'
 import { Viewer } from './viewer.ts'
 import './style.css'
 
 const STEPS = [
-  ['shape', 'Shape', 'M9 4h14l-3 7c6 4 7 14 1 17H11C5 25 6 15 12 11z'],
-  ['stitch', 'Stitch', 'M3 21c4 0 3-11 7-11s3 11 7 11 3-11 7-11 3 11 6 11'],
-  ['pattern', 'Pattern', 'M8 8h.1M16 8h.1M24 8h.1M8 16h.1M16 16h.1M24 16h.1M8 24h.1M16 24h.1M24 24h.1'],
-  ['colour', 'Colour', 'M16 4c6 7 9 11 9 15a9 9 0 0 1-18 0c0-4 3-8 9-15z'],
-  ['layers', 'Layers', 'M5 9h22M5 14h22M5 19h22M5 24h22'],
-  ['print', 'Print', 'M7 5h18v7l-6 5v4h-6v-4l-6-5zM16 24v4'],
+  ['shape', 'Shape', 'Form, size and wall'], ['stitch', 'Stitch', 'How the line moves'], ['pattern', 'Pattern', 'Where the stitches go'],
+  ['colour', 'Colour', 'Filaments and stripes'], ['layers', 'Layers', 'Bands with their own look'], ['print', 'Print', 'Printer and G-code'],
 ] as const
 type Step = typeof STEPS[number][0]
-const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 32 32" aria-hidden="true"><path d={d} /></svg>
 
 /** Keeps one question in flight and only the newest waiting, so dragging a slider never builds a queue. */
 function useEngine(design: Design) {
@@ -55,8 +50,9 @@ function App() {
   const d = useDesign(), { path, error, gcode } = useEngine(d)
   const [step, setStep] = useState<Step | null>('shape'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
-  const [toast, say] = useState(''), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
+  const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
   const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
+  const tab = STEPS.find(x => x[0] === step)
   const painting = step === 'pattern' && brush.on
 
   useEffect(() => {
@@ -69,7 +65,7 @@ function App() {
     return () => { q.removeEventListener('change', theme); mo.disconnect(); v.dispose() }
   }, [])
   const shown = useRef(d); shown.current = d
-  useEffect(() => { if (path) view.current?.setPath(path, shown.current.print.lw, shown.current.print.lh, shown.current.stitch.extra) }, [path])
+  useEffect(() => { if (path) view.current?.setPath(path, shown.current) }, [path])
   useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette])
   useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting])
   useEffect(() => { view.current?.show(upto) }, [upto, path])
@@ -120,6 +116,15 @@ function App() {
   }
   const keep = () => attempt(() => saveProject(d, toJSON(d)), 'Design saved.')
   const open = async (f?: File) => { if (f) await attempt(async () => { commit(fromJSON(JSON.parse(await f.text()))) }, 'Design opened.') }
+  /** Puts everything in the open tab back to its starting settings, as one step that can be undone. */
+  const reset = () => {
+    const now = current(), b = defaultDesign()
+    commit({
+      shape: { ...now, shape: b.shape, print: { ...now.print, loops: b.print.loops } }, stitch: { ...now, stitch: b.stitch }, pattern: { ...now, pattern: b.pattern },
+      colour: { ...now, color: PRINTERS[now.print.printer].multi ? b.color : { ...b.color, mode: 'solid' as const } }, layers: { ...now, bands: [] }, print: { ...now, print: freshPrint(now.print) },
+    }[step!])
+    setBrush({ ...brush, on: false }); setBand(null); setResets(resets + 1); say(`${tab![1]} is reset. Undo brings your settings back.`)
+  }
   const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(surprise(n, current())); setBand(null); setUpto(1) }
   useKeys(e => {
     if ((e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox])')) return
@@ -135,14 +140,14 @@ function App() {
       <h1>Weavex</h1>
       <input id="design-name" aria-label="Design name" value={d.name} maxLength={60} size={Math.max(6, d.name.length)} onChange={e => commit({ ...d, name: e.target.value }, 'name')} />
       <nav aria-label="Design">
-        <button aria-label="Undo" title="Undo" disabled={!canUndo()} onClick={undo}><Icon d="M12 8 6 14l6 6M7 14h12a7 7 0 0 1 0 12h-4" /></button>
-        <button aria-label="Redo" title="Redo" disabled={!canRedo()} onClick={redo}><Icon d="m20 8 6 6-6 6M25 14H13a7 7 0 0 0 0 12h4" /></button>
-        <button className="roll" onClick={() => roll()}><Icon d="M7 7h18v18H7zM12 12h.1M20 12h.1M16 16h.1M12 20h.1M20 20h.1" />Surprise me</button>
-        <button aria-label="Files" title="Files" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon d="M8 16h.1M16 16h.1M24 16h.1" /></button>
+        <button aria-label="Undo" title="Undo" disabled={!canUndo()} onClick={undo}><Icon name="undo" /></button>
+        <button aria-label="Redo" title="Redo" disabled={!canRedo()} onClick={redo}><Icon name="redo" /></button>
+        <button className="roll" onClick={() => roll()}><Icon name="dice" />Surprise me</button>
+        <button aria-label="Files" title="Files" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots" /></button>
       </nav>
       {menu && <div className="menu">
-        <button onClick={() => { keep(); setMenu(false) }}>Save this design</button>
-        <button onClick={() => { file.current!.click(); setMenu(false) }}>Open a design</button>
+        <button onClick={() => { keep(); setMenu(false) }}><Icon name="save" />Save this design</button>
+        <button onClick={() => { file.current!.click(); setMenu(false) }}><Icon name="open" />Open a design</button>
         <form onSubmit={e => { e.preventDefault(); const n = Number(new FormData(e.currentTarget).get('n')); if (n > 0) { roll(Math.floor(n)); setMenu(false) } }}>
           <label htmlFor="design-number">Bring back a surprise by its number</label><input id="design-number" name="n" inputMode="numeric" placeholder="48213" /><button>Go</button></form>
       </div>}
@@ -151,8 +156,10 @@ function App() {
     <button className={`status ${stop || error ? 'bad' : ''}`} onClick={() => setStep('print')}>
       {error || !s ? error || 'Weaving…' : stop ? s.warnings.find(w => w.level === 'stop')!.text : `${clock(s.seconds)} · ${Math.round(s.grams.reduce((a, b) => a + b))} g`}</button>
 
-    {step && <aside key={step} aria-label={STEPS.find(x => x[0] === step)![1]}>
-      <h2>{STEPS.find(x => x[0] === step)![1]}<button className="x" aria-label="Close" onClick={() => setStep(null)}>×</button></h2>
+    {tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
+      <div className="head"><Icon name={tab[0]} /><h2>{tab[1]}<small>{tab[2]}</small></h2>
+        <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
+        <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
       {step === 'shape' && <ShapeStep d={d} say={say} />}
       {step === 'stitch' && <StitchStep d={d} />}
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
@@ -162,12 +169,12 @@ function App() {
     </aside>}
 
     <div className="rail">
-      <button aria-label={playing ? 'Pause' : 'Watch it print'} title={playing ? 'Pause' : 'Watch it print'} onClick={() => setPlaying(!playing)}><Icon d={playing ? 'M12 8v16M20 8v16' : 'M11 7v18l14-9z'} /></button>
+      <button aria-label={playing ? 'Pause' : 'Watch it print'} title={playing ? 'Pause' : 'Watch it print'} onClick={() => setPlaying(!playing)}><Icon name={playing ? 'pause' : 'play'} /></button>
       <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
       <output>{layer}</output>
       {(['home', 'side', 'top'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top' }[v]}</button>)}
     </div>
-    <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label, icon]) => <button key={id} aria-pressed={id === step} onClick={() => { setStep(id === step ? null : id) }}><Icon d={icon} />{label}</button>)}</footer>
+    <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label]) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><Icon name={id} />{label}</button>)}</footer>
     <p className="toast" role="status">{toast}</p>
   </div>
 }

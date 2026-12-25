@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { PAINT } from './engine/design.ts'
+import { type Design, PAINT } from './engine/design.ts'
 import type { Toolpath } from './engine/path.ts'
 
 /**
@@ -8,7 +8,7 @@ import type { Toolpath } from './engine/path.ts'
  * Two triangles per segment keeps half a million segments smooth.
  */
 const vert = /* glsl */ `
-uniform vec2 size; uniform bool tower; uniform float extra;
+uniform vec2 size; uniform bool tower; uniform float extra; uniform float px;
 in vec3 a; in vec3 b; in vec4 ma; in vec4 mb;
 out float vx; out vec3 vN; out vec3 vE; out vec2 vUV; flat out int slot; out float push; flat out int piece; out vec3 world;
 void main() {
@@ -20,7 +20,9 @@ void main() {
   vec3 view = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - p);
   vec3 e = cross(dir, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
   float r = length(vec2(length(e.xy) * size.x * (1. + extra * mix(ma.w, mb.w, position.y) / 65535.), e.z * size.y)) * .5;
-  p += e * position.x * r * 1.06 + dir * (position.y * 2. - 1.) * size.y * .35;
+  // lines only a few pixels wide overlap more, so no light slips between them
+  float wide = r * 2. * projectionMatrix[1][1] * px * .5 / -(viewMatrix * vec4(p, 1.)).z;
+  p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) + dir * (position.y * 2. - 1.) * size.y * .35;
   world = p; vx = position.x; vE = e; vN = normalize(view - dir * dot(view, dir));
   float du = mb.x - ma.x;
   vUV = vec2(ma.x + (abs(du) > 32767. ? 0. : du * position.y), ma.y) / 65534.;
@@ -31,7 +33,7 @@ void main() {
 const frag = /* glsl */ `
 precision highp float;
 uniform vec3 colors[4]; uniform vec2 focus; uniform bool focusOn; uniform bool pick; uniform sampler2D paint; uniform bool painting;
-uniform vec3 key;
+uniform vec3 key; uniform vec4 duo; // two-tone: stitch colour, background colour, whether both stitch
 in float vx; in vec3 vN; in vec3 vE; in vec2 vUV; flat in int slot; in float push; flat in int piece; in vec3 world;
 out vec4 color;
 void main() {
@@ -40,12 +42,17 @@ void main() {
     float u = floor(vUV.x * 65535.), v = floor(vUV.y * 65535.);
     color = vec4(floor(u / 256.), mod(u, 256.), floor(v / 256.), mod(v, 256.)) / 255.; return;
   }
-  float far = smoothstep(.35, 1.3, fwidth(vx)); // lines thinner than a pixel or two shade as one surface
+  float far = smoothstep(.3, .75, fwidth(vx)); // lines thinner than a pixel or two shade as one surface
   float x = clamp(vx, -1., 1.) * (1. - far), up = sqrt(1. - x * x);
   vec3 n = normalize(vE * x + vN * up);
   vec3 c = colors[slot];
+  // two colours in lines too thin to see would shimmer into rings, so from afar they blend by how far they come out
+  if (duo.w > .5 && (slot == int(duo.x) || slot == int(duo.y))) {
+    float s = slot == int(duo.x) ? push : 1. - push * (duo.z > .5 ? 1. : 2.);
+    c = mix(c, mix(colors[int(duo.y)], colors[int(duo.x)], mix(duo.z > .5 ? .06 : .16, .95, clamp(s, 0., 1.))), far);
+  }
   float d = max(dot(n, key), 0.), sky = .5 + .5 * n.z;
-  float hollow = mix(mix(.42, 1., up), .86, far) * mix(.66, 1.08, push);
+  float hollow = mix(mix(.42, 1., up), .86, far) * mix(mix(.66, 1.08, push), .95, duo.w * far);
   vec3 lit = c * (d * vec3(1.25, 1.17, 1.05) + mix(vec3(.3, .22, .24), vec3(.5, .5, .56), sky)) * hollow;
   float spec = pow(max(dot(n, normalize(key + vN)), 0.), 40.) * .13;
   lit += spec;
@@ -88,9 +95,9 @@ export class Viewer {
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
       uniforms: {
-        size: { value: new THREE.Vector2(0.6, 0.3) }, pick: { value: false }, tower: { value: false }, extra: { value: 0 },
+        size: { value: new THREE.Vector2(0.6, 0.3) }, pick: { value: false }, px: { value: 800 }, tower: { value: false }, extra: { value: 0 },
         colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, focus: { value: new THREE.Vector2(0, 1) }, focusOn: { value: false },
-        paint: { value: this.paintTex }, painting: { value: false }, key: { value: new THREE.Vector3(-0.5, -0.62, 0.6).normalize() },
+        paint: { value: this.paintTex }, painting: { value: false }, duo: { value: new THREE.Vector4() }, key: { value: new THREE.Vector3(-0.5, -0.62, 0.6).normalize() },
       },
     })
     this.table = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96).rotateX(Math.PI / 2), [
@@ -110,7 +117,7 @@ export class Viewer {
 
   private resize() {
     const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1
-    this.gl.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true
+    this.gl.setSize(w, h, false); this.mat.uniforms.px.value = this.gl.domElement.height; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true
   }
   private loop = () => {
     this.frame = requestAnimationFrame(this.loop)
@@ -153,7 +160,7 @@ export class Viewer {
     this.orbit.touches.TWO = on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN
   }
 
-  setPath(path: Toolpath, lw: number, lh: number, extra: number) {
+  setPath(path: Toolpath, { print, stitch, color }: Design) {
     this.path = path
     this.mesh?.geometry.dispose(); if (this.mesh) this.scene.remove(this.mesh)
     const g = new THREE.InstancedBufferGeometry()
@@ -162,7 +169,8 @@ export class Viewer {
     g.setAttribute('a', new THREE.InterleavedBufferAttribute(pos, 3, 0)); g.setAttribute('b', new THREE.InterleavedBufferAttribute(pos, 3, 3))
     g.setAttribute('ma', new THREE.InterleavedBufferAttribute(meta, 4, 0)); g.setAttribute('mb', new THREE.InterleavedBufferAttribute(meta, 4, 4))
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false
-    this.mat.uniforms.size.value.set(lw, lh); this.mat.uniforms.extra.value = extra
+    this.mat.uniforms.size.value.set(print.lw, print.lh); this.mat.uniforms.extra.value = stitch.extra
+    this.mat.uniforms.duo.value.set(color.a, color.b, stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
     this.scene.add(this.mesh); this.show(this.upto)
     const r = path.stats.reach
     this.table.scale.set(r * 1.35 + 14, r * 1.35 + 14, 7); this.table.position.z = -4

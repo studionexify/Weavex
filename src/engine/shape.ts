@@ -93,6 +93,9 @@ export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
   })
 }
 
+/** Place around the whole piece (0..1) for a place around one of its n outlines. A neck grows out of one lobe of the body, so counting both ways from its outer face runs straight on from below. */
+export const placeAround = (k: number, s: number, n: number) => { const u = (k + s - Math.floor(s + 0.5)) / n; return u - Math.floor(u) }
+
 function distance(px: number, py: number, o: Float32Array) {
   let best = Infinity
   for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2) {

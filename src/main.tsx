@@ -10,6 +10,7 @@ import { liner } from './engine/glass.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
 import { boxed, save3mf, saveGcode, saveProject } from './export.ts'
+import { keepDesign } from './library.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign } from './store.ts'
 import { type Brush, ColorStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, clock, freshPrint } from './ui/steps.tsx'
@@ -107,17 +108,19 @@ function App() {
     return () => { v.canvas.removeEventListener('pointerdown', start); v.canvas.removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end) }
   }, [painting, brush.tool, brush.size])
 
-  const attempt = async (f: () => Promise<unknown>, done: string) => { try { if (await f() !== false) say(done) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
+  const attempt = async (f: () => Promise<unknown>, done: (x: any) => string) => { try { const x = await f(); if (x !== false) say(done(x)) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
   const save = async (kind: 'gcode' | '3mf', inside = false) => {
     setBusy(true)
     await attempt(async () => {
       const design = inside ? liner(current()) : current(), a = await gcode(design)
       return kind === '3mf' ? save3mf(design, a.text, a.stats, await view.current!.photo()) : saveGcode(design, a.text)
-    }, boxed && kind === 'gcode' ? 'Saved. Unzip it to get the .gcode file.' : 'Saved.')
+    }, file => `Saved as ${file}.${boxed && kind === 'gcode' ? ' Unzip it to get the .gcode file.' : ''}`)
     setBusy(false)
   }
-  const keep = () => attempt(() => saveProject(d, toJSON(d)), 'Design saved.')
-  const open = async (f?: File) => { if (f) await attempt(async () => { commit(fromJSON(JSON.parse(await f.text()))) }, 'Design opened.') }
+  const keep = () => attempt(() => saveProject(d, toJSON(d)), file => `Saved as ${file}.`)
+  /** Puts a copy in the person's own library, and gives the open design the name it got there. */
+  const shelve = () => attempt(async () => { const now = current(), x = await keepDesign(now); if (x.fresh && x.name !== now.name && current() === now) commit({ ...now, name: x.name }); return x }, x => x.fresh ? `${x.name} is in My designs.` : `This is already in My designs, as ${x.name}.`)
+  const open = async (f?: File) => { if (f) await attempt(async () => { commit(fromJSON(JSON.parse(await f.text()))) }, () => 'Design opened.') }
   /** Puts everything in the open tab back to its starting settings, as one step that can be undone. */
   const reset = () => {
     const now = current(), b = defaultDesign()
@@ -148,8 +151,9 @@ function App() {
         <button aria-label="Files" title="Files" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots" /></button>
       </nav>
       {menu && <div className="menu">
-        <button onClick={() => { keep(); setMenu(false) }}><Icon name="save" />Save this design</button>
-        <button onClick={() => { file.current!.click(); setMenu(false) }}><Icon name="open" />Open a design</button>
+        <button onClick={() => { shelve(); setMenu(false) }}><Icon name="heart" />Save to My designs</button>
+        <button onClick={() => { keep(); setMenu(false) }}><Icon name="save" />Save as a file</button>
+        <button onClick={() => { file.current!.click(); setMenu(false) }}><Icon name="open" />Open a design file</button>
         <form onSubmit={e => { e.preventDefault(); const n = Number(new FormData(e.currentTarget).get('n')); if (n > 0) { roll(Math.floor(n)); setMenu(false) } }}>
           <label htmlFor="design-number">Bring back a surprise by its number</label><input id="design-number" name="n" inputMode="numeric" placeholder="48213" /><button>Go</button></form>
       </div>}
@@ -162,7 +166,7 @@ function App() {
       <div className="head"><Icon name={tab[0]} /><h2>{tab[1]}<small>{tab[2]}</small></h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
-      {step === 'shape' && <ShapeStep d={d} say={say} busy={busy} onSave={save} />}
+      {step === 'shape' && <ShapeStep d={d} say={say} busy={busy} onSave={save} onKeep={shelve} />}
       {step === 'stitch' && <StitchStep d={d} />}
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
       {step === 'colour' && <ColorStep d={d} />}

@@ -7,6 +7,7 @@ import { LOGO_MIN, around, placeLogo } from './logo.ts'
 import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
 import { rising, waveAt } from './rise.ts'
 import { room as glassRoom } from './glass.ts'
+import { flushed, towerShape } from './purge.ts'
 
 const TAU = Math.PI * 2
 const frac = (x: number) => x - Math.floor(x)
@@ -27,7 +28,9 @@ export interface Toolpath {
   stats: Stats
 }
 export interface Stats {
-  layers: number; /** Wall speed in mm/s. */ speed: number; seconds: number; changes: number; grams: number[]; spiral: boolean
+  layers: number; /** Wall speed in mm/s. */ speed: number; seconds: number; changes: number; spiral: boolean
+  /** Filament printed, tower included, per colour. */
+  grams: number[]; /** Of that, the purge tower. */ tower: number; /** Flushed by the printer on top, at colour changes. */ flush: number
   box: [number, number, number, number]; top: number
   /** Widest reach of the piece itself, without the wipe tower. */
   reach: number
@@ -161,22 +164,28 @@ export function makePath(d: Design): Toolpath {
   const bandAt = (j: number) => { const v = (j + 0.5) / L; let hit = null; for (const b of d.bands) if (v >= b.from && v <= b.to) hit = b; return hit }
   for (let j = 0; j < L; j++) { const b = bandAt(j); if (b?.slot != null) slots[j] = b.slot }
   for (let j = 0; j < floor; j++) slots[j] = slots[floor]
-  let changes = 0
-  for (let j = 1; j < L; j++) if (slots[j] !== slots[j - 1]) changes++
+  let changes = 0, last = 0, flush = 0
+  for (let j = 1; j < L; j++) if (slots[j] !== slots[j - 1]) {
+    changes++; last = j
+    if (printer.flush) flush += flushed(d.color.palette[slots[j - 1]], d.color.palette[slots[j]], printer.flush)
+  }
   // A spiral meets itself one layer higher, so it only has no join where every layer is alike. Everything else is made of level, closed rings.
   const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2 && !turns && !changes && !d.bands.length && tall === 1 && T.drift % 1 === 0 && !T.flip && !T.sway && !T.cross && !T.moire && !T.stream && !T.bunch && !T.fork && !T.climb && !(T.lift && (T.liftTurn || T.liftBeat)) && !(T.tie && (T.liftTurn || T.liftBeat))
-  const tower = P.tower && changes > L / 4 && printer.multi
+  // as in a slicer, only prints that change colour by themselves get a tower, and it ends at the last change
+  const tower = P.tower && changes && printer.multi ? towerShape(lw, beadArea(lw, lh), (last + 1) * lh, printer.towerBrim) : null
   let minPitch = Infinity
   const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
 
-  // the tower needs a place beside the piece, so measure the piece first
+  // the tower stands behind the piece on the left, where a round piece leaves room, so measure the piece first
+  let corner = 0
   for (let i = 0; i <= 40; i++) for (const o of outlines(S, i / 40, 60)) for (let k = 0; k < o.length; k += 2) {
     box[0] = Math.min(box[0], o[k]); box[2] = Math.max(box[2], o[k]); box[1] = Math.min(box[1], o[k + 1]); box[3] = Math.max(box[3], o[k + 1])
+    corner = Math.max(corner, Math.min(-o[k], o[k + 1]))
   }
   const grow = T.out * (1 + Math.abs(T.grow)) * Math.max(1, ...d.bands.map(b => b.size)) + lw
   box[0] -= grow; box[1] -= grow; box[2] += grow; box[3] += grow
   const reach = Math.max(-box[0], -box[1], box[2], box[3])
-  const tw = 11, tx = box[0] - 6 - tw, ty = 0
+  const beside = tower ? corner + grow + 5 + tower.reach : 0
 
   const aspect = (Math.PI * S.width) / T.count / (tall * lh)
   // columns that gather and part, never so far that they would pass each other
@@ -193,11 +202,9 @@ export function makePath(d: Design): Toolpath {
     const loops = outlines(S, t), flat = puffs ? outlines(smoothWall, t, 360) : loops, row = Math.floor(j / tall), above = spiral ? outlines(S, Math.min(1, t + 1 / L))[0] : null
     // rings start in a new place each layer, so the starts never line up into a scar
     const begin = spiral ? 0 : frac(j * 0.6180339887)
-    if (tower) {
+    if (tower && j <= last) {
       p.travel()
-      for (const r of [tw, tw - lw]) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) p.add(tx + a * r, ty + b * r, z1, 0, 65535, slot, 0, 1)
-      if (j === 0) for (let i = 1; i <= 5; i++) for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) p.add(tx + a * (tw + i * lw), ty + b * (tw + i * lw), z1, 0, 65535, slot, 0, 1)
-      p.travel()
+      for (const line of tower.layer(j, slot !== slots[j - 1])) { for (const [x, y] of line) p.add(x - beside, y + beside, z1, 0, 65535, slot, 0, 1); p.travel() }
     }
     for (let k = 0; k < loops.length; k++) {
       const o = loops[k], m = o.length / 2, e = flat[k]
@@ -319,11 +326,11 @@ export function makePath(d: Design): Toolpath {
   }
   layerStart[L] = p.n
   p.travel()
-  if (tower) { box[0] = tx - tw - 6 * lw; box[1] = Math.min(box[1], ty - tw - 6 * lw); box[3] = Math.max(box[3], ty + tw + 6 * lw) }
+  if (tower) { box[0] = Math.min(box[0], -beside - tower.reach); box[3] = Math.max(box[3], beside + tower.reach) }
 
   return {
     pos: p.pos.slice(0, 3 * p.n), meta: p.meta.slice(0, 4 * p.n), flow: p.flow.slice(0, p.n), count: p.n, layerStart, layerSlot: slots,
-    stats: measure(d, p, slots, { changes, spiral, box, reach, top: H + climbs[0].rise.most, L, minPitch, lift: climbs[0].rise.most, steady: climbs[0].rise.steady, logo: logo.fits ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin) }),
+    stats: measure(d, p, slots, { changes, flush, tower: !!tower, spiral, box, reach, top: H + climbs[0].rise.most, L, minPitch, lift: climbs[0].rise.most, steady: climbs[0].rise.steady, logo: logo.fits ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin) }),
   }
 }
 
@@ -352,21 +359,25 @@ export const beadArea = (lw: number, lh: number) => (lw - lh) * lh + Math.PI * (
 /** Print speed that keeps even the fattest line under the flow limit, mm/s. */
 export const pace = (d: Design) => Math.min(d.print.speed, d.print.flow / (beadArea(d.print.lw, d.print.lh) * (1 + d.stitch.extra)))
 
-function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; spiral: boolean; box: Stats['box']; reach: number; top: number; L: number; minPitch: number; lift: number; steady: (ring: number) => number; logo: number; widen: number }): Stats {
+function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; flush: number; tower: boolean; spiral: boolean; box: Stats['box']; reach: number; top: number; L: number; minPitch: number; lift: number; steady: (ring: number) => number; logo: number; widen: number }): Stats {
   const P = d.print, S = d.shape, mat = MATERIALS[P.material], printer = PRINTERS[P.printer], area = beadArea(P.lw, P.lh)
   const grams = [0, 0, 0, 0]
-  let seconds = 0, drawn = 0
+  let seconds = 0, drawn = 0, aside = 0, primed = 0
   for (let i = 0; i + 1 < p.n; i++) {
     const l = Math.hypot(p.pos[3 * i + 3] - p.pos[3 * i], p.pos[3 * i + 4] - p.pos[3 * i + 1], p.pos[3 * i + 5] - p.pos[3 * i + 2])
     const slot = p.meta[4 * i + 2]
     if (slot === TRAVEL) seconds += l / 200 + 0.3
-    else { drawn += l; grams[slot] += (l * area * p.flow[i] * mat.density) / 1000 }
+    else {
+      const g = (l * area * p.flow[i] * mat.density) / 1000
+      drawn += l; grams[slot] += g
+      if (p.meta[4 * i + 1] === 65535) { aside += l; primed += g }
+    }
   }
-  const speed = Math.min(pace(d), m.steady(drawn / m.L / P.loops))
+  const speed = Math.min(pace(d), m.steady((drawn - aside) / m.L / P.loops))
   seconds = (seconds + drawn / speed) * 1.12 + m.changes * printer.changeSeconds + 300
   const warnings: Stats['warnings'] = [], stop = (text: string) => warnings.push({ level: 'stop', text }), care = (text: string) => warnings.push({ level: 'care', text })
   const w = m.box[2] - m.box[0], h = m.box[3] - m.box[1], [bw, bd, bh] = printer.bed
-  if (w > bw - 6 || h > bd - 6) stop(`${Math.round(Math.max(w, h))} mm wide is too big for the ${printer.name} bed. Make it narrower.`)
+  if (w > bw - 6 || h > bd - 6) stop(`${Math.round(Math.max(w, h))} mm wide is too big for the ${printer.name} bed${m.tower ? ' with its purge tower' : ''}. Make it narrower.`)
   if (m.top > bh - 4) stop(`${Math.round(m.top)} mm is too tall for the ${printer.name}. Its limit is ${bh - 4} mm.`)
   if (m.changes && !printer.multi && m.changes > 12) stop(`${m.changes} colour changes by hand is too many for the ${printer.name}. Use one colour or a few wide stripes.`)
   else if (m.changes && !printer.multi) care(`The ${printer.name} will pause ${m.changes} times for you to swap the filament.`)
@@ -389,5 +400,5 @@ function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; 
   if (d.stitch.type === 'line' && takesTurns(d.color.mode) && d.stitch.out > P.lw * 0.75) care(`The smooth line moves ${d.stitch.out.toFixed(1)} mm between layers, so a ${P.lw.toFixed(2)} mm line barely rests on the one below. Keep "How far out" under ${(P.lw * 0.75).toFixed(1)} mm.`)
   if (d.stitch.out > 5 && d.stitch.type !== 'plain') care('Stitches this long will droop. That can look good, but test a short piece first.')
   if (S.legs > 1 && !P.brim) care('Separate legs hold the bed better with a brim.')
-  return { layers: m.L, speed, seconds, changes: m.changes, grams, spiral: m.spiral, box: m.box, reach: m.reach, top: m.top, logo: m.logo, widen: m.widen, warnings }
+  return { layers: m.L, speed, seconds, changes: m.changes, tower: primed, flush: (m.flush * mat.density) / 1000, grams, spiral: m.spiral, box: m.box, reach: m.reach, top: m.top, logo: m.logo, widen: m.widen, warnings }
 }

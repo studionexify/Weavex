@@ -12,6 +12,10 @@ export interface Printer {
   flavor: 'bambu' | 'klipper'
   modelId: string
   retract: number; toolRetract: number
+  /** Filament left in the nozzle that a colour change has to push out, mm3. 0 where each colour has its own nozzle. */
+  flush: number
+  /** mm round the purge tower. */
+  towerBrim: number
   bedType: string
   /** mm/s2 after the first layer. */
   accel: number
@@ -28,8 +32,8 @@ export function setup(p: Print, printer: PrinterId, material: Material): Partial
 }
 /** Sizes, heat and G-code match cubes sliced by the owner in BambuStudio and Snapmaker Orca (December 2026). */
 export const PRINTERS: Record<PrinterId, Printer> = {
-  u1: { name: 'Snapmaker U1', note: 'Four toolheads. Best for two-tone pieces.', bed: [270, 270, 270], origin: [0.5, 1], slots: 4, multi: true, changeSeconds: 10, flavor: 'klipper', modelId: 'Snapmaker U1', retract: 1.5, toolRetract: 10, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 65, 12] } },
-  a1: { name: 'Bambu A1', note: 'Good for stripes. Each change flushes filament.', bed: [256, 256, 256], origin: [0, 0], slots: 4, multi: true, changeSeconds: 90, flavor: 'bambu', modelId: 'N2S', retract: 0.8, toolRetract: 2, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 65, 12], PETG: [255, 80, 8] } },
-  p1s: { name: 'Bambu P1S', note: 'Good for stripes. Each change flushes filament.', bed: [256, 256, 250], origin: [0, 0], slots: 4, multi: true, changeSeconds: 100, flavor: 'bambu', modelId: 'C12', retract: 0.8, toolRetract: 2, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 55, 12], PETG: [255, 70, 12] } },
-  n4m: { name: 'Neptune 4 Max', note: 'Big single-colour pieces, up to 476 mm tall.', bed: [420, 420, 480], origin: [0, 0], slots: 4, multi: false, changeSeconds: 180, flavor: 'klipper', modelId: 'Elegoo Neptune 4 Max', retract: 0.7, toolRetract: 0.7, bedType: 'High Temp Plate', accel: 2000, heat: { PLA: [210, 60, 15] } },
+  u1: { name: 'Snapmaker U1', note: 'Four toolheads. Best for two-tone pieces.', bed: [270, 270, 270], origin: [0.5, 1], slots: 4, multi: true, changeSeconds: 10, flavor: 'klipper', modelId: 'Snapmaker U1', retract: 1.5, toolRetract: 10, flush: 0, towerBrim: 5, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 65, 12] } },
+  a1: { name: 'Bambu A1', note: 'Good for stripes. Each change flushes filament.', bed: [256, 256, 256], origin: [0, 0], slots: 4, multi: true, changeSeconds: 90, flavor: 'bambu', modelId: 'N2S', retract: 0.8, toolRetract: 2, flush: 92, towerBrim: 3, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 65, 12], PETG: [255, 80, 8] } },
+  p1s: { name: 'Bambu P1S', note: 'Good for stripes. Each change flushes filament.', bed: [256, 256, 250], origin: [0, 0], slots: 4, multi: true, changeSeconds: 100, flavor: 'bambu', modelId: 'C12', retract: 0.8, toolRetract: 2, flush: 107, towerBrim: 3, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 55, 12], PETG: [255, 70, 12] } },
+  n4m: { name: 'Neptune 4 Max', note: 'Big single-colour pieces, up to 476 mm tall.', bed: [420, 420, 480], origin: [0, 0], slots: 4, multi: false, changeSeconds: 180, flavor: 'klipper', modelId: 'Elegoo Neptune 4 Max', retract: 0.7, toolRetract: 0.7, flush: 0, towerBrim: 0, bedType: 'High Temp Plate', accel: 2000, heat: { PLA: [210, 60, 15] } },
 }

@@ -8,6 +8,7 @@ import { isTile } from '../engine/pattern.ts'
 import { isSingle } from '../engine/relief.ts'
 import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch } from '../store.ts'
+import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
 import { Choice, Gallery, Icon, More, Pick, MotionArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Tips, Title, Toggle, patternOption } from './bits.tsx'
 import { LOOK_GROUPS, openLook } from './looks.ts'
 import { MOTIFS, type Motif, fromFile, letters, story } from './pictures.ts'
@@ -82,12 +83,27 @@ function GlassInside({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Sa
   </>
 }
 
-export function ShapeStep({ d, say, busy, onSave }: { d: Design; say: (s: string) => void; busy: boolean; onSave: Save }) {
+const KEPT_IN = { looking: 'Looking for the designs in your account…', account: 'Kept in your claude.ai account. Only you can see them.', browser: 'Kept in this browser only. Save as a file to be safe.' }
+function MyDesigns({ d, say, onKeep }: { d: Design; say: (s: string) => void; onKeep: () => void }) {
+  const { items, place } = useLibrary(), [sure, setSure] = useState('')
+  const attempt = async (f: () => unknown) => { try { await f() } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
+  const drop = (x: Kept) => { if (sure !== x.id) return setSure(x.id); setSure(''); attempt(async () => { await dropDesign(x.id); say(`${x.name} is removed.`) }) }
+  return <>
+    <button className="soft" onClick={onKeep}><Icon name="plus" />Save this design here</button>
+    {!!items.length && <ul className="mine">{items.map(x => <li key={x.id}>
+      <button onClick={() => attempt(() => commit(openKept(x, d)))}><Thumb id={x.id} make={() => openKept(x, d)} /><span>{x.name}<small>{new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</small></span></button>
+      <button className={sure === x.id ? 'sure' : ''} aria-label={sure === x.id ? `Tap again to remove ${x.name}` : `Remove ${x.name}`} onClick={() => drop(x)} onBlur={() => setSure('')}>{sure === x.id ? 'Remove?' : <Icon name="bin" />}</button></li>)}</ul>}
+    <Tips items={[KEPT_IN[place]]} />
+  </>
+}
+
+export function ShapeStep({ d, say, busy, onSave, onKeep }: { d: Design; onKeep: () => void; say: (s: string) => void; busy: boolean; onSave: Save }) {
   const s = d.shape, bed = PRINTERS[d.print.printer].bed
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
+  const mine = useLibrary()
   return <>
-    <More groups={[{ id: 'looks', icon: 'ready', label: 'Ready designs', hint: `${BY_NAME.size} finished pieces to start from`, body: <Gallery label="Ready designs" value={null} groups={LOOKS} options={id => ({ label: BY_NAME.get(id)!.label, art: <Thumb id={id} make={() => openLook(BY_NAME.get(id)!, PLAIN)} /> })} onPick={id => commit(openLook(BY_NAME.get(id)!, d))} /> }]} />
+    <More groups={[{ id: 'mine', icon: 'heart', label: 'My designs', hint: 'Your own library', now: mine.items.length ? String(mine.items.length) : '', body: <MyDesigns d={d} say={say} onKeep={onKeep} /> }, { id: 'looks', icon: 'ready', label: 'Ready designs', hint: `${BY_NAME.size} finished pieces to start from`, body: <Gallery label="Ready designs" value={null} groups={LOOKS} options={id => ({ label: BY_NAME.get(id)!.label, art: <Thumb id={id} make={() => openLook(BY_NAME.get(id)!, PLAIN)} /> })} onPick={id => commit(openLook(BY_NAME.get(id)!, d))} /> }]} />
     <Title icon="shape">Base shape</Title>
     <Gallery<string> label="Starting shape" value={s.preset} groups={SHAPE_GROUPS} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
       onPick={id => patch('shape', { ...presetShape(id), ...raised(s) })} />
@@ -284,12 +300,14 @@ export const clock = (s: number) => { const m = Math.round(s / 60); return m < 6
 /** The machine's own usual settings, for the printer and filament in use. */
 export const freshPrint = (p: Design['print']): Design['print'] => ({ ...defaultDesign().print, loops: p.loops, printer: p.printer, material: p.material, ...heat(p.printer, p.material), machines: Object.fromEntries(Object.entries(p.machines).filter(([k]) => !k.startsWith(`${p.printer}.`))) })
 
+const grams = (g: number) => `${g < 10 ? g.toFixed(1) : Math.round(g)} g`
 export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
   const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d), two = (v: number) => Math.round(v * 100) / 100
   const limit = (key: string, v: number, set: Partial<Design['print']>) => patch('print', { ...set, machines: { ...p.machines, [`${p.printer}.${key}`]: v } }, key)
   return <>
     {s && <dl><div><dt><Icon name="clock" />Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt><Icon name="loops" />Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt><Icon name="colour" />Colour changes</dt><dd>{s.changes}</dd></div></dl>}
+    {!!s && s.tower + s.flush > 0 && <Tips items={[s.tower > 0 && `${grams(s.tower)} of that is the purge tower, which ends at the last colour change.`, s.flush > 0 && `The printer flushes about ${grams(s.flush)} more. Dark to light takes the most.`].filter(Boolean)} />}
     {!!s?.warnings.length && <ul className="notes">{s.warnings.map(w => <li key={w.text} className={w.level}>{w.text}</li>)}</ul>}
     {!!s && !s.logo && <button className="soft" onClick={() => patch('shape', { width: Math.min(PRINTERS[p.printer].bed[0] - 10, Math.ceil(d.shape.width * s.widen * 1.03)) })}><Icon name="size" />Make room for the logo</button>}
     <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
@@ -310,9 +328,9 @@ export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath
         <Tips items={[`Kept for the ${PRINTERS[p.printer].name}.`, 'Raise them only if your nozzle and hot end can do more.']} />
         <Slider label={`Most plastic for ${p.material}`} value={p.flow} min={1} max={40} step={0.5} unit=" mm³/s" home={usual.flow} onChange={flow => limit(`${p.material}.flow`, flow, { flow })} />
         <Slider label="Widest line allowed" value={p.wide} min={1} max={3} step={0.05} scale={100} unit="% of nozzle" home={2} onChange={wide => limit('wide', wide, { wide, lw: Math.min(p.lw, two(p.tip * wide)) })} /></> },
-      { id: 'base', icon: 'base', label: 'Base', hint: 'Floor, brim, wipe tower', now: p.brim ? `${p.brim} brim` : '', body: <>{rows('print', p, [['floor', 'Solid floor layers', 4, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
+      { id: 'base', icon: 'base', label: 'Base', hint: 'Floor, brim, purge tower', now: p.brim ? `${p.brim} brim` : '', body: <>{rows('print', p, [['floor', 'Solid floor layers', 4, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
         {!!s?.logo && <Tips items={[`The Nexify logo is pressed into the lowest 2 layers, ${Math.round(s.logo)} mm wide.`, 'It grows with the foot, from 30 to 50 mm.', 'Tap Under beside the piece to see it.']} />}
-        <Toggle label="Wipe tower" note="Cleans the nozzle beside the piece when colours change often." on={p.tower} onChange={tower => patch('print', { tower })} /></> },
+        <Toggle label="Purge tower" note="Every new colour is primed behind the piece first, as in a slicer. Only printed when the printer changes colour by itself." on={p.tower} onChange={tower => patch('print', { tower })} /></> },
     ]} />
     <Tips items={['This is new machine code: watch the first print.', 'Stay near the power switch.']} />
   </>

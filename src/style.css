@@ -87,6 +87,9 @@ h3{margin:8px 0 -4px;font:600 17px/1.3 Gabarito,Figtree,system-ui,sans-serif;dis
 .fold{display:grid;gap:12px;padding:4px 0 16px;animation:rise .22s}
 .main{background:var(--hot);color:var(--on-hot);min-height:52px;font-size:18px;font-weight:600}
 .soft{background:var(--press)}.soft,.main{display:flex;align-items:center;justify-content:center;gap:8px}.soft .icon,.main .icon,.menu .icon{width:22px;flex:none}
+.mine{list-style:none;margin:0;padding:0;display:grid;gap:4px}.mine li{display:flex;align-items:center}.mine li>button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;padding:6px 8px;line-height:1.25}
+.mine li>button:hover{background:var(--press)}.mine canvas{width:66px;height:60px;flex:none}.mine span{min-width:0;overflow-wrap:anywhere}.mine small{display:block;font-size:13px;color:var(--quiet)}
+.mine li>button:last-child{flex:none;min-width:44px;min-height:44px;padding:0 10px;color:var(--quiet)}.mine li>.sure{color:var(--hot);font-weight:600}.mine li>button:last-child .icon{width:22px}
 .motif path{fill:currentColor;stroke:none}
 .rings path{fill:currentColor;stroke:var(--press);stroke-width:.45}.choice.art button[aria-pressed=true] .rings path{stroke:var(--hot)}
 .word{display:grid;gap:8px}.word input{min-height:44px;border:0;border-radius:14px;background:var(--press);color:inherit;font:inherit;padding:0 14px}

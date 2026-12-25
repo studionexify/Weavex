@@ -1,12 +1,12 @@
 import { type Design, MATERIALS } from './design.ts'
 import { type Toolpath, TRAVEL, beadArea } from './path.ts'
 import { PRINTERS } from './printers.ts'
+import { fileName } from './project.ts'
+import { flushed } from './purge.ts'
 import { type Vars, render } from './template.ts'
 
 export interface Machine { start: string; change: string; end: string }
 const FILAMENT = Math.PI * (1.75 / 2) ** 2
-/** Filament flushed per colour change on single-nozzle printers, mm3. */
-export const FLUSH = 280
 
 export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const blocked = path.stats.warnings.find(w => w.level === 'stop')
@@ -16,7 +16,11 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const cx = pr.origin[0] + pr.bed[0] / 2 - (x0 + x1) / 2, cy = pr.origin[1] + pr.bed[1] / 2 - (y0 + y1) / 2
   const area = beadArea(P.lw, P.lh), speed = path.stats.speed
   const four = <T>(v: T) => [v, v, v, v]
-  const count = Math.max(1, Math.round(FLUSH / 135)), flush = FLUSH / FILAMENT / count
+  /** The purge into the chute, split the way BambuStudio splits it. */
+  const flush = (from: number, to: number) => {
+    const v = flushed(d.color.palette[from], d.color.palette[to], pr.flush), count = Math.min(4, Math.max(1, Math.round(v / 135)))
+    return { flush_length: v / FILAMENT, ...Object.fromEntries([1, 2, 3, 4].map(i => [`flush_length_${i}`, i <= count ? v / FILAMENT / count : 0])) }
+  }
   const first = layerSlot[0], used = [...new Set(layerSlot)].sort()
   const lo = [Math.max(pr.origin[0] + 3, x0 + cx - 5), Math.max(pr.origin[1] + 3, y0 + cy - 5)]
   const hi = [Math.min(pr.origin[0] + pr.bed[0] - 3, x1 + cx + 5), Math.min(pr.origin[1] + pr.bed[1] - 3, y1 + cy + 5)]
@@ -28,7 +32,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     outer_wall_volumetric_speed: speed * area, nozzle_diameter: P.tip, curr_bed_type: pr.bedType, chamber_cooling_mode: mat.tg <= 50 ? 2 : 1,
     long_retractions_when_cut: four(false), retraction_distances_when_cut: four(18),
     old_filament_temp: P.nozzle, new_filament_temp: P.nozzle, old_retract_length_toolchange: 2, new_retract_length_toolchange: 2,
-    flush_length: FLUSH / FILAMENT, ...Object.fromEntries([1, 2, 3, 4].map(i => [`flush_length_${i}`, i <= count ? flush : 0])),
+    ...flush(first, first),
     // the safe default route from BambuStudio, clear of the P1S cutter
     travel_point_1_x: 54, travel_point_1_y: 0, travel_point_2_x: 54, travel_point_2_y: 0, travel_point_3_x: 54, travel_point_3_y: 245,
     initial_layer_print_height: P.lh, initial_layer_acceleration: 500, default_acceleration: 3000,
@@ -42,6 +46,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const mins = Math.round(stats.seconds / 60), clock = `${Math.floor(mins / 60)}h ${mins % 60}m 0s`
   say('; HEADER_BLOCK_START')
   say('; Weavex')
+  say(`; design: ${fileName(d)}`)
   say(`; model printing time: ${clock}; total estimated time: ${clock}`)
   say(`; total layer number: ${stats.layers}`)
   say(`; filament_density: ${used.map(() => mat.density).join(',')}`)
@@ -88,7 +93,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     if (layerSlot[j] !== slot) {
       const next = layerSlot[j]
       pull(pr.toolRetract); held[slot] = retracted
-      Object.assign(vars, { previous_extruder: slot, next_extruder: next, current: next, max_layer_z: top, layer_z: (j + 1) * P.lh, layer_num: j, toolchange_count: ++swaps })
+      Object.assign(vars, flush(slot, next), { previous_extruder: slot, next_extruder: next, current: next, max_layer_z: top, layer_z: (j + 1) * P.lh, layer_num: j, toolchange_count: ++swaps })
       say(render(tpl.change, vars)); say('G90'); say('M83'); say('G92 E0')
       if (P.printer === 'u1') { retracted = held[next] } else retracted = pr.toolRetract
       slot = next; F = 0; jump = true

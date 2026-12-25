@@ -1,5 +1,6 @@
 import { type Design, type Picture, PAINT, PATTERNS, PUFFS, STITCHES, clamp, defaultDesign } from './design.ts'
 import { PRINTERS, heat } from './printers.ts'
+import { md5 } from '../md5.ts'
 
 const pack = (a: Uint8Array) => { let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s) }
 const unpack = (s: unknown, n: number) => {
@@ -15,6 +16,16 @@ const picture = (m: any): Picture | null => {
 export const toJSON = (d: Design) => ({
   ...d, shape: { ...d.shape, puffPic: keep(d.shape.puffPic) }, pattern: { ...d.pattern, paint: d.pattern.paint && pack(d.pattern.paint), image: keep(d.pattern.image) },
 })
+
+/** Name for a saved file. The code at the end comes from every setting, so two different designs never share a name and a print can be traced back. */
+export const fileName = (d: Design) => `${d.name.trim().replace(/[^\w -]+/g, '').replace(/\s+/g, '-').toLowerCase() || 'weavex'}-${d.print.printer}-${md5(new TextEncoder().encode(JSON.stringify(toJSON(d)))).slice(0, 8)}`
+/** The name itself, or with the next free number if it is taken. */
+export function freeName(name: string, taken: string[]) {
+  const base = name.trim().replace(/ \d{1,3}$/, '').slice(0, 55) || 'Design'
+  if (name.trim() && !taken.includes(name.trim())) return name.trim()
+  let n = 2; while (taken.includes(`${base} ${n}`)) n++
+  return `${base} ${n}`
+}
 
 /** Reads a saved project. Anything missing or of the wrong kind falls back to a safe value. */
 export function fromJSON(raw: any): Design {

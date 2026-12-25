@@ -12,7 +12,8 @@ import { fitGlass, liner, tube } from '../src/engine/glass.ts'
 import { steadied, swayAt } from '../src/engine/motion.ts'
 import { isTile, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
-import { fromJSON, toJSON } from '../src/engine/project.ts'
+import { fileName, freeName, fromJSON, toJSON } from '../src/engine/project.ts'
+import { PRIME, flushed } from '../src/engine/purge.ts'
 import { surprise } from '../src/engine/surprise.ts'
 import { createHash } from 'node:crypto'
 import { evaluate, render } from '../src/engine/template.ts'
@@ -387,4 +388,40 @@ test('up and down motion closes, clears the layer below, stays gentle and slows 
     assert.ok(stats.speed > 5 && stats.speed <= d.print.speed && flow.every(Number.isFinite), name)
     assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).stitch, d.stitch)
   }
+})
+
+test('flushing follows the matrix in the sliced cubes', () => {
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1.5, `${a} for ${b}`)
+  near(flushed('#0ACC38', '#FFFFFF', 92), 546); near(flushed('#FFFFFF', '#0ACC38', 92), 289); near(flushed('#0ACC38', '#FFFFFF', 107), 561); near(flushed('#FFFFFF', '#000000', 143), 223)
+  // to and from white on the U1. Its other cells were left at the slicer's 280, or belong to earlier colours
+  near(flushed('#FFFFFF', '#FEC600', 143), 382); near(flushed('#FFFFFF', '#C12E1F', 143), 321); near(flushed('#000000', '#FFFFFF', 143), 703); near(flushed('#FEC600', '#FFFFFF', 143), 521); near(flushed('#C12E1F', '#FFFFFF', 143), 647)
+})
+
+for (const id of ['a1', 'p1s', 'u1'] as const) test(`${id}: the purge tower primes every new colour first, and ends at the last change`, () => {
+  const d = small(d => { d.print.printer = id; d.color.mode = 'solid'; d.bands = [{ from: 0.3, to: 0.6, size: 1, slot: 1 } as any] })
+  const { pos, meta, flow, layerStart, layerSlot, stats } = makePath(d), at = (j: number) => [...layerSlot].slice(1).findIndex((s, i) => i + 1 > j && s !== layerSlot[i]) + 1
+  const first = at(0), last = at(first), area = beadArea(d.print.lw, d.print.lh), own = (i: number) => meta[4 * i + 1] === 65535
+  assert.equal(stats.changes, 2)
+  for (let j = 0; j < stats.layers; j++) {
+    let primed = 0, i = layerStart[j]
+    assert.equal(own(i), j <= last, `layer ${j}`)
+    for (; own(i); i++) if (meta[4 * i + 2] !== TRAVEL) primed += Math.hypot(pos[3 * i + 3] - pos[3 * i], pos[3 * i + 4] - pos[3 * i + 1]) * area * flow[i]; else if (primed && (j === first || j === last)) break
+    if (j === first || j === last) assert.ok(primed >= PRIME && primed < PRIME * 1.5, `primed ${primed}`)
+  }
+  // clear of the piece
+  const gap = (() => { const T: number[] = [], S: number[] = []; for (let i = 0; i < layerStart[stats.layers]; i++) (own(i) ? T : S).push(i); let m = Infinity; for (const a of T.slice(0, 400)) for (const b of S.filter((_, k) => k % 5 === 0)) m = Math.min(m, Math.hypot(pos[3 * a] - pos[3 * b], pos[3 * a + 1] - pos[3 * b + 1])); return m })()
+  assert.ok(gap > 3, `gap ${gap}`)
+  const g = makeGcode(d, { pos, meta, flow, layerStart, layerSlot, stats, count: flow.length }, machine(id))
+  assert.equal(stats.flush > 0, id !== 'u1'); assert.ok(stats.tower > 0); assert.doesNotMatch(g, /NaN|undefined/)
+})
+
+test('no purge tower in one colour, or where filament is swapped by hand', () => {
+  assert.equal(makePath(small(d => { d.color.mode = 'solid' })).stats.tower, 0)
+  assert.equal(makePath(small(d => { d.print.printer = 'n4m'; d.color.mode = 'solid'; d.bands = [{ from: 0.5, to: 1, size: 1, slot: 1 } as any] })).stats.tower, 0)
+})
+
+test('file and library names are never shared', () => {
+  const a = small(d => { d.name = 'Coral / vase\nG28' }), b = { ...a, shape: { ...a.shape, width: a.shape.width + 1 } }
+  assert.match(fileName(a), /^[\w-]+$/); assert.equal(fileName(a), fileName(structuredClone(a))); assert.notEqual(fileName(a), fileName(b))
+  assert.equal(freeName('Agate', []), 'Agate'); assert.equal(freeName('Agate', ['Agate', 'Agate 2']), 'Agate 3'); assert.equal(freeName('Agate 2', ['Agate', 'Agate 2']), 'Agate 3'); assert.equal(freeName(' ', []), 'Design 2')
 })

@@ -1,0 +1,174 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { type Design, PAINT } from './engine/design.ts'
+import type { Toolpath } from './engine/path.ts'
+import type { Answer, Ask } from './engine/worker.ts'
+import { PRINTERS } from './engine/printers.ts'
+import { fromJSON, toJSON } from './engine/project.ts'
+import { profile } from './engine/shape.ts'
+import { surprise } from './engine/surprise.ts'
+import Engine from './engine/worker.ts?worker&inline'
+import { boxed, save3mf, saveGcode, saveProject } from './export.ts'
+import { machine } from './machines/index.ts'
+import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign } from './store.ts'
+import { type Brush, ColorStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, clock } from './ui/steps.tsx'
+import { useKeys } from './ui/bits.tsx'
+import { Viewer } from './viewer.ts'
+import './style.css'
+
+const STEPS = [
+  ['shape', 'Shape', 'M9 4h14l-3 7c6 4 7 14 1 17H11C5 25 6 15 12 11z'],
+  ['stitch', 'Stitch', 'M3 21c4 0 3-11 7-11s3 11 7 11 3-11 7-11 3 11 6 11'],
+  ['pattern', 'Pattern', 'M8 8h.1M16 8h.1M24 8h.1M8 16h.1M16 16h.1M24 16h.1M8 24h.1M16 24h.1M24 24h.1'],
+  ['colour', 'Colour', 'M16 4c6 7 9 11 9 15a9 9 0 0 1-18 0c0-4 3-8 9-15z'],
+  ['layers', 'Layers', 'M5 9h22M5 14h22M5 19h22M5 24h22'],
+  ['print', 'Print', 'M7 5h18v7l-6 5v4h-6v-4l-6-5zM16 24v4'],
+] as const
+type Step = typeof STEPS[number][0]
+const Icon = ({ d }: { d: string }) => <svg viewBox="0 0 32 32" aria-hidden="true"><path d={d} /></svg>
+
+/** Keeps one question in flight and only the newest waiting, so dragging a slider never builds a queue. */
+function useEngine(design: Design) {
+  const [path, setPath] = useState<Toolpath | null>(null), [error, setError] = useState('')
+  const w = useRef<Worker>(null), state = useRef({ busy: false, next: null as Design | null, id: 0, jobs: new Map<number, { ok: (a: any) => void; no: (e: Error) => void }>() })
+  const ask = useCallback((d: Design) => { const s = state.current; s.busy = true; s.next = null; w.current!.postMessage({ kind: 'path', id: 0, design: d } satisfies Ask) }, [])
+  useEffect(() => {
+    const e = w.current = new Engine(), s = state.current
+    e.onmessage = (m: MessageEvent<Answer>) => {
+      const a = m.data
+      if (a.id) { const j = s.jobs.get(a.id); s.jobs.delete(a.id); a.kind === 'error' ? j?.no(new Error(a.message)) : j?.ok(a); return }
+      s.busy = false
+      if (a.kind === 'path') { setPath(a.path); setError('') } else if (a.kind === 'error') setError(a.message)
+      if (s.next) ask(s.next)
+    }
+    e.onerror = () => { s.busy = false; setError('The engine stopped. Reload the page; your design is kept.') }
+    return () => { e.terminate(); s.busy = false }
+  }, [ask])
+  useEffect(() => { const s = state.current; if (s.busy) s.next = design; else ask(design) }, [design, ask])
+  const gcode = (d: Design) => new Promise<Extract<Answer, { kind: 'gcode' }>>((ok, no) => {
+    const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current!.postMessage({ kind: 'gcode', id: s.id, design: d, machine: machine(d.print.printer) } satisfies Ask)
+  })
+  return { path, error, gcode }
+}
+
+function App() {
+  const d = useDesign(), { path, error, gcode } = useEngine(d)
+  const [step, setStep] = useState<Step | null>('shape'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
+  const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
+  const [toast, say] = useState(''), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
+  const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
+  const painting = step === 'pattern' && brush.on
+
+  useEffect(() => {
+    let v: Viewer
+    try { v = view.current = new Viewer(host.current!) } catch { setFail('This browser cannot show 3D. Turn on hardware acceleration, or try another browser.'); return }
+    const theme = () => { const c = getComputedStyle(document.documentElement); v.setTheme(c.getPropertyValue('--table').trim(), c.getPropertyValue('--table-side').trim()) }
+    theme()
+    const q = matchMedia('(prefers-color-scheme: dark)'), mo = new MutationObserver(theme)
+    q.addEventListener('change', theme); mo.observe(document.documentElement, { attributeFilter: ['data-theme'] })
+    return () => { q.removeEventListener('change', theme); mo.disconnect(); v.dispose() }
+  }, [])
+  const shown = useRef(d); shown.current = d
+  useEffect(() => { if (path) view.current?.setPath(path, shown.current.print.lw, shown.current.print.lh) }, [path])
+  useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette])
+  useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting])
+  useEffect(() => { view.current?.show(upto) }, [upto, path])
+  useEffect(() => { const b = step === 'layers' && d.bands.find(x => x.id === band); view.current?.setFocus(b ? [b.from, b.to] : null) }, [step, band, d.bands])
+  useEffect(() => { view.current?.setBed(step === 'print' ? [PRINTERS[d.print.printer].bed[0], PRINTERS[d.print.printer].bed[1]] : null, path?.stats.box) }, [step, d.print.printer, path])
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => say(''), 5000); return () => clearTimeout(t) }, [toast])
+  useEffect(() => {
+    if (!playing) return
+    let f = 0, t0 = performance.now(); const from = upto >= 1 ? 0 : upto
+    const tick = (t: number) => { const k = Math.min(1, from + (t - t0) / 6000); setUpto(k); if (k < 1) f = requestAnimationFrame(tick); else setPlaying(false) }
+    f = requestAnimationFrame(tick); return () => cancelAnimationFrame(f)
+  }, [playing])
+
+  // painting on the piece
+  useEffect(() => {
+    const v = view.current; if (!v) return
+    v.setPaintMode(painting); v.canvas.style.cursor = painting ? 'crosshair' : 'grab'
+    if (!painting) return
+    let last: [number, number] | null = null, down = false, stroke = 0
+    const dab = (e: PointerEvent) => {
+      const at = v.pick(e.clientX, e.clientY); if (!at) { last = null; return }
+      const now = current(), S = now.shape, grid = now.pattern.paint ? now.pattern.paint.slice() : new Uint8Array(PAINT * PAINT)
+      let du = last ? at[0] - last[0] : 0; du -= Math.round(du)
+      const dv = last ? at[1] - last[1] : 0, n = Math.max(1, Math.ceil(Math.hypot(du, dv) * PAINT / 2)), from = last ?? at
+      for (let i = 1; i <= n; i++) {
+        const u = from[0] + (du * i) / n, w = from[1] + (dv * i) / n
+        const ru = (brush.size / 2 / (Math.PI * 2 * profile(S, w))) * PAINT, rv = (brush.size / 2 / S.height) * PAINT
+        for (let y = Math.max(0, Math.floor(w * PAINT - rv)); y <= Math.min(PAINT - 1, w * PAINT + rv); y++) for (let x = Math.floor(u * PAINT - ru); x <= u * PAINT + ru; x++)
+          if (((x + 0.5 - u * PAINT) / ru) ** 2 + ((y + 0.5 - w * PAINT) / rv) ** 2 <= 1) grid[y * PAINT + ((x % PAINT) + PAINT) % PAINT] = brush.tool
+      }
+      last = at; patch('pattern', { paint: grid.some(Boolean) ? grid : null }, `paint${stroke}`)
+    }
+    let touches = 0
+    const start = (e: PointerEvent) => { touches++; if (e.button !== 0 || touches > 1) { down = false; return } down = true; last = null; stroke = Date.now(); v.canvas.setPointerCapture(e.pointerId); dab(e) }
+    const move = (e: PointerEvent) => { if (down) dab(e) }, end = () => { touches = Math.max(0, touches - 1); down = false }
+    v.canvas.addEventListener('pointerdown', start); v.canvas.addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end)
+    return () => { v.canvas.removeEventListener('pointerdown', start); v.canvas.removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end) }
+  }, [painting, brush.tool, brush.size])
+
+  const attempt = async (f: () => Promise<unknown>, done: string) => { try { if (await f() !== false) say(done) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
+  const save = async (kind: 'gcode' | '3mf') => {
+    setBusy(true)
+    await attempt(async () => {
+      const design = current(), a = await gcode(design)
+      return kind === '3mf' ? save3mf(design, a.text, a.stats, await view.current!.photo()) : saveGcode(design, a.text)
+    }, boxed && kind === 'gcode' ? 'Saved. Unzip it to get the .gcode file.' : 'Saved.')
+    setBusy(false)
+  }
+  const keep = () => attempt(() => saveProject(d, toJSON(d)), 'Design saved.')
+  const open = async (f?: File) => { if (f) await attempt(async () => { commit(fromJSON(JSON.parse(await f.text()))) }, 'Design opened.') }
+  const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(surprise(n, current())); setBand(null); setUpto(1) }
+  useKeys(e => {
+    if ((e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox])')) return
+    const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
+    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (k === 'escape') setMenu(false)
+  })
+  const s = path?.stats, stop = s?.warnings.filter(w => w.level === 'stop').length ?? 0, layer = s ? Math.max(1, Math.round(upto * s.layers)) : 0
+
+  return <div className={`app ${step ? 'open' : ''}`}>
+    <div className="stage" ref={host} aria-label="3D view of the piece" role="img" />
+    {fail && <p className="broken">{fail}</p>}
+    <header>
+      <h1>Weavex</h1>
+      <input id="design-name" aria-label="Design name" value={d.name} maxLength={60} size={Math.max(6, d.name.length)} onChange={e => commit({ ...d, name: e.target.value }, 'name')} />
+      <nav aria-label="Design">
+        <button aria-label="Undo" title="Undo" disabled={!canUndo()} onClick={undo}><Icon d="M12 8 6 14l6 6M7 14h12a7 7 0 0 1 0 12h-4" /></button>
+        <button aria-label="Redo" title="Redo" disabled={!canRedo()} onClick={redo}><Icon d="m20 8 6 6-6 6M25 14H13a7 7 0 0 0 0 12h4" /></button>
+        <button className="roll" onClick={() => roll()}><Icon d="M7 7h18v18H7zM12 12h.1M20 12h.1M16 16h.1M12 20h.1M20 20h.1" />Surprise me</button>
+        <button aria-label="Files" title="Files" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon d="M8 16h.1M16 16h.1M24 16h.1" /></button>
+      </nav>
+      {menu && <div className="menu">
+        <button onClick={() => { keep(); setMenu(false) }}>Save this design</button>
+        <button onClick={() => { file.current!.click(); setMenu(false) }}>Open a design</button>
+        <form onSubmit={e => { e.preventDefault(); const n = Number(new FormData(e.currentTarget).get('n')); if (n > 0) { roll(Math.floor(n)); setMenu(false) } }}>
+          <label htmlFor="design-number">Bring back a surprise by its number</label><input id="design-number" name="n" inputMode="numeric" placeholder="48213" /><button>Go</button></form>
+      </div>}
+      <input ref={file} type="file" accept=".json,application/json" hidden onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
+    </header>
+    <button className={`status ${stop || error ? 'bad' : ''}`} onClick={() => setStep('print')}>
+      {error || !s ? error || 'Weaving…' : stop ? s.warnings.find(w => w.level === 'stop')!.text : `${clock(s.seconds)} · ${Math.round(s.grams.reduce((a, b) => a + b))} g`}</button>
+
+    {step && <aside key={step} aria-label={STEPS.find(x => x[0] === step)![1]}>
+      <h2>{STEPS.find(x => x[0] === step)![1]}<button className="x" aria-label="Close" onClick={() => setStep(null)}>×</button></h2>
+      {step === 'shape' && <ShapeStep d={d} />}
+      {step === 'stitch' && <StitchStep d={d} />}
+      {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
+      {step === 'colour' && <ColorStep d={d} />}
+      {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
+      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} />}
+    </aside>}
+
+    <div className="rail">
+      <button aria-label={playing ? 'Pause' : 'Watch it print'} title={playing ? 'Pause' : 'Watch it print'} onClick={() => setPlaying(!playing)}><Icon d={playing ? 'M12 8v16M20 8v16' : 'M11 7v18l14-9z'} /></button>
+      <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
+      <output>{layer}</output>
+      {(['home', 'side', 'top'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top' }[v]}</button>)}
+    </div>
+    <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label, icon]) => <button key={id} aria-pressed={id === step} onClick={() => { setStep(id === step ? null : id) }}><Icon d={icon} />{label}</button>)}</footer>
+    <p className="toast" role="status">{toast}</p>
+  </div>
+}
+createRoot(document.getElementById('root')!).render(<App />)

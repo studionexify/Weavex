@@ -1,0 +1,29 @@
+# Weavex
+
+Design 3D-printed vases, bowls and lampshades with stitched surfaces, and save them straight to G-code. There is no slicer step.
+
+```bash
+npm install
+npm run dev    # work on it
+npm test       # engine checks
+npm run build  # one self-contained dist/index.html
+```
+
+## How it fits together
+
+`shape → stitch → pattern → colour → path → G-code`, all in `src/engine` with no browser code, run in a web worker.
+
+| File | Does |
+|---|---|
+| `shape.ts` | Side profile, cross-section, splits into necks and legs, steepness check |
+| `pattern.ts` | Where stitches appear: ready-made patterns, picture, hand painting |
+| `path.ts` | The nozzle path, layer by layer, plus time, weight and warnings |
+| `gcode.ts`, `template.ts` | Writes G-code, filling in the vendor templates in `src/machines` |
+| `printers.ts` | Bed sizes and limits |
+| `viewer.ts` | 3D preview, layer view and picking a spot to paint |
+
+## Machine code
+
+The start, colour-change and end G-code in `src/machines` comes from the vendor profiles in OrcaSlicer and BambuStudio. The U1 colour change is rewritten in plain template form. If a template needs a value Weavex does not set, saving fails instead of guessing.
+
+**No printer has run this output yet.** For the first print on each machine, use a short, single-colour piece and stay beside it.

@@ -1,0 +1,42 @@
+import { type Design, type PatternType, type StitchType, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
+import { steepest } from './shape.ts'
+
+export const PALETTES = [
+  ['#5f8f7b', '#f3ead2', '#c9472f', '#a89a3c'], ['#2f56b0', '#e9eef7', '#7fa3e0', '#16306e'],
+  ['#c2452d', '#fbf4ea', '#ecabaa', '#a59a35'], ['#1f7a4d', '#1c63b7', '#f0d5d9', '#0c4f5c'],
+  ['#d63a34', '#f4ede0', '#2b6cb5', '#6d7278'], ['#3b2b4a', '#e8b84a', '#d9685a', '#f2e6d8'],
+  ['#e07a3f', '#fdf1e1', '#7a2e3a', '#f2b8a0'], ['#202227', '#efece4', '#9aa39b', '#c78b3b'],
+]
+
+/** The same number always gives the same design. Printer settings are kept. */
+export function surprise(seed: number, now: Design): Design {
+  let k = 0
+  const r = () => hash(++k, 77, seed), pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)], maybe = (p: number, v: () => number, or = 0) => (r() < p ? v() : or)
+  const between = (a: number, b: number) => a + (b - a) * r()
+  const d = defaultDesign()
+  d.name = `Design ${seed}`; d.print = now.print
+  const base = Object.keys(SHAPES)
+  for (let tries = 0; tries < 24; tries++) {
+    const s = presetShape(pick(base))
+    s.height = Math.round(s.height * between(0.75, 1.1)); s.width = Math.round(s.width * between(0.8, 1.15))
+    s.belly = maybe(0.4, () => between(0.05, 0.3)); s.bellyPos = between(0.25, 0.6)
+    s.neck = maybe(0.3, () => between(0.05, 0.25)); s.flare = maybe(0.35, () => between(0.05, 0.3))
+    s.bulges = maybe(0.25, () => Math.floor(between(2, 5))); s.bulgeDepth = between(0.05, 0.15)
+    if (r() < 0.3) { s.lobes = Math.floor(between(3, 9)); s.lobeDepth = between(0.04, 0.14) } else if (r() < 0.2) { s.sides = Math.floor(between(3, 8)); s.soft = between(0.3, 0.6) }
+    s.twist = maybe(0.4, () => between(-120, 120)); s.sway = maybe(0.15, () => between(0.03, 0.08)); s.organic = maybe(0.2, () => between(0.03, 0.1)); s.seed = seed % 997
+    if (r() < 0.12 && s.height > 140) { s.necks = Math.floor(between(2, 4)); s.neckAt = between(0.6, 0.72) }
+    if (steepest(s, 2).angle < 50) { d.shape = s; break }
+  }
+  Object.assign(d.stitch, {
+    type: pick<StitchType>(['bead', 'bead', 'wave', 'zigzag', 'loop']), out: Math.round(between(1, 2.8) * 10) / 10,
+    count: Math.round((d.shape.width * between(0.7, 1.15)) / 2) * 2, width: between(0.5, 0.85), drift: pick([0, 0.1, 0.25, 0.5]), every: 1, tall: pick([1, 2, 3, 4]),
+  })
+  Object.assign(d.pattern, {
+    type: pick<PatternType>(['all', 'scatter', 'blocks', 'streaks', 'bands', 'diamonds', 'ripples', 'fade']), density: between(0.35, 0.7),
+    size: Math.round(between(3, 9)), fade: pick([-0.8, 0, 0, 0.8]), angle: between(-0.6, 0.6), seed: seed % 991,
+  })
+  d.color.palette = [...pick(PALETTES)]
+  d.color.mode = d.pattern.type === 'all' ? pick(['stripes', 'solid', 'blend'] as const) : 'duet'
+  d.color.stripes = Array.from({ length: Math.floor(between(3, 6)) }, () => ({ slot: Math.floor(r() * 4), h: Math.round(between(3, 30)) }))
+  return d
+}

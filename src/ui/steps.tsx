@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, STITCHES, presetShape } from '../engine/design.ts'
+import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, STITCHES, defaultDesign, presetShape } from '../engine/design.ts'
 import { type Toolpath, TRAVEL } from '../engine/path.ts'
 import { PRINTERS, heat } from '../engine/printers.ts'
 import { PALETTES } from '../engine/surprise.ts'
@@ -155,22 +155,33 @@ export function LayersStep({ d, path, picked, pick }: { d: Design; path: Toolpat
 export const clock = (s: number) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min` }
 
 export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
-  const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu'
+  const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
+  const [settings, setSettings] = useState(false)
   return <>
-    <Choice label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => patch('print', { printer, ...heat(printer, p.material) })} />
-    <p>{PRINTERS[p.printer].note} Set for a 0.4 mm nozzle.</p>
-    <Choice label="Filament" value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', { material: m, ...heat(p.printer, m) })} />
-    {s && <dl><div><dt>Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt>Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt>Colour changes</dt><dd>{s.changes}</dd></div></dl>}
-    {s?.warnings.map(w => <p key={w.text} className={`note ${w.level}`}>{w.text}</p>)}
-    <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}>{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
-    {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
-    <p className="fine">New machine code. Watch the first print and stay near the power switch.</p>
-    <More groups={[
-      { id: 'line', label: 'Line and speed', body: rows('print', p, [['lh', 'Layer height', 0.12, 0.32, 0.02, ' mm', 1, 0.3], ['lw', 'Line width', 0.42, 0.8, 0.02, ' mm', 1, 0.6], ['speed', 'Speed', 15, 100, 1, ' mm/s', 1, 45]]) },
-      { id: 'base', label: 'Base and walls', body: <>{rows('print', p, [['floor', 'Solid floor layers', 0, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
-        <Toggle label="Smooth inner wall" note="Stronger and better at holding water. Doubles the time." on={p.liner} onChange={liner => patch('print', { liner })} />
-        <Toggle label="Wipe tower" note="Cleans the nozzle beside the piece when colours change often." on={p.tower} onChange={tower => patch('print', { tower })} /></> },
-      { id: 'heat', label: 'Heat', body: rows('print', p, [['nozzle', 'Nozzle', 180, 270, 1, ' °C', 1, heat(p.printer, p.material).nozzle], ['bed', 'Bed', 0, 90, 1, ' °C', 1, heat(p.printer, p.material).bed]]) },
-    ]} />
+    <button className="settings" aria-expanded={settings} onClick={() => setSettings(!settings)}>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 10h12M23 10h4M5 22h4M15 22h12M20 7v6M12 19v6" /></svg>
+      <span>{PRINTERS[p.printer].name}<small>{p.material}, nozzle {p.nozzle}°, bed {p.bed}°</small></span><b>{settings ? 'Done' : 'Settings'}</b>
+    </button>
+    {settings ? <>
+      <h3>Printer</h3>
+      <Choice label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => patch('print', { printer, ...heat(printer, p.material) })} />
+      <p>{PRINTERS[p.printer].note} Set for a 0.4 mm nozzle.</p>
+      <h3>Filament</h3>
+      <Choice label="Filament" value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', { material: m, ...heat(p.printer, m) })} />
+      {rows('print', p, [['nozzle', 'Nozzle temperature', 180, 270, 1, ' °C', 1, usual.nozzle], ['bed', 'Bed temperature', 0, 90, 1, ' °C', 1, usual.bed]])}
+      <More groups={[
+        { id: 'line', label: 'Line and speed', body: rows('print', p, [['lh', 'Layer height', 0.12, 0.32, 0.02, ' mm', 1, 0.3], ['lw', 'Line width', 0.42, 0.8, 0.02, ' mm', 1, 0.6], ['speed', 'Speed', 15, 100, 1, ' mm/s', 1, 45]]) },
+        { id: 'base', label: 'Base and walls', body: <>{rows('print', p, [['floor', 'Solid floor layers', 0, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
+          <Toggle label="Smooth inner wall" note="Stronger and better at holding water. Doubles the time." on={p.liner} onChange={liner => patch('print', { liner })} />
+          <Toggle label="Wipe tower" note="Cleans the nozzle beside the piece when colours change often." on={p.tower} onChange={tower => patch('print', { tower })} /></> },
+      ]} />
+      <button className="soft" onClick={() => patch('print', { ...defaultDesign().print, printer: p.printer, material: p.material, ...usual })}>Reset settings</button>
+    </> : <>
+      {s && <dl><div><dt>Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt>Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt>Colour changes</dt><dd>{s.changes}</dd></div></dl>}
+      {s?.warnings.map(w => <p key={w.text} className={`note ${w.level}`}>{w.text}</p>)}
+      <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}>{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
+      {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
+      <p className="fine">New machine code. Watch the first print and stay near the power switch.</p>
+    </>}
   </>
 }

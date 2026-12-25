@@ -1,25 +1,57 @@
 import { useEffect, useRef, useState } from 'react'
-import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, PATTERNS, STITCHES, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, PATTERNS, PUFFS, STITCHES, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { type Toolpath, TRAVEL, beadArea } from '../engine/path.ts'
 import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
+import { isTile } from '../engine/pattern.ts'
+import { isSingle } from '../engine/relief.ts'
 import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch } from '../store.ts'
-import { Choice, More, ProfileEditor, ShapeArt, Slider, StitchArt, Toggle, patternOptions } from './bits.tsx'
+import { Choice, More, ProfileEditor, PuffArt, Rings, ShapeArt, Slider, StitchArt, Toggle, patternOptions } from './bits.tsx'
+import { LOOKS, openLook } from './looks.ts'
+import { MOTIFS, type Motif, fromFile, letters, story } from './pictures.ts'
+
+const BAD_PICTURE = 'That picture could not be opened. Try a JPG or PNG.'
 
 type Row = [key: string, label: string, min: number, max: number, step?: number, unit?: string, scale?: number, home?: number]
 const rows = (part: 'shape' | 'stitch' | 'pattern' | 'print', of: any, list: Row[]) => list.map(([k, label, min, max, step, unit, scale, home]) =>
   <Slider key={k} label={label} value={of[k]} min={min} max={max} step={step} unit={unit} scale={scale} home={home} onChange={v => patch(part, { [k]: v } as any, k)} />)
 const pct = (k: string, label: string, min: number, max: number, home = 0): Row => [k, label, min, max, 0.01, '%', 100, home]
 
-export function ShapeStep({ d }: { d: Design }) {
+function Raised({ d, say }: { d: Design; say: (s: string) => void }) {
+  const s = d.shape, file = useRef<HTMLInputElement>(null), single = isSingle(s.puff)
+  const load = async (f?: File) => { if (f) try { patch('shape', { ...PUFFS.picture.set, puff: 'picture', puffPic: await fromFile(f, 96) }) } catch { say(BAD_PICTURE) } }
+  return <>
+    <input ref={file} type="file" accept="image/*" hidden onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
+    <Choice label="Raised forms" value={s.puff} options={(Object.keys(PUFFS) as PuffType[]).map(id => ({ id, label: PUFFS[id].label, art: <PuffArt id={id} /> }))}
+      onPick={puff => (puff === 'picture' && !s.puffPic ? file.current!.click() : patch('shape', { ...PUFFS[puff].set, puff }))} />
+    {s.puff !== 'none' && <>
+      {rows('shape', s, [['puffOut', 'How far out', 0, 20, 0.5, ' mm'], ...(s.puff === 'rings' ? [] : [['puffAround', 'How many around', 1, single ? 6 : 20, 1] as Row]), ...(single ? [pct('puffAt', 'Height on the piece', 0, 1, 0.6)] : [['puffUp', 'Rows', 1, 16, 1] as Row]),
+        pct('puffSize', 'Size', 0.4, 1.6, 1), ...(single ? [] : [pct('puffFull', 'Plumpness', 0, 1, 0.6), ['puffTurn', 'Spiral', -2, 2, 0.05, ' turns', 1, 0] as Row, pct('puffFade', 'More at the top', -1, 1), pct('puffMix', 'Uneven sizes', 0, 1), pct('puffEdge', 'Plain edge', 0, 0.25, 0.05)])])}
+      {s.puff === 'picture' && <button className="soft" onClick={() => file.current!.click()}>Choose another picture</button>}
+      <p>Weavex eases every underside so it prints without support. For more depth, use fewer rows.</p>
+    </>}
+    <Words id="raised-word" label="Or raise a word, up to 6 letters" most={6} onWord={t => commit({ ...d, shape: { ...s, ...PUFFS.picture.set, puff: 'picture', puffPic: letters(t, 200, 80), puffOut: 4 },
+      // letters only read on a calm wall
+      stitch: { ...fine(d), type: 'wave', out: 0.6, tall: 1, every: 1 }, pattern: { ...d.pattern, type: 'all' }, color: { ...d.color, mode: takesTurns(d.color.mode) ? 'solid' : d.color.mode } })} />
+  </>
+}
+
+/** A raised form stays when the shape under it changes. */
+const raised = (s: Design['shape']) => Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('puff')))
+
+export function ShapeStep({ d, say }: { d: Design; say: (s: string) => void }) {
+  const [looks, setLooks] = useState(false)
   const s = d.shape, bed = PRINTERS[d.print.printer].bed
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
   return <>
+    <button className="soft" aria-expanded={looks} onClick={() => setLooks(!looks)}>{looks ? 'Hide ready designs' : 'Start from a ready design'}</button>
+    {looks && <Choice label="Ready designs" value={null} options={LOOKS.map((l, i) => ({ id: String(i), label: l.label, art: <Rings s={l.shape} colors={l.color.palette!.slice(0, l.color.mode === 'solid' ? 1 : 2)} /> }))} onPick={i => commit(openLook(LOOKS[Number(i)], d))} />}
     <Choice label="Starting shape" value={s.preset} options={Object.entries(SHAPES).map(([id, x]) => ({ id, label: x.label, art: <ShapeArt id={id} /> }))}
-      onPick={id => patch('shape', presetShape(id))} />
+      onPick={id => patch('shape', { ...presetShape(id), ...raised(s) })} />
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
     <More groups={[
+      { id: 'raised', label: 'Raised forms', body: <Raised d={d} say={say} /> },
       { id: 'draw', label: 'Draw the side', body: <><p>Drag the beads to pull the outline in or out.</p><ProfileEditor shape={s} onChange={pts => patch('shape', { pts }, 'pts')} /></> },
       { id: 'curve', label: 'Curves', body: rows('shape', s, [
         pct('foot', 'Foot', 0.4, 1.6, 1), pct('top', 'Top', 0.4, 1.6, 1), pct('bellyPos', 'Belly height', 0.1, 0.9, 0.4), pct('neck', 'Waist', 0, 0.5), pct('neckPos', 'Waist height', 0.1, 0.95, 0.75),
@@ -39,7 +71,8 @@ export function ShapeStep({ d }: { d: Design }) {
 export function StitchStep({ d }: { d: Design }) {
   const s = d.stitch
   return <>
-    <Choice label="Stitch" value={s.type} options={STITCHES.map(([id, label]) => ({ id, label, art: <StitchArt type={id} width={s.width} /> }))} onPick={type => patch('stitch', { type })} />
+    <Choice label="Stitch" value={s.type} options={STITCHES.map(([id, label]) => ({ id, label, art: <StitchArt type={id} width={s.width} /> }))} onPick={type => patch('stitch', type === 'line' ? { type, out: Math.min(s.out, Math.round(d.print.lw * 7) / 10), count: Math.max(s.count, 140), tall: 1, drift: 0 } : { type })} />
+    {takesTurns(d.color.mode) && s.type !== 'line' && <Toggle label="Stitch both colours" note="The second colour fills in wherever the first one rests, like knitting with two yarns." on={s.both} onChange={both => patch('stitch', { both })} />}
     {rows('stitch', s, [['out', 'How far out', 0, 8, 0.1, ' mm'], ['count', 'How many around', 12, 240, 1], ['tall', 'How tall', 1, 12, 1, ' layers', 1, 3], ['drift', 'Shift each row', 0, 1, 0.01, '%', 100, 0] as Row])}
     <More groups={[
       { id: 'form', label: 'Stitch form', body: <>{rows('stitch', s, [pct('width', 'Fullness', 0.2, 0.94, 0.75), ['slant', 'Sideways lean', -1.5, 1.5, 0.05, '', 1, 0]])}
@@ -53,49 +86,41 @@ export function StitchStep({ d }: { d: Design }) {
 }
 
 export interface Brush { on: boolean; tool: 1 | 2 | 0; size: number }
-const grey = async (file: File) => {
-  const b = new Image(), url = URL.createObjectURL(file); b.src = url
-  try { await b.decode() } finally { URL.revokeObjectURL(url) }
-  const k = Math.min(1, 256 / Math.max(b.width, b.height))
-  const w = Math.max(1, Math.round(b.width * k)), h = Math.max(1, Math.round(b.height * k)), c = document.createElement('canvas'); c.width = w; c.height = h
-  const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(b, 0, 0, w, h)
-  const p = g.getImageData(0, 0, w, h).data
-  return { w, h, data: Uint8Array.from({ length: w * h }, (_, i) => 0.3 * p[4 * i] + 0.59 * p[4 * i + 1] + 0.11 * p[4 * i + 2]) }
-}
-
-/** A word drawn as a picture, sized to appear twice around the piece in true proportion. */
-function letters(text: string, d: Design) {
-  const w = 256, h = Math.round(clamp((w * d.shape.height) / ((Math.PI * d.shape.width) / 2), 64, 1024)), c = document.createElement('canvas'); c.width = w; c.height = h
-  const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#000'; g.textAlign = 'center'; g.textBaseline = 'middle'
-  const font = (px: number) => { g.font = `800 ${px}px Gabarito, system-ui, sans-serif` }
-  font(100); font(Math.min(h * 0.6, (100 * w * 0.86) / g.measureText(text).width)); g.fillText(text, w / 2, h / 2)
-  const p = g.getImageData(0, 0, w, h).data
-  return { w, h, data: Uint8Array.from({ length: w * h }, (_, i) => p[4 * i]) }
-}
+/** Pictures and words need small stitches in straight columns, as many as this line leaves room for. */
+const fine = (d: Design) => ({ ...d.stitch, drift: 0, tall: Math.min(d.stitch.tall, 2),
+  count: Math.max(d.stitch.count, Math.min(240, Math.round(d.shape.width * 1.7), Math.floor((Math.PI * d.shape.width) / (d.print.lw * 2.4)))) })
+const Words = ({ id, label, most = 16, onWord }: { id: string; label: string; most?: number; onWord: (t: string) => void }) => (
+  <form className="word" onSubmit={e => { e.preventDefault(); const t = String(new FormData(e.currentTarget).get('t')).trim(); if (t) onWord(t) }}>
+    <label htmlFor={id}>{label}</label><input id={id} name="t" maxLength={most} autoComplete="off" /><button className="soft">Put it on the piece</button></form>
+)
 
 export function PatternStep({ d, brush, setBrush, say }: { d: Design; brush: Brush; setBrush: (b: Brush) => void; say: (s: string) => void }) {
   const p = d.pattern, file = useRef<HTMLInputElement>(null)
-  const load = async (f?: File) => { if (f) try { patch('pattern', { image: await grey(f), type: 'image', size: 4 }) } catch { say('That picture could not be opened. Try a JPG or PNG.') } }
+  const load = async (f?: File) => { if (f) try { patch('pattern', { image: await fromFile(f, 256), type: 'image', size: 4 }) } catch { say(BAD_PICTURE) } }
+  const [cast, setCast] = useState<Motif[]>([])
+  const tell = (m: Motif) => {
+    const next = cast.includes(m) ? cast.filter(x => x !== m) : [...cast, m]; setCast(next)
+    if (next.length) commit({ ...d, stitch: fine(d), pattern: { ...p, type: 'image', size: 4, density: 0.5, image: story(next, d) } }, 'story')
+  }
   const many: Row = pct('density', p.type === 'image' ? 'How dark counts' : 'How many', 0.02, 0.98, 0.5)
   return <>
     <input ref={file} type="file" accept="image/*" hidden onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
     {!brush.on && <>
       <Choice label="Pattern" value={p.type} options={patternOptions(p)} onPick={type => (type === 'image' && !p.image ? file.current!.click() : patch('pattern', { type }))} />
       {p.type === 'image' && <button className="soft" onClick={() => file.current!.click()}>Choose another picture</button>}
-      {p.type !== 'all' && rows('pattern', p, [many, ...(p.type === 'scatter' || p.type === 'fade' ? [] : [['size', p.type === 'image' ? 'Repeat' : 'Size', p.type === 'image' ? 4 : 2, p.type === 'image' ? 32 : 40, p.type === 'image' ? 4 : 1, '', p.type === 'image' ? 0.25 : 1] as Row]),
-        ...(p.type === 'image' ? [] : [pct('fade', 'More at the top', -1, 1)]), ...(p.type === 'streaks' ? [pct('angle', 'Slant', -1, 1, 0.3)] : [])])}
-      {['scatter', 'blocks', 'streaks', 'marble'].includes(p.type) && <button className="soft" onClick={() => patch('pattern', { seed: p.seed + 1 })}>Shuffle</button>}
+      {p.type !== 'all' && rows('pattern', p, [...(isTile(p.type) ? [] : [many]), ...(p.type === 'scatter' || p.type === 'fade' ? [] : [['size', p.type === 'image' ? 'Repeat' : 'Size', p.type === 'image' ? 4 : 2, p.type === 'image' ? 32 : 40, p.type === 'image' ? 4 : 1, '', p.type === 'image' ? 0.25 : 1] as Row]),
+        ...(p.type === 'image' || isTile(p.type) ? [] : [pct('fade', 'More at the top', -1, 1)]), ...(p.type === 'streaks' ? [pct('angle', 'Slant', -1, 1, 0.3)] : [])])}
+      {['scatter', 'blocks', 'streaks', 'marble', 'clouds', 'ikat'].includes(p.type) && <button className="soft" onClick={() => patch('pattern', { seed: p.seed + 1 })}>Shuffle</button>}
       <Toggle label="Swap stitched and plain" on={p.invert} onChange={invert => patch('pattern', { invert })} />
       <More groups={[
-        { id: 'word', label: 'Write a word', body: <form className="word" onSubmit={e => { e.preventDefault(); const t = String(new FormData(e.currentTarget).get('t')).trim(); if (!t) return
-          // letters need small stitches in straight columns, as many as this line leaves room for
-          const count = Math.max(d.stitch.count, Math.min(240, Math.round(d.shape.width * 1.7), Math.floor((Math.PI * d.shape.width) / (d.print.lw * 2.4))))
-          commit({ ...d, stitch: { ...d.stitch, count, drift: 0, tall: Math.min(d.stitch.tall, 2) }, pattern: { ...d.pattern, image: letters(t, d), type: 'image', size: 8, density: 0.5 } }) }}>
-          <label htmlFor="pattern-word">A name, a date or a short word</label><input id="pattern-word" name="t" maxLength={16} autoComplete="off" /><button className="soft">Put it on the piece</button></form> },
+        { id: 'story', label: 'Folk pictures', body: <><p>Pick a few. They line up around the piece.</p><div className="choice art" role="group" aria-label="Folk pictures">
+          {(Object.keys(MOTIFS) as Motif[]).map(m => <button key={m} aria-pressed={cast.includes(m)} onClick={() => tell(m)}><svg viewBox="-3 -3 38 38" className="motif" aria-hidden="true"><path fillRule="evenodd" d={MOTIFS[m][1]} /></svg><span>{MOTIFS[m][0]}</span></button>)}</div></> },
+        { id: 'word', label: 'Write a word', body: <Words id="pattern-word" label="A name, a date or a short word" onWord={t => commit({ ...d, stitch: fine(d), pattern: { ...p, type: 'image', size: 8, density: 0.5,
+          image: letters(t, 256, Math.round(clamp((512 * d.shape.height) / (Math.PI * d.shape.width), 64, 1024))) } })} /> },
         { id: 'move', label: 'Turn and stretch', body: rows('pattern', p, [['turn', 'Turn around the piece', -3, 3, 0.05, ' turns', 1, 0], ['stretch', 'Stretch upwards', 0.25, 4, 0.05, '×', 1, 1]]) },
         { id: 'mix', label: 'Mix two patterns', body: <>
           <Choice label="Second pattern" value={p.also} options={[{ id: 'none', label: 'None' }, ...PATTERNS.filter(x => x[0] !== 'all' && x[0] !== 'image' && x[0] !== p.type).map(([id, label]) => ({ id, label }))]} onPick={also => patch('pattern', { also })} />
-          {p.also !== 'none' && <><h3>Stitch where</h3><Choice label="Stitch where" value={p.how} options={[{ id: 'cut', label: 'Both meet' }, { id: 'add', label: 'Either one is' }, { id: 'swap', label: 'Only one is' }]} onPick={how => patch('pattern', { how })} /></>}</> },
+          {p.also !== 'none' && <><h3>Stitch where</h3><Choice label="Stitch where" value={p.how} options={[{ id: 'cut', label: 'Both meet' }, { id: 'add', label: 'Either one is' }, { id: 'swap', label: 'Only one is' }, { id: 'edge', label: 'Second at foot and rim' }]} onPick={how => patch('pattern', { how })} />{p.how === 'edge' && rows('pattern', p, [pct('edge', 'Border height', 0.02, 0.45, 0.14)])}</>}</> },
       ]} />
     </>}
     <button className={brush.on ? 'main' : 'soft'} onClick={() => setBrush({ ...brush, on: !brush.on })}>{brush.on ? 'Done painting' : 'Paint by hand'}</button>

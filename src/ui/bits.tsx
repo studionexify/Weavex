@@ -1,7 +1,8 @@
 import { type ReactNode, memo, useEffect, useId, useRef, useState } from 'react'
-import { type Pattern, type Shape, type StitchType, PATTERNS, clamp, presetShape } from '../engine/design.ts'
+import { type Pattern, type PuffType, type Shape, type StitchType, PATTERNS, PUFFS, clamp, presetShape } from '../engine/design.ts'
 import { patternAt } from '../engine/pattern.ts'
 import { stitchPoints } from '../engine/path.ts'
+import { form, isSingle } from '../engine/relief.ts'
 import { outlines, profile } from '../engine/shape.ts'
 
 const round = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(4))
@@ -64,16 +65,30 @@ export const Toggle = ({ label, note, on, onChange }: { label: string; note?: st
 )
 
 /** The real form, stacked from its outlines, so petals, grooves and necks show. */
-export const ShapeArt = memo(({ id }: { id: string }) => {
-  const s = presetShape(id), k = Math.min(36 / s.height, 40 / (s.width * 1.25)), rings: string[] = []
+export const Rings = memo(({ s, colors }: { s: Shape; colors?: string[] }) => {
+  const k = Math.min(36 / s.height, 40 / (s.width * 1.25)), rings: string[] = []
   for (let i = 0; i <= 20; i++) {
     const z = 43 - (i / 20) * s.height * k
-    for (const o of outlines(s, i / 20, 60)) rings.push('M' + Array.from({ length: o.length / 2 }, (_, q) => `${(24 + o[2 * q] * k).toFixed(1)} ${(z - o[2 * q + 1] * k * 0.3).toFixed(1)}`).join('L') + 'Z')
+    for (const o of outlines(s, i / 20, s.puff === 'none' ? 60 : 90)) rings.push('M' + Array.from({ length: o.length / 2 }, (_, q) => `${(24 + o[2 * q] * k).toFixed(1)} ${(z - o[2 * q + 1] * k * 0.3).toFixed(1)}`).join('L') + 'Z')
   }
-  return <svg viewBox="0 0 48 48" aria-hidden="true" className="rings">{rings.map((d, i) => <path key={i} d={d} />)}</svg>
+  return <svg viewBox="0 0 48 48" aria-hidden="true" className="rings">{rings.map((d, i) => <path key={i} d={d} style={colors && { fill: colors[i % colors.length] }} />)}</svg>
+})
+const PRESETS = new Map<string, Shape>()
+export const ShapeArt = ({ id }: { id: string }) => { let s = PRESETS.get(id); if (!s) PRESETS.set(id, s = presetShape(id)); return <Rings s={s} /> }
+/** A patch of the wall, with bigger marks where it comes out further. */
+export const PuffArt = memo(({ id }: { id: PuffType }) => {
+  const s: Shape = { ...presetShape('cylinder'), puff: id, ...PUFFS[id].set, puffEdge: 0, puffAt: 0.5 }, n = 22, w = 48 / n, one = isSingle(id)
+  let d = ''
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const x = (c + 0.5) / n - 0.5, y = (r + 0.5) / n - 0.5
+    const k = id === 'none' ? 0 : id === 'picture' ? Number(y < -0.1 + 0.25 * Math.abs(Math.sin(x * 7 + 1)) || Math.hypot(x - 0.22, y - 0.3) < 0.1) : form(s, one ? x * 3 - Math.PI / 2 : (x * 3 * Math.PI * 2) / s.puffAround, one ? 0.5 + y * 0.7 : 0.5 + (y * 3) / s.puffUp)
+    const e = 0.3 + 2 * clamp(k, 0, 1)
+    d += `M${((c + 0.5) * w - e / 2).toFixed(2)} ${(48 - (r + 0.5) * w - e / 2).toFixed(2)}h${e.toFixed(2)}v${e.toFixed(2)}h-${e.toFixed(2)}z`
+  }
+  return <svg viewBox="0 0 48 48" aria-hidden="true" className="motif"><path d={d} /></svg>
 })
 export function StitchArt({ type, width }: { type: StitchType; width: number }) {
-  const u = stitchPoints(type, width), p: string[] = []
+  const u = type === 'line' ? Array.from({ length: 12 }, (_, i): [number, number] => [i / 12, 0.4 - 0.4 * Math.cos((i / 12) * Math.PI)]) : stitchPoints(type, width), p: string[] = []
   for (let c = 0; c < 4; c++) for (const [x, y] of u) p.push(`${(4 + (c + x) * 14).toFixed(1)},${(30 - y * 16).toFixed(1)}`)
   p.push('60,30')
   return <svg viewBox="0 0 64 40" aria-hidden="true"><polyline points={p.join(' ')} fill="none" stroke="currentColor" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" /></svg>

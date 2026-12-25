@@ -1,4 +1,4 @@
-import { type Design, PAINT, PATTERNS, STITCHES, clamp, defaultDesign } from './design.ts'
+import { type Design, type Picture, PAINT, PATTERNS, PUFFS, STITCHES, clamp, defaultDesign } from './design.ts'
 import { PRINTERS, heat } from './printers.ts'
 
 const pack = (a: Uint8Array) => { let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s) }
@@ -7,8 +7,13 @@ const unpack = (s: unknown, n: number) => {
   try { const b = Uint8Array.from(atob(s), c => c.charCodeAt(0)); return b.length === n ? b : null } catch { return null }
 }
 
+const keep = (m: Picture | null) => m && { ...m, data: pack(m.data) }
+const picture = (m: any): Picture | null => {
+  if (!(m && m.w > 0 && m.h > 0 && m.w * m.h <= 262144)) return null
+  const data = unpack(m.data, m.w * m.h); return data && { w: m.w, h: m.h, data }
+}
 export const toJSON = (d: Design) => ({
-  ...d, pattern: { ...d.pattern, paint: d.pattern.paint && pack(d.pattern.paint), image: d.pattern.image && { ...d.pattern.image, data: pack(d.pattern.image.data) } },
+  ...d, shape: { ...d.shape, puffPic: keep(d.shape.puffPic) }, pattern: { ...d.pattern, paint: d.pattern.paint && pack(d.pattern.paint), image: keep(d.pattern.image) },
 })
 
 /** Reads a saved project. Anything missing or of the wrong kind falls back to a safe value. */
@@ -26,6 +31,10 @@ export function fromJSON(raw: any): Design {
   for (const k of ['necks', 'legs', 'bulges', 'sides', 'lobes']) S[k] = clamp(Math.round(S[k]), 0, 24)
   S.ribs = clamp(Math.round(S.ribs), 0, 60); S.ribDepth = clamp(S.ribDepth, 0, 6); S.swingCount = clamp(S.swingCount, 0.5, 6)
   S.necks = clamp(S.necks, 1, 6); S.legs = clamp(S.legs, 1, 6)
+  if (!Object.hasOwn(PUFFS, S.puff)) S.puff = 'none'
+  S.puffOut = clamp(S.puffOut, 0, 20); S.puffAround = clamp(Math.round(S.puffAround), 1, 24); S.puffUp = clamp(S.puffUp, 1, 20); S.puffSize = clamp(S.puffSize, 0.4, 1.6)
+  S.puffFull = clamp(S.puffFull, 0, 1); S.puffTurn = clamp(S.puffTurn, -2, 2); S.puffMix = clamp(S.puffMix, 0, 1); S.puffEdge = clamp(S.puffEdge, 0, 0.25); S.puffFade = clamp(S.puffFade, -1, 1); S.puffAt = clamp(S.puffAt, 0, 1)
+  S.puffPic = picture(raw.shape.puffPic)
   d.stitch.count = clamp(Math.round(d.stitch.count), 6, 400); d.stitch.every = clamp(Math.round(d.stitch.every), 1, 12); d.stitch.tall = clamp(Math.round(d.stitch.tall), 1, 20)
   d.pattern.size = clamp(d.pattern.size, 1, 60)
   const P = d.print
@@ -44,8 +53,8 @@ export function fromJSON(raw: any): Design {
   if (!STITCHES.some(s => s[0] === d.stitch.type)) d.stitch.type = 'bead'
   if (!PATTERNS.some(s => s[0] === d.pattern.type)) d.pattern.type = 'all'
   if (!PATTERNS.some(s => s[0] === d.pattern.also)) d.pattern.also = 'none'
-  if (!['add', 'cut', 'swap'].includes(d.pattern.how)) d.pattern.how = 'cut'
-  d.pattern.stretch = clamp(d.pattern.stretch, 0.25, 4)
+  if (!['add', 'cut', 'swap', 'edge'].includes(d.pattern.how)) d.pattern.how = 'cut'
+  d.pattern.edge = clamp(d.pattern.edge, 0, 0.45); d.pattern.stretch = clamp(d.pattern.stretch, 0.25, 4)
   if (!['solid', 'stripes', 'duet', 'blend', 'mosaic', 'sunset'].includes(d.color.mode)) d.color.mode = 'solid'
   const slot = (x: any) => clamp(Math.round(Number(x) || 0), 0, 3)
   d.color.a = slot(d.color.a); d.color.b = slot(d.color.b)
@@ -56,7 +65,6 @@ export function fromJSON(raw: any): Design {
     type: STITCHES.some(s => s[0] === b?.type) ? b.type : null, slot: b?.slot == null ? null : slot(b.slot),
   }))
   d.pattern.paint = unpack(raw.pattern?.paint, PAINT * PAINT)
-  const m = raw.pattern?.image
-  if (m && m.w > 0 && m.h > 0 && m.w * m.h <= 262144) { const data = unpack(m.data, m.w * m.h); if (data) d.pattern.image = { w: m.w, h: m.h, data } }
+  d.pattern.image = picture(raw.pattern?.image)
   return d
 }

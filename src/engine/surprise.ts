@@ -1,4 +1,4 @@
-import { type Design, type PatternType, type StitchType, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
+import { type Design, type PatternType, type PuffType, type StitchType, PUFFS, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
 import { steepest } from './shape.ts'
 
 export const PALETTES = [
@@ -28,6 +28,10 @@ export function surprise(seed: number, now: Design): Design {
     s.swing = maybe(0.2, () => between(8, 28)); s.swingCount = pick([1, 1.5, 2])
     s.twist = maybe(0.4, () => between(-120, 120)); s.sway = maybe(0.15, () => between(0.03, 0.08)); s.organic = maybe(0.2, () => between(0.03, 0.1)); s.seed = seed % 997
     if (r() < 0.12 && s.height > 140) { s.necks = Math.floor(between(2, 4)); s.neckAt = between(0.6, 0.72) }
+    if (r() < 0.35 && s.necks < 2 && s.legs < 2) {
+      s.puff = pick(Object.keys(PUFFS).filter(p => !['none', 'picture'].includes(p)) as PuffType[]); Object.assign(s, PUFFS[s.puff].set)
+      s.puffOut *= between(0.6, 1.1); s.puffTurn = maybe(0.3, () => between(-0.6, 0.6)); s.puffMix = maybe(0.3, () => between(0.2, 0.8)); s.puffFade = maybe(0.25, () => between(-0.9, 0.9)); s.bulges = s.lobes = s.ribs = 0
+    }
     if (steepest(s, 2).angle < 50) { d.shape = s; break }
   }
   Object.assign(d.stitch, {
@@ -37,9 +41,16 @@ export function surprise(seed: number, now: Design): Design {
     slant: maybe(0.25, () => between(-1, 1)), flip: r() < 0.5,
   })
   Object.assign(d.pattern, {
-    type: pick<PatternType>(['all', 'scatter', 'blocks', 'streaks', 'bands', 'diamonds', 'ripples', 'fade', 'checks', 'dots', 'spiral', 'chevron', 'honeycomb', 'bricks', 'hearts', 'leaves', 'scales', 'peaks', 'plaid', 'basket', 'marble']), density: between(0.35, 0.7),
+    type: pick<PatternType>(['all', 'scatter', 'blocks', 'streaks', 'bands', 'diamonds', 'ripples', 'fade', 'checks', 'dots', 'spiral', 'chevron', 'honeycomb', 'bricks', 'hearts', 'leaves', 'scales', 'peaks', 'plaid', 'basket', 'marble', 'clouds', 'ikat', 'lace', 'nordic', 'hounds', 'key', 'crosses', 'fern']), density: between(0.35, 0.7),
     size: Math.round(between(3, 9)), fade: pick([-0.8, 0, 0, 0.8]), angle: between(-0.6, 0.6), turn: maybe(0.25, () => between(-0.6, 0.6)), also: r() < 0.15 ? pick(['bands', 'spiral', 'fade'] as const) : 'none', how: pick(['cut', 'swap'] as const), seed: seed % 991,
   })
+  if (d.shape.puff !== 'none') { // big forms read best under fine ribs
+    Object.assign(d.stitch, { type: 'wave', out: 1.4, width: 0.6, count: Math.round(d.shape.width * 1.3), tall: 1, drift: 0, slant: 0, jitter: 0, alt: 0, swell: 0, grow: 0 })
+    d.pattern.type = 'all'; d.pattern.also = 'none'
+  } else if (r() < 0.2) {
+    Object.assign(d.stitch, { type: 'line', out: Math.round(now.print.lw * 7) / 10, count: 160, tall: 1, drift: 0 })
+    Object.assign(d.pattern, { type: pick(['clouds', 'ikat', 'marble', 'ripples'] as const), size: Math.round(between(8, 20)), stretch: between(0.4, 1.2), also: 'none' })
+  } else d.stitch.both = r() < 0.35
   d.color.palette = [...pick(PALETTES)]
   d.color.mode = d.pattern.type === 'all' ? pick(['stripes', 'solid', 'blend', 'sunset'] as const) : pick(['duet', 'duet', 'mosaic'] as const)
   d.color.stripes = Array.from({ length: Math.floor(between(3, 6)) }, () => ({ slot: Math.floor(r() * 4), h: Math.round(between(3, 30)) }))

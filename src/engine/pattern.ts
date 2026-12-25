@@ -1,5 +1,22 @@
 import { type Pattern, PAINT, clamp, hash } from './design.ts'
 
+/** Small drawings that repeat, one mark per stitch at size 8. */
+const TILES: Partial<Record<Pattern['type'], string[]>> = {
+  hounds: ['####....', '####...#', '####..#.', '####.#..', '..######', '.#..####', '#...####', '....####'],
+  key: ['##########', '..........', '#########.', '#.......#.', '#.#####.#.', '#.#...#.#.', '#.#.###.#.', '#.#.....#.', '#.#######.', '..........'],
+  nordic: ['.......#.......', '..#...###...#..', '.###..###..###.', '..###..#..###..', '...###.#.###...', '....###.###....', '.##..##.##..##.', '#####..#..#####', '.##..##.##..##.', '....###.###....', '...###.#.###...', '..###..#..###..', '.###..###..###.', '..#...###...#..', '.......#.......', '...............'],
+  crosses: ['...#....', '...#....', '.#####..', '...#....', '...#....', '........', '.......#', '........'],
+  lace: ['#..##..#..##..', '.#.#.#..#.#.#.', '..##..##..##..', '###.#.##.#.###', '...#.#..#.#...', '.##..#..#..##.', '#..#..##..#..#', '#.#..####..#.#', '..#.#.##.#.#..', '.#..#....#..#.', '#.##..##..##.#', '....#.##.#....', '##.#..##..#.##', '..............'],
+  fern: ['.....#.....', '....###....', '..#.###.#..', '.##..#..##.', '..##.#.##..', '#...###...#', '##...#...##', '.##..#..##.', '..##.#.##..', '....###....', '.....#.....', '.....#.....', '...........'],
+}
+export const isTile = (t: Pattern['type']) => t in TILES
+/** Soft noise 0..1 that closes after n cells around. */
+function soft(x: number, y: number, n: number, seed: number) {
+  const i = Math.floor(x), j = Math.floor(y), e = (f: number) => f * f * (3 - 2 * f), f = e(x - i), g = e(y - j), w = (i: number) => ((i % n) + n) % n
+  const a = hash(w(i), j, seed), b = hash(w(i + 1), j, seed), c = hash(w(i), j + 1, seed), d = hash(w(i + 1), j + 1, seed)
+  return (a + (b - a) * f) * (1 - g) + (c + (d - c) * f) * g
+}
+
 /**
  * How strongly to stitch (0..1) one stitch. u is around the piece, v is up it (0..1),
  * cols/rows are the stitch counts, so whole stitches switch on and off.
@@ -13,7 +30,8 @@ export function patternAt(p: Pattern, u: number, v: number, col: number, row: nu
   }
   if (p.turn) { u = frac(u + p.turn * v); col = Math.floor(u * cols) }
   let k = one(p, p.type, u, v, col, row, cols, rows, aspect)
-  if (p.also !== 'none') {
+  if (p.also !== 'none' && p.how === 'edge') { if (v < p.edge || v > 1 - p.edge) k = one({ ...p, size: p.type === 'image' ? 8 : p.size }, p.also, u, v, col, row, cols, rows, aspect) }
+  else if (p.also !== 'none') {
     const b = one(p, p.also, u, v, col, row, cols, rows, aspect)
     k = p.how === 'add' ? Math.max(k, b) : p.how === 'cut' ? Math.min(k, b) : Math.abs(k - b)
   }
@@ -29,6 +47,12 @@ function one(p: Pattern, type: Pattern['type'], u: number, v: number, col: numbe
   // the drawn motifs: x and y count tiles, X tiles go around
   const wide = (n: number) => Math.max(1, Math.round(around / n)), y = (v * rows) / p.size / p.stretch / aspect, r = Math.floor(y), odd = ((r % 2) + 2) % 2
   let k = 1
+  const tile = TILES[type]
+  if (tile) {
+    const w = tile[0].length, h = tile.length, turns = Math.max(1, Math.round(((cols / w) * 8) / p.size)), cell = cols / turns / w // stitches per mark
+    const x = Math.floor(frac(u * turns) * w), line = h - 1 - Math.floor(frac((v * rows) / aspect / cell / p.stretch / h) * h)
+    return tile[line][x] === '#' ? 1 : 0
+  }
   switch (type) {
     case 'all': k = 1; break
     case 'scatter': k = hash(col, row, p.seed) < many ? 1 : 0; break
@@ -106,6 +130,16 @@ function one(p: Pattern, type: Pattern['type'], u: number, v: number, col: numbe
     case 'basket': {
       const w = 2 * wide(4), x = u * w, h = y / 2
       k = frac((Math.floor(x) + Math.floor(h)) % 2 ? x * 2 : h * 2) < many ? 1 : 0
+      break
+    }
+    case 'clouds': {
+      const n = wide(1.2), x = u * n, z = y / 1.2
+      k = clamp((0.66 * soft(x, z, n, p.seed) + 0.34 * soft(x * 3, z * 2.6, n * 3, p.seed + 1) - 1 + many) * 4 + 0.5, 0, 1)
+      break
+    }
+    case 'ikat': { // diamonds whose every row has slipped a little
+      const x = Math.abs(frac(u * wide(2) + (hash(row, 2, p.seed) - 0.5) * 0.24) - 0.5) * 2, z = Math.abs(frac(y / 3) - 0.5) * 2, ring = Math.abs(frac(x + z) - 0.5) * 2
+      k = clamp((many - ring) * 3 + 0.5, 0, 1)
       break
     }
     case 'marble': {

@@ -16,6 +16,7 @@ npm run build  # one self-contained dist/index.html
 | File | Does |
 |---|---|
 | `shape.ts` | Side profile, cross-section, splits into necks and legs, steepness check |
+| `relief.ts` | Raised forms on the wall, eased so every layer rests on the one below |
 | `pattern.ts` | Where stitches appear: ready-made patterns, picture, hand painting |
 | `path.ts` | The nozzle path, layer by layer, plus time, weight and warnings |
 | `gcode.ts`, `template.ts` | Writes G-code, filling in the vendor templates in `src/machines` |

@@ -153,7 +153,7 @@ function App() {
 
     {step && <aside key={step} aria-label={STEPS.find(x => x[0] === step)![1]}>
       <h2>{STEPS.find(x => x[0] === step)![1]}<button className="x" aria-label="Close" onClick={() => setStep(null)}>×</button></h2>
-      {step === 'shape' && <ShapeStep d={d} />}
+      {step === 'shape' && <ShapeStep d={d} say={say} />}
       {step === 'stitch' && <StitchStep d={d} />}
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
       {step === 'colour' && <ColorStep d={d} />}

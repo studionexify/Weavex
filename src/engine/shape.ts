@@ -1,4 +1,5 @@
 import { type Shape, clamp, hash, lerp, smooth } from './design.ts'
+import { relief } from './relief.ts'
 
 const TAU = Math.PI * 2
 /** Steepest rise of a split: 0.85 mm sideways per mm of height, about 40 degrees. */
@@ -46,7 +47,8 @@ function section(s: Shape, a: number, t: number) {
  * from a circle through a clover to n separate ovals, so necks and legs separate smoothly.
  */
 export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
-  const detail = Math.max(least, s.ribs * 10, s.lobes * 12)
+  const puffs = s.puff !== 'none' && s.puffOut !== 0
+  const detail = Math.max(least, s.ribs * 10, s.lobes * 12, puffs ? Math.min(360, least * 2) : 0)
   const z = t * s.height, r0 = profile(s, t)
   const turn = ((s.twist * t + s.swing * Math.sin(TAU * s.swingCount * t)) * Math.PI) / 180
   const cx = s.lean * z + s.bend * t * t * s.width + s.sway * s.width * Math.sin(TAU * t) * smooth(0, 0.3, t)
@@ -61,7 +63,8 @@ export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
     gap = Math.min(d * SPLIT_SLOPE, o * (1 - thick))
   }
   const put = (out: Float32Array, i: number, a: number, r: number) => {
-    const q = r * section(s, a, t), b = a + turn
+    // raised forms fade towards the middle, so necks and legs do not run into each other
+    const q = r * section(s, a, t) + (puffs ? relief(s, a, t) * Math.min(1, r / o) ** 2 : 0), b = a + turn
     const x = q * Math.cos(a) * (1 + s.oval), y = q * Math.sin(a) * (1 - s.oval)
     const c = Math.cos(b - a), e = Math.sin(b - a)
     out[2 * i] = cx + x * c - y * e

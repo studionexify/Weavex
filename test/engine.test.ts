@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { SHAPES, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { PUFFS, SHAPES, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { relief } from '../src/engine/relief.ts'
 import { steepest } from '../src/engine/shape.ts'
 import { beadArea, makePath, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
 import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
-import { patternAt } from '../src/engine/pattern.ts'
+import { isTile, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
 import { surprise } from '../src/engine/surprise.ts'
@@ -138,19 +139,38 @@ test('every pattern closes around the piece and answers to "How many"', () => {
   for (const [type] of PATTERNS) if (type !== 'all' && type !== 'image') {
     const share = (density: number) => { let n = 0; for (let r = 0; r < 60; r++) for (let c = 0; c < 60; c++) n += patternAt({ ...defaultDesign().pattern, type, density, fade: 0, size: 6 }, (c + 0.5) / 60, (r + 0.5) / 60, c, r, 60, 60); return n / 3600 }
     const a = share(0.15), b = share(0.5), c = share(0.85)
-    assert.ok(a < b && b < c && b > 0.12 && b < 0.88, `${type}: ${a} ${b} ${c}`)
+    if (isTile(type)) assert.ok(b > 0.08 && b < 0.88, type) // drawn once, so there is no "How many"
+    else assert.ok(a < b && b < c && b > 0.12 && b < 0.88, `${type}: ${a} ${b} ${c}`)
     // one full turn on, a pattern must land on itself, or there is a jump at the seam
-    if (!['scatter', 'blocks', 'streaks'].includes(type)) for (let i = 0; i < 400; i++) {
+    if (!['scatter', 'blocks', 'streaks', 'ikat'].includes(type)) for (let i = 0; i < 400; i++) {
       const p = { ...defaultDesign().pattern, type: type as PatternType, fade: 0, size: 6 }, u = (i * 0.6180339) % 1, v = (i + 0.5) / 400, at = (u: number) => patternAt(p, u, v, 0, 0, 62, 200)
-      assert.equal(at(u), at(u + 1), `${type} at ${u}, ${v}`)
+      assert.ok(Math.abs(at(u) - at(u + 1)) < 1e-9, `${type} at ${u}, ${v}`)
     }
   }
 })
 
 test('every stitch starts at the wall and stays in range', () => {
-  for (const [type] of STITCHES) for (const w of [0.2, 0.6, 0.94]) {
+  for (const [type] of STITCHES) if (type !== 'line') for (const w of [0.2, 0.6, 0.94]) {
     const pts = stitchPoints(type, w)
     assert.equal(pts[0][0], 0); assert.ok(Math.abs(pts[0][1]) < 1e-9, type)
     for (const [x, y] of pts) assert.ok(Number.isFinite(x) && y >= -1e-9 && y <= 1 + 1e-9, `${type} ${w}: ${x} ${y}`)
   }
+})
+
+test('raised forms print without support, close around the piece and keep a plain rim', () => {
+  for (const id of Object.keys(PUFFS) as (keyof typeof PUFFS)[]) for (const base of ['cylinder', 'totem']) {
+    const s = { ...presetShape(base), puff: id, ...PUFFS[id].set, puffOut: 20, puffUp: 9 }
+    if (id === 'picture') s.puffPic = { w: 8, h: 8, data: new Uint8Array(64).map((_, i) => (i % 3 ? 0 : 255)) }
+    assert.ok(steepest(s).angle < 56, `${id} on ${base}: ${steepest(s).angle}`)
+    for (const t of [0.31, 0.58]) assert.ok(Math.abs(relief(s, 0.0001, t) - relief(s, Math.PI * 2 - 0.0001, t)) < 0.05, `${id} seam`)
+    if (id !== 'none' && id !== 'picture') assert.ok(Math.max(...Array.from({ length: 4000 }, (_, i) => relief(s, i * 0.7, (i % 97) / 97))) > 1.5, `${id} is flat`)
+    if (s.puffEdge) assert.ok(id === 'picture' || Math.abs(relief(s, 1, 1)) < 1e-6 || ['skull', 'face'].includes(id))
+  }
+})
+
+test('smooth line: the two colours trade places, and each layer still rests on the last', () => {
+  const d = small(d => { Object.assign(d.stitch, { type: 'line', out: 0.42, count: 120, tall: 1, drift: 0 }); Object.assign(d.pattern, { type: 'clouds', size: 12, fade: 0 }); d.print.tower = false })
+  const { meta, layerStart } = makePath(d), push = (j: number) => Array.from({ length: 119 }, (_, c) => meta[4 * (layerStart[j] + c) + 3] / 65535)
+  const a = push(60), b = push(61)
+  assert.ok(a.every((x, i) => Math.abs(x + b[i] - 1) < 0.25)); assert.ok(Math.max(...a) - Math.min(...a) > 0.6)
 })

@@ -38,6 +38,9 @@ export function fromJSON(raw: any): Design {
   d.stitch.count = clamp(Math.round(d.stitch.count), 6, 400); d.stitch.every = clamp(Math.round(d.stitch.every), 1, 12); d.stitch.tall = clamp(Math.round(d.stitch.tall), 1, 20)
   d.stitch.extra = clamp(d.stitch.extra, 0, 1.5)
   d.stitch.sides = clamp(d.stitch.sides, 0, 1); d.stitch.sway = clamp(d.stitch.sway, -12, 12); d.stitch.swayCount = clamp(d.stitch.swayCount, 0.5, 6); S.sideFade = clamp(S.sideFade, -1, 1)
+  const T = d.stitch
+  T.cross = clamp(T.cross, -40, 40); T.moire = clamp(Math.round(T.moire), 0, 24); T.stream = clamp(T.stream, 0, 8); T.streamCount = clamp(Math.round(T.streamCount), 1, 16); T.streamUp = clamp(T.streamUp, 0, 8)
+  T.bunch = clamp(T.bunch, 0, 1); T.bunchCount = clamp(Math.round(T.bunchCount), 1, 24); T.bunchTurn = clamp(T.bunchTurn, -3, 3)
   const G = d.glass
   G.width = clamp(G.width, 20, 300); G.height = clamp(G.height, 20, 476); G.gap = clamp(G.gap, 0, 10); G.loops = clamp(Math.round(G.loops), 1, 6); G.slot = clamp(Math.round(G.slot), 0, 3)
   d.pattern.size = clamp(d.pattern.size, 1, 60)

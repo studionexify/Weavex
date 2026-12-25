@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { MOTIONS, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
 import { relief } from '../src/engine/relief.ts'
 import { steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
@@ -300,4 +300,24 @@ test('a container that fits stays clear of the wall, and prints to its own size'
   assert.match(makeGcode(liner(d), makePath(liner(d)), machine('u1')), /^G1 X/m)
   assert.ok(makePath({ ...d, glass: { ...d.glass, width: d.glass.width + 10 } }).stats.warnings.some(w => /glass/.test(w.text)))
   assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).glass, d.glass)
+})
+
+test('every toolpath motion closes its rings, stays in reach and survives a save', () => {
+  const plain = makePath(small(d => { d.pattern.type = 'all'; d.color.mode = 'solid'; Object.assign(d.stitch, { tall: 1, drift: 0.5, every: 1 }) })).pos
+  for (const { id, set } of MOTIONS) for (const mode of ['solid', 'duet'] as const) {
+    const d = small(d => { d.color.mode = mode; d.print.tower = false; d.pattern.type = 'all'; Object.assign(d.stitch, { type: 'wave', tall: 1, every: 1, drift: 0.5, ...set }) })
+    const { pos, meta, layerStart, stats } = makePath(d), far = d.shape.width / 2 + d.stitch.out + 0.01
+    for (let j = 8; j < stats.layers; j++) {
+      const a = layerStart[j], b = layerStart[j + 1] - 1; let turned = 0
+      assert.ok(Math.hypot(pos[3 * a] - pos[3 * b], pos[3 * a + 1] - pos[3 * b + 1]) < 1e-3, `${id}: ring ${j} is open`)
+      for (let i = a; i < b; i++) {
+        const r = Math.hypot(pos[3 * i], pos[3 * i + 1]), step = Math.atan2(pos[3 * i] * pos[3 * i + 4] - pos[3 * i + 1] * pos[3 * i + 3], pos[3 * i] * pos[3 * i + 3] + pos[3 * i + 1] * pos[3 * i + 4])
+        turned += step
+        assert.ok(r < far && step > -1e-4, `${id}: ring ${j} goes back or leaves the wall`)
+      }
+      assert.ok(Math.abs(turned - 2 * Math.PI) < 1e-3, `${id}: ring ${j} turns ${turned}`)
+    }
+    if (id !== 'straight' && mode === 'solid') assert.notDeepEqual(pos, plain, id)
+    assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).stitch, d.stitch)
+  }
 })

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { type Band, type Design, type Material, type PrinterId, MATERIALS, MOTIONS, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { type Toolpath, TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
 import { fitGlass, liner, room } from '../engine/glass.ts'
@@ -109,7 +109,7 @@ export function ShapeStep({ d, say, busy, onSave }: { d: Design; say: (s: string
 }
 
 export function StitchStep({ d }: { d: Design }) {
-  const s = d.stitch
+  const s = d.stitch, motion = MOTIONS.find(m => Object.entries(m.set).every(([k, v]) => s[k as keyof typeof s] === v))
   return <>
     <Title icon="stitch">Stitch</Title>
     <Choice label="Stitch" value={s.type} options={STITCHES.map(([id, label]) => ({ id, label, art: <StitchArt type={id} width={s.width} /> }))} onPick={type => patch('stitch', type === 'line' ? { type, extra: s.extra || 0.6, out: Math.min(s.out, Math.round(d.print.lw * 7) / 10), count: Math.max(s.count, 140), tall: 1, drift: 0 } : { type })} />
@@ -118,8 +118,16 @@ export function StitchStep({ d }: { d: Design }) {
     <Title icon="size">Size and spacing</Title>
     {rows('stitch', s, [['out', 'How far out', 0, 8, 0.1, ' mm'], ['count', 'How many around', 12, 240, 1], ['tall', 'How tall', 1, 12, 1, ' layers', 1, 3], ['drift', 'Shift each row', 0, 1, 0.01, '%', 100, 0] as Row, pct('extra', 'Extra plastic outside', 0, 1.5)])}
     {s.extra > 0 && <Tips items={[`The line swells up to ${(d.print.lw * (1 + s.extra)).toFixed(2)} mm wide where it comes out.`, 'That gives the soft shading.']} />}
+    <Title icon="move">Toolpath motion</Title>
+    <Choice label="Toolpath motion" value={motion?.id ?? null} options={MOTIONS} onPick={id => patch('stitch', MOTIONS.find(m => m.id === id)!.set)} />
+    {motion?.id !== 'straight' && (d.pattern.type !== 'all' || s.tall > 1) && <><Tips items={['Motions show best when every layer stitches.']} />
+      <button className="soft" onClick={() => commit({ ...d, pattern: { ...d.pattern, type: 'all', also: 'none' }, stitch: { ...s, type: s.type === 'line' ? 'wave' : s.type, tall: 1, every: 1, drift: 0, out: Math.max(s.out, 1.8) } })}><Icon name="ready" />Show it on the whole piece</button></>}
     <Title icon="pen">Make it your own</Title>
     <More groups={[
+      { id: 'cross', icon: 'mix', label: 'Crossing and moiré', hint: 'Rows that lean apart or fall out of step', now: s.cross || s.moire ? 'On' : '', body: <>{rows('stitch', s, [['cross', 'Crossing', 0, 40, 0.5, ' stitches', 1, 0], ['moire', 'Moiré waves around', 0, 24, 1, '', 1, 0]])}<Tips items={['Crossing leans every other row the other way.', 'Moiré gives every other row a few more stitches.']} /></> },
+      { id: 'stream', icon: 'wave', label: 'Combed lines', hint: 'Columns gather and part like hair', now: s.stream ? 'On' : '', body: <>{rows('stitch', s, [['stream', 'How far they move', 0, 8, 0.1, ' stitches', 1, 0], ['streamCount', 'Partings around', 1, 16, 1, '', 1, 6], ['streamUp', 'Turns over', 0, 8, 0.25, ' times', 1, 1]])}<Tips items={['A little movement flows softly.', 'A lot of it makes crisp blocks.']} /></> },
+      { id: 'bunch', icon: 'above', label: 'Bunches', hint: 'Groups of long and short stitches', now: s.bunch ? 'On' : '', body: <>{rows('stitch', s, [pct('bunch', 'Strength', 0, 1), ['bunchCount', 'Groups around', 1, 24, 1, '', 1, 8], ['bunchTurn', 'Spiral', -3, 3, 0.05, ' turns', 1, 0]])}
+        <Toggle label="Both ways at once" note="With some spiral, this makes diamonds." on={s.bunchBoth} onChange={bunchBoth => patch('stitch', { bunchBoth })} /></> },
       { id: 'form', icon: 'form', label: 'Stitch form', hint: 'Fullness and sideways lean', body: <>{rows('stitch', s, [pct('width', 'Fullness', 0.2, 0.94, 0.75), ['slant', 'Sideways lean', -1.5, 1.5, 0.05, '', 1, 0]])}
         <Toggle label="Turn the lean each row" note="With some sideways lean, this looks knitted." on={s.flip} onChange={flip => patch('stitch', { flip })} /></> },
       { id: 'sway', icon: 'move', label: 'Swaying cords', hint: 'Columns wind from side to side', now: s.sway ? 'On' : '', body: rows('stitch', s, [['sway', 'Sway', -12, 12, 0.1, ' stitches', 1, 0], ['swayCount', 'Sways up the piece', 0.5, 6, 0.5, '', 1, 1]]) },

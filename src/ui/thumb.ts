@@ -1,4 +1,5 @@
 import { type Design, clamp, lerp, smooth, takesTurns } from '../engine/design.ts'
+import { bunchAt } from '../engine/path.ts'
 import { patternAt } from '../engine/pattern.ts'
 import { outlines, placeAround } from '../engine/shape.ts'
 
@@ -18,6 +19,9 @@ export function paintThumb(d: Design): HTMLCanvasElement {
     if (C.mode === 'blend') return pal[C.a].map((x, q) => lerp(x, pal[C.b][q], smooth(0.06, 0.94, t)))
     return C.mode === 'stripes' || C.mode === 'mosaic' ? stripe(t * S.height) : pal[C.a]
   }
+  // stitches are too fine to draw here, so only their large movement shows
+  const T = d.stitch, across = Math.round(cols / 5), cord = (u: number, t: number, dir: number) => Math.abs(Math.cos(Math.PI * (across * u + (dir * T.cross * t) / 2.5)))
+  const motion = (u: number, t: number) => (0.72 + 0.28 * bunchAt(T, u, t)) * (T.cross ? 0.62 + 0.42 * Math.sqrt(cord(u, t, 1) * cord(u, t, -1)) : 1) * (T.moire ? 0.86 + 0.14 * Math.cos(2 * Math.PI * (T.moire * u + 2 * T.cross * t)) : 1) * (T.stream ? 0.9 + 0.12 * Math.cos(2 * Math.PI * Math.round(T.streamCount) * u) * Math.cos(2 * Math.PI * T.streamUp * t) : 1)
   let prev: Float32Array[] = []
   for (let j = 0; j <= rows; j++) {
     const t = j / rows, z = TH - 6 - S.width * tilt * k * 0.55 - t * S.height * k, tone = base(t), loops = outlines(S, t, 96)
@@ -28,8 +32,8 @@ export function paintThumb(d: Design): HTMLCanvasElement {
         const a = (i + 1) % m, dx = o[2 * a] - o[2 * i], dy = o[2 * a + 1] - o[2 * i + 1], l = Math.hypot(dx, dy) || 1, nx = dy / l, ny = -dx / l
         if (ny < 0.03 !== front) continue
         const lean = (((o[2 * i] - was[2 * i]) * nx + (o[2 * i + 1] - was[2 * i + 1]) * ny) * rows) / S.height
-        const u = placeAround(q, i / m, loops.length) , side = turns && d.stitch.sides > 0, s = side ? smooth(-0.7, 0.7, nx) : front ? patternAt(d.pattern, u, t, Math.floor(u * cols), Math.floor(t * up), cols, Math.round(up), aspect) : 0
-        const light = front ? clamp(0.72 - 0.42 * nx - 0.12 * ny - 0.42 * lean, 0.3, 1.25) * (turns ? 1 : 0.8 + 0.2 * s) : 0.5
+        const u = placeAround(q, i / m, loops.length) , side = turns && d.stitch.sides > 0, s = turns && T.cross && d.pattern.type === 'all' ? smooth(-0.3, 0.3, cord(u, t, -1) - cord(u, t, 1)) : side ? smooth(-0.7, 0.7, nx) : front ? patternAt(d.pattern, u, t, Math.floor(u * cols), Math.floor(t * up), cols, Math.round(up), aspect) : 0
+        const light = front ? clamp(0.72 - 0.42 * nx - 0.12 * ny - 0.42 * lean, 0.3, 1.25) * (turns ? 1 : 0.8 + 0.2 * s) * motion(u, t) : 0.5
         const mix = turns ? s : 1, [r, gg, b] = tone.map((x, e) => clamp(lerp(pal[C.b][e], x, mix) * light, 0, 255) | 0)
         g.fillStyle = `rgb(${r},${gg},${b})`
         const x = TW / 2 + o[2 * i] * k, w = dx * k

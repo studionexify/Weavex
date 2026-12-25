@@ -33,7 +33,7 @@ void main() {
 const frag = /* glsl */ `
 precision highp float;
 uniform vec3 colors[4]; uniform vec2 focus; uniform bool focusOn; uniform bool pick; uniform sampler2D paint; uniform bool painting;
-uniform float hollowAt; uniform vec3 key; uniform vec4 duo; // two-tone: stitch colour, background colour, 1 if both stitch or 2 if they stand side by side
+uniform float hollowAt; uniform vec3 key; uniform vec4 duo; // two-tone: stitch colour, background colour, 1 if both stitch, 2 if they stand side by side, 3 if they cross
 in float vx; in vec3 vN; in vec3 vE; in vec2 vUV; flat in int slot; in float push; flat in int piece; flat in float rise; in vec3 world;
 out vec4 color;
 void main() {
@@ -47,7 +47,8 @@ void main() {
   vec3 n = normalize(vE * x + vN * up);
   vec3 c = colors[slot];
   // two colours in lines too thin to see would shimmer into rings, so from afar they blend by how far they come out
-  if (duo.z > 1.5) c = mix(c, colors[int(rise > 0. ? duo.x : duo.y)], far * .92); // the side of each cord that faces us
+  if (duo.z > 2.5) c = mix(c, mix(colors[int(slot == int(duo.x) ? duo.y : duo.x)], c, smoothstep(.1, .7, push)), far); // crossing cords: whichever is further out
+  else if (duo.z > 1.5) c = mix(c, colors[int(rise > 0. ? duo.x : duo.y)], far * .92); // the side of each cord that faces us
   else if (duo.w > .5 && (slot == int(duo.x) || slot == int(duo.y))) {
     float s = slot == int(duo.x) ? push : 1. - push * (duo.z > .5 ? 1. : 2.);
     c = mix(c, mix(colors[int(duo.y)], colors[int(duo.x)], mix(duo.z > .5 ? .06 : .16, .95, clamp(s, 0., 1.))), far);
@@ -167,7 +168,7 @@ export class Viewer {
     this.orbit.touches.TWO = on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN
   }
 
-  setPath(path: Toolpath, { print, stitch, color }: Design) {
+  setPath(path: Toolpath, { print, stitch, color, pattern }: Design) {
     this.path = path
     this.mesh?.geometry.dispose(); if (this.mesh) this.scene.remove(this.mesh)
     const g = new THREE.InstancedBufferGeometry()
@@ -178,7 +179,7 @@ export class Viewer {
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false
     this.mat.uniforms.size.value.set(print.lw, print.lh); this.mat.uniforms.extra.value = stitch.extra
     this.mat.uniforms.hollowAt.value = print.lh * 2.4
-    this.mat.uniforms.duo.value.set(color.a, color.b, stitch.sides ? 2 : stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
+    this.mat.uniforms.duo.value.set(color.a, color.b, color.mode === 'duet' && pattern.type === 'all' && (stitch.cross || stitch.moire) ? 3 : stitch.sides ? 2 : stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
     this.scene.add(this.mesh); this.show(this.upto)
     const r = path.stats.reach
     this.table.scale.set(r * 1.35 + 14, r * 1.35 + 14, 7); this.table.position.z = -4

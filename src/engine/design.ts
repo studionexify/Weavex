@@ -1,4 +1,4 @@
-export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block' | 'spike' | 'shell' | 'twin' | 'arch' | 'line' | 'curl' | 'cup' | 'fringe' | 'stair'
+export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block' | 'spike' | 'shell' | 'twin' | 'arch' | 'line' | 'curl' | 'cup' | 'fringe' | 'stair' | 'keyhole' | 'eight' | 'hook' | 'leaf' | 'crown' | 'pulse'
 export type PatternType = typeof PATTERN_GROUPS[number]['items'][number][0]
 export type PuffType = 'none' | 'pillows' | 'drops' | 'capsules' | 'belts' | 'bubbles' | 'quilt' | 'rope' | 'petals' | 'weave' | 'folds' | 'dimples' | 'studs' | 'rings' | 'pebbles' | 'hearts' | 'skull' | 'face' | 'picture'
   | 'hexes' | 'bricks' | 'stars' | 'leaves' | 'shells' | 'waves' | 'arches' | 'spikes' | 'ripples' | 'columns' | 'crystal' | 'lattice' | 'blooms' | 'drape' | 'grain' | 'pearls' | 'lozenge' | 'fins' | 'plait' | 'cushions' | 'ruffles'
@@ -47,6 +47,14 @@ export interface Stitch {
   sides: number
   /** Columns that sway from side to side on their way up: how many stitches wide, and how often. */
   sway: number; swayCount: number
+  /** Every other row leans the other way, so two sets of cords cross: how many stitches each moves from foot to top. */
+  cross: number
+  /** Extra stitches on every other row. The rows fall in and out of step, that many times around. */
+  moire: number
+  /** Columns that gather and part like combed hair: how many stitches wide, how many times around, and how often it turns over. */
+  stream: number; streamCount: number; streamUp: number
+  /** Stitches grow and shrink in groups: how much, groups around, turns from foot to top, and both ways at once for diamonds. */
+  bunch: number; bunchCount: number; bunchTurn: number; bunchBoth: boolean
 }
 export interface Pattern {
   type: PatternType; density: number; size: number; fade: number; angle: number; seed: number; invert: boolean
@@ -204,11 +212,19 @@ export const MATERIALS: Record<Material, { nozzle: number; bed: number; density:
   TPU: { nozzle: 228, bed: 40, density: 1.21, maxFlow: 3, fan: 200, tg: 30, hottest: 250 },
 }
 
+const STILL = { sway: 0, swayCount: 1, cross: 0, moire: 0, stream: 0, streamCount: 6, streamUp: 1, bunch: 0, bunchCount: 8, bunchTurn: 0, bunchBoth: false }
+/** Ways the columns travel up the piece. Each one starts from straight columns. */
+export const MOTIONS = ([
+  ['straight', 'Straight', {}], ['sway', 'Sway', { sway: 4 }], ['cross', 'Crossing', { cross: 10 }], ['moire', 'Moiré', { moire: 7 }], ['spun', 'Spun moiré', { moire: 6, bunch: 0.4, bunchCount: 6, bunchTurn: 0.5 }],
+  ['stream', 'Combed', { stream: 2.4, streamCount: 3 }], ['eyes', 'Eyes', { stream: 3, streamCount: 8, streamUp: 2.5 }], ['bunch', 'Bunches', { bunch: 0.9 }], ['spiral', 'Spiral bunches', { bunch: 0.9, bunchCount: 6, bunchTurn: 0.7 }],
+  ['quilt', 'Diamonds', { bunch: 0.9, bunchCount: 6, bunchTurn: 0.6, bunchBoth: true }], ['net', 'Crossed net', { cross: 14, bunch: 0.7, bunchCount: 8, bunchTurn: 0.5, bunchBoth: true }],
+] as [string, string, Partial<Stitch>][]).map(([id, label, set]) => ({ id, label, set: { ...STILL, ...set } }))
+
 export const defaultDesign = (): Design => ({
   v: 1,
   name: 'Sage scatter',
   shape: presetShape('cylinder'),
-  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6, wavyRim: false, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0, sides: 0, sway: 0, swayCount: 1 },
+  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6, wavyRim: false, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0, sides: 0, ...STILL },
   pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
   color: {
     mode: 'duet', palette: ['#5f8f7b', '#f3ead2', '#c9472f', '#a89a3c'], a: 0, b: 1,
@@ -234,7 +250,7 @@ export function hash(x: number, y: number, seed: number) {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296
 }
 
-export const STITCHES: [StitchType, string][] = [['bead', 'Bead'], ['wave', 'Wave'], ['zigzag', 'Zigzag'], ['loop', 'Loop'], ['plain', 'Plain'], ['block', 'Block'], ['spike', 'Spike'], ['shell', 'Shell'], ['twin', 'Twin'], ['arch', 'Arch'], ['line', 'Smooth line'], ['curl', 'Curl'], ['cup', 'Cups'], ['fringe', 'Fringe'], ['stair', 'Stair']]
+export const STITCHES: [StitchType, string][] = [['bead', 'Bead'], ['wave', 'Wave'], ['zigzag', 'Zigzag'], ['loop', 'Loop'], ['plain', 'Plain'], ['block', 'Block'], ['spike', 'Spike'], ['shell', 'Shell'], ['twin', 'Twin'], ['arch', 'Arch'], ['line', 'Smooth line'], ['curl', 'Curl'], ['cup', 'Cups'], ['fringe', 'Fringe'], ['stair', 'Stair'], ['keyhole', 'Keyhole'], ['eight', 'Figure eight'], ['hook', 'Hook'], ['leaf', 'Leaf'], ['crown', 'Crown'], ['pulse', 'Pulse']]
 /** Layers take turns between a stitch colour and a background colour. */
 export const takesTurns = (m: ColorMode) => m === 'duet' || m === 'mosaic'
 export const PATTERN_GROUPS = [

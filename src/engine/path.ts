@@ -58,8 +58,21 @@ export function stitchPoints(type: StitchType, width: number): [number, number][
     case 'cup': return n(9, t => [t, (1 - Math.abs(2 * t - 1)) ** (1 + 2.5 * clamp(width, 0.1, 1))])
     case 'fringe': return [[0, 0], [0.12, 1], [0.24, 0], [0.37, 0.5], [0.5, 0], [0.63, 0.5], [0.76, 0], [0.88, 0.5 + 0.4 * width]]
     case 'stair': return [[0, 0], [0.18, 0], [0.18, 0.5], [0.36, 0.5], [0.36, 1], [0.64, 1], [0.64, 0.5], [0.82, 0.5], [0.82, 0]]
+    case 'keyhole': { const r = 0.16 + 0.2 * clamp(width, 0.2, 0.94); return [[0, 0], [0.42, 0], [0.42, 0.35], [0.5 - r, 0.6], [0.5 - r * 0.7, 0.92], [0.5, 1], [0.5 + r * 0.7, 0.92], [0.5 + r, 0.6], [0.58, 0.35], [0.58, 0]] }
+    case 'eight': return [[0, 0], ...Array.from({ length: 15 }, (_, i): [number, number] => { const a = (i / 14) * TAU; return [0.5 + 0.38 * clamp(width, 0.2, 0.94) * Math.sin(2 * a), 0.5 - 0.5 * Math.cos(a)] })]
+    case 'hook': { const c = 0.75 + 0.25 * clamp(width, 0.2, 0.94); return [[0, 0], [0.3, 0.25], [0.5, 0.7], [0.72, 1], [c, 0.86], [c - 0.03, 0.6], [0.8, 0.62], [0.72, 0.35], [0.78, 0]] }
+    case 'leaf': { const w = 0.4 * clamp(width, 0.2, 0.94); return [[0, 0], ...Array.from({ length: 11 }, (_, i): [number, number] => { const q = i / 5, y = q < 1 ? q : 2 - q; return [0.5 + (q < 1 ? -1 : 1) * w * Math.sin(Math.PI * y ** 0.8), y] })] }
+    case 'crown': return [[0, 0], [0.14, 0.4 + 0.4 * width], [0.32, 0.3], [0.5, 1], [0.68, 0.3], [0.86, 0.4 + 0.4 * width]]
+    case 'pulse': return n(18, t => [t, Math.sin(3 * Math.PI * t) ** 2 * Math.sin(Math.PI * t) ** (2 - 1.7 * clamp(width, 0.1, 1))])
     case 'loop': return n(14, t => [t + ((1.2 + width * 2.4) / TAU) * Math.sin(TAU * t), 0.5 - 0.5 * Math.cos(TAU * t)])
   }
+}
+
+/** Length of a stitch, 0..1, where they grow and shrink in groups. */
+export const bunchAt = (T: Design['stitch'], u: number, t: number) => {
+  if (!T.bunch) return 1
+  const n = Math.PI * Math.round(T.bunchCount), a = Math.abs(Math.cos(n * (u + T.bunchTurn * t)))
+  return 1 - T.bunch * (1 - (T.bunchBoth ? (a * Math.abs(Math.cos(n * (u - T.bunchTurn * t)))) ** 0.6 : a * a))
 }
 
 /** Colour slot of every layer, before band overrides. */
@@ -156,7 +169,7 @@ export function makePath(d: Design): Toolpath {
   let changes = 0
   for (let j = 1; j < L; j++) if (slots[j] !== slots[j - 1]) changes++
   // A spiral meets itself one layer higher, so it only has no join where every layer is alike. Everything else is made of level, closed rings.
-  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2 && !turns && !changes && !d.bands.length && tall === 1 && T.drift % 1 === 0 && !T.flip && !T.sway
+  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2 && !turns && !changes && !d.bands.length && tall === 1 && T.drift % 1 === 0 && !T.flip && !T.sway && !T.cross && !T.moire && !T.stream && !T.bunch
   const tower = P.tower && changes > L / 4 && printer.multi
   let minPitch = Infinity
   const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
@@ -253,36 +266,42 @@ export function makePath(d: Design): Toolpath {
         continue
       }
 
-      const N = T.alt ? 2 * Math.max(2, Math.round(T.count / loops.length / 2)) : Math.max(3, Math.round(T.count / loops.length)), pitch = girth / N
+      const on = j % every === 0, second = turns && !on, other = turns ? second : row % 2 === 1, extra = other ? T.moire : 0
+      const N = T.alt ? 2 * Math.max(2, Math.round((T.count + extra) / loops.length / 2)) : Math.max(3, Math.round((T.count + extra) / loops.length)), pitch = girth / N
       minPitch = Math.min(minPitch, pitch)
       const wall = j - floor
       // stitches grow in from the floor, and shrink where they would touch each other or a neighbouring neck
       const room = clamp((pitch - lw) / (lw * 0.9), 0, 1) * clamp(wall / 5, 0, 1) * (j >= L - 2 ? 0.5 : 1)
       const out = size * room * Math.max(0, 1 + T.grow * (2 * t - 1)) * (1 - T.swell * (0.5 + 0.5 * Math.cos(TAU * T.swellCount * t)))
       const slant = T.flip && row % 2 ? -T.slant : T.slant
-      const on = j % every === 0, second = turns && !on
       const lift = liftAt(j), dLift = lift - liftAt(j - 1)
       for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92)
       // narrow at the split, so the pattern runs straight on from the body, then wider
       const apart = Math.min(S.necks > 1 ? Math.abs(z1 - S.neckAt * S.height) : Infinity, S.legs > 1 ? Math.abs(z1 - S.legAt * S.height) : Infinity), meltWide = 0.22 * clamp(apart / 25, 0.03, 1)
-      const cols = loops.length > 1 ? T.count : N, shift = (frac(row * T.drift) + T.sway * Math.sin(TAU * T.swayCount * t) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N, first = Math.floor(begin * N), open = p.n
+      const cols = loops.length > 1 ? T.count : N, shift = (frac(row * T.drift) + T.sway * Math.sin(TAU * T.swayCount * t) + (other ? 1 : -1) * T.cross * t + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N, first = Math.floor(begin * N), open = p.n
+      // never so far that columns would pass each other
+      const K = Math.max(1, Math.round(T.streamCount)), widest = 0.75 / (TAU * K), part = clamp((T.stream * Math.cos(TAU * T.streamUp * t)) / N, -widest, widest)
+      const comb = part ? (s: number) => s + part * Math.sin(TAU * K * s) : (s: number) => s
       for (let c = 0; c < N; c++) {
-        const col = (first + c) % N, mid = shift + (col + 0.5) / N, su = frac(mid)
+        const col = (first + c) % N, raw = shift + (col + 0.5) / N, mid = comb(raw), su = frac(mid)
         const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(d.pattern, u, spiral ? t + (c + 0.5) / N / L : t, Math.floor(u * cols), row, cols, rows, aspect)
         // a neck holds a slice of the pattern, so its two ends melt together on the hidden side, between the necks
         const melt = loops.length > 1 ? clamp((su - 0.5) / meltWide + 1, 0, 1) * Number(su < 0.5) : 0
         const strength = melt ? lerp(print(place), print(frac(place - 1 / loops.length)), melt) : print(place)
         // inside a crease the stitches fan in towards each other, so they stop before they touch
-        const fold = bend(shift + (col - 0.5) / N, shift + (col + 1.5) / N) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
-        const reachOut = out * (1 - T.jitter * hash(col + k * N, row, S.seed)) * (col % 2 ? 1 - T.alt : 1)
-        const both = T.both || type === 'line' || T.sides > 0, push = second ? (T.sides ? strength : (both ? 1 : 0.5) * (1 - strength)) : on ? strength : 0
+        const fold = bend(comb(shift + (col - 0.5) / N), comb(shift + (col + 1.5) / N)) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
+        const tight = part ? clamp((pitch * (1 + part * TAU * K * Math.cos(TAU * K * raw)) - lw) / (lw * 0.9), 0, 1) : 1
+        const reachOut = out * tight * bunchAt(T, place, t) * (1 - T.jitter * hash(col + k * N, row, S.seed)) * (col % 2 ? 1 - T.alt : 1)
+        // both colours stitch everywhere, side by side or crossing
+        const even = T.sides > 0 || ((T.cross !== 0 || T.moire !== 0) && d.pattern.type === 'all')
+        const both = T.both || type === 'line' || even, push = second ? (even ? strength : (both ? 1 : 0.5) * (1 - strength)) : on ? strength : 0
         // creases are drawn darker
         const deep = puffs && loops.length === 1 ? 0.3 + 0.7 * clamp(relief(S, (corner(mid) / m) * TAU, t) / (S.puffOut * 0.8), 0, 1) : 1
         let most = Math.min(reachOut, free)
         if (push && (loops.length > 1 || S.necks > 1 || S.legs > 1)) { const [x, y] = at(mid, 0, 0); most *= splitRoom(x, y, push * most, loops, k) }
         const shape: [number, number][] = type !== 'line' && ((second ? !both : !on) || push === 0) ? [[0, 0], [0.5, 0]] : unit
         for (const [x, y] of shape) {
-          const s = shift + (col + x) / N, w = second && !both ? push : push * y
+          const s = comb(shift + (col + x) / N), w = second && !both ? push : push * y
           const ramp = spiral ? clamp(s, 0, 1) : 1
           rise = ramp
           const off = w * most, [px, py] = at(s, off, off * slant)

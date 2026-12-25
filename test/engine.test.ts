@@ -5,7 +5,7 @@ import { SHAPES, type Design, type PrinterId, defaultDesign, presetShape } from 
 import { steepest } from '../src/engine/shape.ts'
 import { makePath, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
-import { PRINTERS } from '../src/engine/printers.ts'
+import { PRINTERS, heat } from '../src/engine/printers.ts'
 import { md5 } from '../src/md5.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
 import { surprise } from '../src/engine/surprise.ts'
@@ -21,7 +21,7 @@ const small = (f: (d: Design) => void = () => {}) => { const d = defaultDesign()
 test('template: conditions, indexes and unknown names', () => {
   const v = { current: 1, a: [5, 7], t: 'PLA', n: 0.4 }
   assert.equal(render('{if t=="PLA" && (n != 0.2)}X{a[0]*2-1}{else}Y{endif} S[a]', v), 'X9 S7')
-  assert.equal(render('{if n>1}A{if zzz}{endif}{elsif n<1}B{else}C{endif}', v), 'B')
+  assert.equal(render('{if n>1}A{if zzz}{endif}{elsif(n<1)}B{else}C{endif}', v), 'B')
   assert.throws(() => evaluate('missing+1', v), /missing/)
 })
 
@@ -99,4 +99,17 @@ test('every wall ring closes, so there is no slit at the seam', () => {
       start = i + 1
     }
   }
+})
+
+for (const id of Object.keys(PRINTERS) as PrinterId[]) test(`${id}: starts exactly like the cube from the owner's slicer`, () => {
+  const d = small(d => { d.print.printer = id; d.color.mode = 'solid'; d.color.a = 0; Object.assign(d.print, heat(id, 'PLA'), { speed: 1000 }) }) // the cube also ran at the filament's full flow
+  const g = makeGcode(d, makePath(d), machine(id))
+  // the levelled area and layer count belong to the piece
+  const plain = (s: string) => s.replace(/;.*/, '').trim().replace(/TOTAL_LAYER=\d+/, 'TOTAL_LAYER').replace(/^(G29 A1?) .*/, '$1').replace(/\s+/g, ' ')
+  const lines = (s: string) => s.split('\n').map(plain).filter(Boolean)
+  const want = lines(readFileSync(new URL(`cubes/${id}.start.txt`, import.meta.url), 'utf8')).filter(l => !['G21', 'M981 S1 P20000'].includes(l))
+  const got = lines(g.slice(g.indexOf('; CONFIG_BLOCK_END'), g.indexOf(';LAYER:1\n')))
+  const end = want.lastIndexOf('G90') // after this the slicer starts its own print moves
+  assert.ok(end > 15)
+  assert.deepEqual(got.slice(0, end), want.slice(0, end))
 })

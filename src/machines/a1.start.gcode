@@ -1,3 +1,8 @@
+M201 X12000 Y12000 Z1500 E5000
+M203 X500 Y500 Z30 E30
+M204 P12000 R5000 T12000
+M205 X9.00 Y9.00 Z3.00 E3.00
+M106 S0
 ;===== machine: A1 =========================
 ;===== date: 20260513 ==================
 G392 S0
@@ -543,7 +548,7 @@ M400
     M83
 
     M109 S{nozzle_temperature_initial_layer[initial_extruder]}
-    G0 X128 E8  F{outer_wall_volumetric_speed/(24/20)    * 60}
+    G0 X128 E8  F{outer_wall_volumetric_speed/1    * 60}
     G0 X133 E.3742  F{outer_wall_volumetric_speed/(0.3*0.5)/4     * 60}
     G0 X138 E.3742  F{outer_wall_volumetric_speed/(0.3*0.5)     * 60}
     G0 X143 E.3742  F{outer_wall_volumetric_speed/(0.3*0.5)/4     * 60}
@@ -566,7 +571,7 @@ M622 J1
     G1 Z-0.700 F1200
     G90
     M83
-    G0 X128 E10  F{outer_wall_volumetric_speed/(24/20)    * 60}
+    G0 X128 E10  F{outer_wall_volumetric_speed/1    * 60}
     G0 X133 E.3742  F{outer_wall_volumetric_speed/(0.3*0.5)/4     * 60}
     G0 X138 E.3742  F{outer_wall_volumetric_speed/(0.3*0.5)     * 60}
     G0 X143 E.3742  F{outer_wall_volumetric_speed/(0.3*0.5)/4     * 60}
@@ -610,3 +615,14 @@ M211 X0 Y0 Z0 ;turn off soft endstop
 ;G392 S1 ; turn on clog detection
 M1007 S1 ; turn on mass estimation
 G29.4
+
+; filament start gcode
+{if filament_type[initial_extruder]=="PLA"}
+{if (bed_temperature[initial_extruder] >45)||(bed_temperature_initial_layer[initial_extruder] >45)}M106 P3 S255
+{elsif(bed_temperature[initial_extruder] >35)||(bed_temperature_initial_layer[initial_extruder] >35)}M106 P3 S180
+{endif};Prevent PLA from jamming
+{else}
+{if bed_temperature[initial_extruder] >80}M106 P3 S255
+{elsif bed_temperature[initial_extruder] >60}M106 P3 S180
+{endif}
+{endif}

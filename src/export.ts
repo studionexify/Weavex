@@ -48,7 +48,7 @@ export function save3mf(d: Design, text: string, stats: Stats, picture: Uint8Arr
     'Metadata/_rels/model_settings.config.rels': head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/Metadata/plate_1.gcode" Id="rel-1" Type="http://schemas.bambulab.com/package/2021/gcode"/>\n</Relationships>\n',
     'Metadata/slice_info.config': head + `<config>\n  <header>\n    <header_item key="X-BBL-Client-Type" value="slicer"/>\n    <header_item key="X-BBL-Client-Version" value=""/>\n  </header>\n  <plate>\n    <metadata key="index" value="1"/>\n    <metadata key="printer_model_id" value="${pr.modelId}"/>\n    <metadata key="nozzle_diameters" value="0.4"/>\n    <metadata key="prediction" value="${Math.round(stats.seconds)}"/>\n    <metadata key="weight" value="${total.toFixed(2)}"/>\n    <metadata key="outside" value="false"/>\n    <metadata key="support_used" value="false"/>\n    <metadata key="label_object_enabled" value="false"/>\n${filaments}  </plate>\n</config>\n`,
     'Metadata/project_settings.config': JSON.stringify({ printer_model: pr.name.replace('Bambu', 'Bambu Lab'), nozzle_diameter: ['0.4'], curr_bed_type: pr.bedType, filament_colour: d.color.palette, filament_type: Array(4).fill(d.print.material) }, null, 1),
-    'Metadata/plate_1.gcode.md5': md5(gcode),
+    'Metadata/plate_1.gcode.md5': md5(gcode).toUpperCase(),
   }
   const zip = zipSync({ ...Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])), 'Metadata/plate_1.png': picture, 'Metadata/plate_1.gcode': gcode }, { level: 6 })
   return save(`${stem(d.name)}-${d.print.printer}.gcode.3mf`, new Blob([zip as BlobPart]))

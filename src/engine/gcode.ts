@@ -18,15 +18,14 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const four = <T>(v: T) => [v, v, v, v]
   const count = Math.max(1, Math.round(FLUSH / 135)), flush = FLUSH / FILAMENT / count
   const first = layerSlot[0], used = [...new Set(layerSlot)].sort()
-  const mesh = (v: number) => Math.min(8, Math.max(4, Math.ceil(v / 35)))
   const lo = [Math.max(pr.origin[0] + 3, x0 + cx - 5), Math.max(pr.origin[1] + 3, y0 + cy - 5)]
   const hi = [Math.min(pr.origin[0] + pr.bed[0] - 3, x1 + cx + 5), Math.min(pr.origin[1] + pr.bed[1] - 3, y1 + cy + 5)]
   const vars: Vars = {
     current: first, initial_extruder: first, initial_no_support_extruder: first, initial_tool: first,
     filament_type: four(P.material), nozzle_temperature: four(P.nozzle), nozzle_temperature_initial_layer: four(P.nozzle),
     bed_temperature: four(P.bed), bed_temperature_initial_layer: four(P.bed), bed_temperature_initial_layer_single: P.bed,
-    nozzle_temperature_range_high: four(P.nozzle + 20), flush_temperatures: four(P.nozzle + 10), flush_volumetric_speeds: four(mat.maxFlow),
-    outer_wall_volumetric_speed: speed * area, nozzle_diameter: 0.4, curr_bed_type: pr.bedType, min_vitrification_temperature: mat.tg,
+    nozzle_temperature_range_high: four(Math.max(P.nozzle, mat.hottest)), flush_temperatures: four(Math.max(P.nozzle, mat.hottest)), flush_volumetric_speeds: four(mat.maxFlow),
+    outer_wall_volumetric_speed: speed * area, nozzle_diameter: 0.4, curr_bed_type: pr.bedType, chamber_cooling_mode: mat.tg <= 50 ? 2 : 1,
     long_retractions_when_cut: four(false), retraction_distances_when_cut: four(18),
     old_filament_temp: P.nozzle, new_filament_temp: P.nozzle, old_retract_length_toolchange: 2, new_retract_length_toolchange: 2,
     flush_length: FLUSH / FILAMENT, ...Object.fromEntries([1, 2, 3, 4].map(i => [`flush_length_${i}`, i <= count ? flush : 0])),
@@ -35,8 +34,6 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     initial_layer_print_height: P.lh, initial_layer_acceleration: 500, default_acceleration: 3000,
     first_layer_print_min: lo, first_layer_print_size: [hi[0] - lo[0], hi[1] - lo[1]],
     first_layer_center_no_wipe_tower: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2],
-    adaptive_bed_mesh_min: lo, adaptive_bed_mesh_max: hi, bed_mesh_algo: 'bicubic', bed_mesh_probe_count: [mesh(hi[0] - lo[0]), mesh(hi[1] - lo[1])],
-    print_bed_max: [pr.origin[0] + pr.bed[0], pr.origin[1] + pr.bed[1]], printable_height: pr.bed[2], travel_speed: 200,
     total_layer_count: stats.layers, spiral_mode: true, print_sequence: 'by layer', max_layer_z: 0, layer_z: 0, layer_num: 0, toolchange_count: 1,
     previous_extruder: first, next_extruder: first, x_after_toolchange: 0, y_after_toolchange: 0, z_after_toolchange: 0,
   }
@@ -59,7 +56,8 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   say('; CONFIG_BLOCK_END')
   say(render(tpl.start, vars))
   say('G90'); say('M83'); say('G92 E0')
-  if (pr.flavor === 'bambu') say(`M204 S3000`)
+  say('M106 S0'); if (pr.flavor === 'klipper') say('M106 P2 S0')
+  say('M204 S500')
 
   let slot = first, retracted = 0, F = 0, X = 0, Y = 0, Z = 0, top = 0, swaps = 1, owe = 0, jump = true
   const held = [0, 0, 0, 0] // filament pulled back in each toolhead
@@ -79,7 +77,8 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     X = x; Y = y; Z = z
   }
   const inside = (x: number, y: number, z: number) =>
-    x >= pr.origin[0] && y >= pr.origin[1] && x <= pr.origin[0] + pr.bed[0] && y <= pr.origin[1] + pr.bed[1] && z > 0 && z <= pr.bed[2]
+    x >= pr.origin[0] && y >= pr.origin[1] && x <= pr.origin[0] + pr.bed[0] && y <= pr.origin[1] + pr.bed[1] && z > 0 && z <= pr.bed[2] &&
+    !(P.printer === 'p1s' && x < 18 && y < 28) // the P1S cutter corner
 
   for (let j = 0; j < stats.layers; j++) {
 
@@ -96,6 +95,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
       if (j) fan(j)
     }
     if (j === 1 || j === 2) fan(j)
+    if (j === 1) say(`M204 S${pr.accel}`)
     for (let i = layerStart[j]; i < layerStart[j + 1]; i++) {
       const x = pos[3 * i] + cx, y = pos[3 * i + 1] + cy, z = pos[3 * i + 2]
       if (!inside(x, y, z)) throw new Error(`The path leaves the ${pr.name} bed. Make the piece smaller.`)
@@ -116,5 +116,8 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   say(render(tpl.end, vars))
   return out.join('\n') + '\n'
 
-  function fan(j: number) { say(`M106 ${pr.flavor === 'bambu' ? 'P1 ' : ''}S${Math.round(mat.fan * (j >= 2 ? 1 : 0.5))}`) }
+  function fan(j: number) {
+    say(`M106 S${Math.round(mat.fan * (j >= 2 ? 1 : 0.5))}`)
+    if (pr.flavor === 'klipper' && P.material === 'PLA') say('M106 P2 S178') // the side fan, as the slicers set it
+  }
 }

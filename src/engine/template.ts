@@ -1,4 +1,5 @@
 /** Fills in the vendor G-code templates: {if}/{elsif}/{else}/{endif}, {expression} and [name]. */
+// shortcut: 24/20 is 1.2 here but 1 in the slicers, which divide whole numbers; write such cases out in the template
 export type Vars = Record<string, number | string | boolean | (number | string | boolean)[]>
 
 export function evaluate(src: string, vars: Vars): any {
@@ -41,7 +42,7 @@ export function evaluate(src: string, vars: Vars): any {
 const show = (v: any) => {
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) throw new Error('Printer template gave a value that is not a number')
-    return String(Math.round(v * 1e5) / 1e5)
+    return String(Number(v.toPrecision(6)))
   }
   return String(v)
 }
@@ -57,8 +58,8 @@ export function render(template: string, vars: Vars): string {
     if (live()) out.push(text.slice(last, m.index))
     last = re.lastIndex
     const code = (m[1] ?? m[2]).trim(), top = stack[stack.length - 1]
-    if (code.startsWith('if ')) { const outer = live(), on = outer && !!evaluate(code.slice(3), vars); stack.push({ on, done: on, outer }) }
-    else if (code.startsWith('elsif ')) { top.on = top.outer && !top.done && !!evaluate(code.slice(6), vars); top.done ||= top.on }
+    if (/^if\b/.test(code)) { const outer = live(), on = outer && !!evaluate(code.slice(2), vars); stack.push({ on, done: on, outer }) }
+    else if (/^elsif\b/.test(code)) { top.on = top.outer && !top.done && !!evaluate(code.slice(5), vars); top.done ||= top.on }
     else if (code === 'else') { top.on = top.outer && !top.done; top.done = true }
     else if (code === 'endif') stack.pop()
     else if (live()) out.push(show(evaluate(code, vars)))

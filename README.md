@@ -24,6 +24,6 @@ npm run build  # one self-contained dist/index.html
 
 ## Machine code
 
-The start, colour-change and end G-code in `src/machines` comes from the vendor profiles in OrcaSlicer and BambuStudio. The U1 colour change is rewritten in plain template form. If a template needs a value Weavex does not set, saving fails instead of guessing.
+The start, colour-change and end G-code in `src/machines` is taken from cubes sliced for our own printers. `test/cubes` holds the commands those files ran before the first layer, and the tests check Weavex writes the same ones. The U1 colour change is rewritten in plain template form. If a template needs a value Weavex does not set, saving fails instead of guessing.
 
 **No printer has run this output yet.** For the first print on each machine, use a short, single-colour piece and stay beside it.

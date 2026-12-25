@@ -1,3 +1,9 @@
+M201 X20000 Y20000 Z500 E5000
+M203 X500 Y500 Z20 E30
+M204 P20000 R5000 T20000
+M205 X9.00 Y9.00 Z3.00 E2.50
+M106 S0
+M106 P2 S0
 ;===== machine: P1S-0.4 ========================
 ;===== date: 20251031 =====================
 ;===== turn on the HB fan & MC board fan =================
@@ -221,18 +227,20 @@ M106 P2 S100 ; turn on big fan ,to cool down toolhead
 M104 S{nozzle_temperature_initial_layer[initial_extruder]} ; set extrude temp earlier, to reduce wait time
 
 ;===== mech mode fast check============================
-G1 X128 Y128 Z10 F20000
-M400 P200
-M970.3 Q1 A7 B30 C80  H15 K0
-M974 Q1 S2 P0
+;Vibration Calibration start
+;G1 X128 Y128 Z10 F20000
+;M400 P200
+;M970.3 Q1 A7 B30 C80  H15 K0
+;M974 Q1 S2 P0
 
-G1 X128 Y128 Z10 F20000
-M400 P200
-M970.3 Q0 A7 B30 C90 Q0 H15 K0
-M974 Q0 S2 P0
+;G1 X128 Y128 Z10 F20000
+;M400 P200
+;M970.3 Q0 A7 B30 C90 Q0 H15 K0
+;M974 Q0 S2 P0
 
-M975 S1
-G1 F30000
+;M975 S1
+;G1 F30000
+;Vibration Calibration end
 G1 X230 Y15
 G28 X ; re-home XY
 ;===== fmech mode fast check============================
@@ -267,3 +275,15 @@ M106 P2 S0 ; turn off big fan
 M106 P3 S0 ; turn off chamber fan
 
 M975 S1 ; turn on mech mode supression
+
+; filament start gcode
+{if filament_type[initial_extruder]=="PLA"}
+{if (bed_temperature[initial_extruder] >55)||(bed_temperature_initial_layer[initial_extruder] >55)}M106 P3 S200
+{elsif(bed_temperature[initial_extruder] >50)||(bed_temperature_initial_layer[initial_extruder] >50)}M106 P3 S150
+{elsif(bed_temperature[initial_extruder] >45)||(bed_temperature_initial_layer[initial_extruder] >45)}M106 P3 S50
+{endif}
+{else}
+{if bed_temperature[initial_extruder] >80}M106 P3 S255
+{elsif bed_temperature[initial_extruder] >60}M106 P3 S180
+{endif}
+{endif}

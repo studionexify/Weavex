@@ -1,5 +1,5 @@
-SET_PRINT_AUTO_BED_LEVELING ENABLE=1
-SET_TIME_LAPSE_CAMERA ENABLE=1
+M106 S0
+M106 P2 S0
 ;===== date: 20260128 =====================
 
 PRINT_START
@@ -9,13 +9,16 @@ TIMELAPSE_START
 M140 S{bed_temperature_initial_layer_single}
 M104 T{initial_extruder} S140
 M204 S10000
-;===== top cover purifier =====
-{if min_vitrification_temperature <= 50}
-SET_PURIFIER_MODE MODE=1 DESIRE_TEMP=42 ALARM_TEMP=48 FAN_SPEED=0.6 DELAY_OFF=0 ; strong cooling
-{elsif min_vitrification_temperature <= 70}
-SET_PURIFIER_MODE MODE=1 DESIRE_TEMP=45 ALARM_TEMP=51 FAN_SPEED=0.6 DELAY_OFF=0 ; weak cooling
+{if chamber_cooling_mode==0}
+; 保温
+SET_PURIFIER_MODE MODE=3 DESIRE_TEMP=45 FAN_SPEED=0.6 DELAY_OFF=600
+{elsif chamber_cooling_mode==2}
+; 强冷
+SET_PURIFIER_MODE MODE=1 DESIRE_TEMP=42 ALARM_TEMP=48 FAN_SPEED=0.6 DELAY_OFF=0
 {else}
-SET_PURIFIER_MODE MODE=3 DESIRE_TEMP=45 FAN_SPEED=0.6 DELAY_OFF=600 ; keep warm
+; 弱冷
+SET_PURIFIER_MODE MODE=1 DESIRE_TEMP=45 ALARM_TEMP=51 FAN_SPEED=0.6 DELAY_OFF=0
+
 {endif}
 G28 X Y
 DEFECT_DETECT_NOODLE_FIRST
@@ -92,6 +95,8 @@ WAIT_CHAMBER_TEMP TIMEOUT=180
 M107
 {if curr_bed_type=="High Temp Plate"}
 G28 Z Z_OFFSET -0.07
+{elsif curr_bed_type=="Graphic Effect Plate"}
+G28 Z Z_OFFSET -0.07
 {else}
 G28 Z
 {endif}
@@ -99,14 +104,12 @@ G28 Z
 
 ;===== 热床调平 =================
 M107
-{if curr_bed_type=="High Temp Plate"}
-; Always pass `ADAPTIVE_MARGIN=0` because Orca has already handled `adaptive_bed_mesh_margin` internally
-; Make sure to set ADAPTIVE to 0 otherwise Klipper will use its own adaptive bed mesh logic
-BED_MESH_CALIBRATE mesh_min={adaptive_bed_mesh_min[0]},{adaptive_bed_mesh_min[1]} mesh_max={adaptive_bed_mesh_max[0]},{adaptive_bed_mesh_max[1]} ALGORITHM=[bed_mesh_algo] PROBE_COUNT={bed_mesh_probe_count[0]},{bed_mesh_probe_count[1]} ADAPTIVE=0 ADAPTIVE_MARGIN=0 Z_OFFSET=-0.07
+{if curr_bed_type=="Smooth PEI Plate"}
+BED_MESH_CALIBRATE PROBE_COUNT=11,11 Z_OFFSET=-0.07
+{elsif curr_bed_type=="Graphic Effect Plate"}
+BED_MESH_CALIBRATE PROBE_COUNT=11,11 Z_OFFSET=-0.07
 {else}
-; Always pass `ADAPTIVE_MARGIN=0` because Orca has already handled `adaptive_bed_mesh_margin` internally
-; Make sure to set ADAPTIVE to 0 otherwise Klipper will use its own adaptive bed mesh logic
-BED_MESH_CALIBRATE mesh_min={adaptive_bed_mesh_min[0]},{adaptive_bed_mesh_min[1]} mesh_max={adaptive_bed_mesh_max[0]},{adaptive_bed_mesh_max[1]} ALGORITHM=[bed_mesh_algo] PROBE_COUNT={bed_mesh_probe_count[0]},{bed_mesh_probe_count[1]} ADAPTIVE=0 ADAPTIVE_MARGIN=0
+BED_MESH_CALIBRATE PROBE_COUNT=11,11
 {endif}
 
 

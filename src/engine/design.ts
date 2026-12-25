@@ -63,10 +63,10 @@ export const neutralShape: Omit<Shape, 'preset' | 'pts' | 'height' | 'width'> = 
 export const presetShape = (id: string): Shape =>
   ({ ...neutralShape, height: 180, width: 80, pts: [], ...SHAPES[id].set, preset: id })
 
-export const MATERIALS: Record<Material, { nozzle: number; bed: number; density: number; maxFlow: number; fan: number; tg: number }> = {
-  PLA: { nozzle: 220, bed: 60, density: 1.24, maxFlow: 12, fan: 255, tg: 45 },
-  PETG: { nozzle: 245, bed: 75, density: 1.27, maxFlow: 9, fan: 110, tg: 70 },
-  TPU: { nozzle: 228, bed: 40, density: 1.21, maxFlow: 3, fan: 200, tg: 30 },
+export const MATERIALS: Record<Material, { nozzle: number; bed: number; density: number; maxFlow: number; fan: number; tg: number; hottest: number }> = {
+  PLA: { nozzle: 220, bed: 60, density: 1.24, maxFlow: 12, fan: 255, tg: 45, hottest: 240 },
+  PETG: { nozzle: 245, bed: 75, density: 1.27, maxFlow: 9, fan: 110, tg: 70, hottest: 270 },
+  TPU: { nozzle: 228, bed: 40, density: 1.21, maxFlow: 3, fan: 200, tg: 30, hottest: 250 },
 }
 
 export const defaultDesign = (): Design => ({
@@ -82,7 +82,7 @@ export const defaultDesign = (): Design => ({
   bands: [],
   print: {
     printer: 'u1', material: 'PLA', lh: 0.3, lw: 0.6, speed: 45, floor: 4,
-    liner: false, brim: 0, tower: true, nozzle: 220, bed: 60,
+    liner: false, brim: 0, tower: true, nozzle: 220, bed: 65,
   },
 })
 

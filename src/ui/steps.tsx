@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, STITCHES, presetShape } from '../engine/design.ts'
 import { type Toolpath, TRAVEL } from '../engine/path.ts'
-import { PRINTERS } from '../engine/printers.ts'
+import { PRINTERS, heat } from '../engine/printers.ts'
 import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch } from '../store.ts'
 import { Choice, More, ProfileEditor, ShapeArt, Slider, StitchArt, Toggle, patternOptions } from './bits.tsx'
@@ -157,9 +157,9 @@ export const clock = (s: number) => { const m = Math.round(s / 60); return m < 6
 export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu'
   return <>
-    <Choice label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => patch('print', { printer })} />
+    <Choice label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => patch('print', { printer, ...heat(printer, p.material) })} />
     <p>{PRINTERS[p.printer].note} Set for a 0.4 mm nozzle.</p>
-    <Choice label="Filament" value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', { material: m, nozzle: MATERIALS[m].nozzle, bed: MATERIALS[m].bed })} />
+    <Choice label="Filament" value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', { material: m, ...heat(p.printer, m) })} />
     {s && <dl><div><dt>Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt>Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt>Colour changes</dt><dd>{s.changes}</dd></div></dl>}
     {s?.warnings.map(w => <p key={w.text} className={`note ${w.level}`}>{w.text}</p>)}
     <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}>{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
@@ -170,7 +170,7 @@ export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath
       { id: 'base', label: 'Base and walls', body: <>{rows('print', p, [['floor', 'Solid floor layers', 0, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
         <Toggle label="Smooth inner wall" note="Stronger and better at holding water. Doubles the time." on={p.liner} onChange={liner => patch('print', { liner })} />
         <Toggle label="Wipe tower" note="Cleans the nozzle beside the piece when colours change often." on={p.tower} onChange={tower => patch('print', { tower })} /></> },
-      { id: 'heat', label: 'Heat', body: rows('print', p, [['nozzle', 'Nozzle', 180, 270, 1, ' °C', 1, MATERIALS[p.material].nozzle], ['bed', 'Bed', 0, 90, 1, ' °C', 1, MATERIALS[p.material].bed]]) },
+      { id: 'heat', label: 'Heat', body: rows('print', p, [['nozzle', 'Nozzle', 180, 270, 1, ' °C', 1, heat(p.printer, p.material).nozzle], ['bed', 'Bed', 0, 90, 1, ' °C', 1, heat(p.printer, p.material).bed]]) },
     ]} />
   </>
 }

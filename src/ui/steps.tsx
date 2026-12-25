@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
-import { type Toolpath, TRAVEL, beadArea, pace } from '../engine/path.ts'
+import { type Toolpath, TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
+import { fitGlass, liner, room } from '../engine/glass.ts'
 import { isTile } from '../engine/pattern.ts'
 import { isSingle } from '../engine/relief.ts'
 import { PALETTES } from '../engine/surprise.ts'
@@ -52,7 +53,30 @@ function WallLoops({ d }: { d: Design }) {
 /** A raised form stays when the shape under it changes. */
 const raised = (s: Design['shape']) => Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('puff')))
 
-export function ShapeStep({ d, say }: { d: Design; say: (s: string) => void }) {
+type Save = (kind: 'gcode' | '3mf', inside?: boolean) => void
+function GlassInside({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Save }) {
+  const g = d.glass, set = (x: Partial<Design['glass']>, key = '') => commit({ ...d, glass: { ...g, ...x } }, key && `glass.${key}`)
+  const free = room(d).width, fits = free >= g.width + 2 * g.gap, bambu = PRINTERS[d.print.printer].flavor === 'bambu', tall = PRINTERS[d.print.printer].bed[2] - 6
+  const stop = !logoSpot(liner(d)).fits
+  return <>
+    <Toggle label="Put a container inside" note="Holds water, so the printed piece stays dry." on={g.on} onChange={on => commit({ ...d, glass: on ? fitGlass(d) : { ...g, on } })} />
+    {g.on && <>
+      <p role="status">{fits ? `Fits. This piece has room for up to ${Math.floor(free - 2 * g.gap)} mm.` : free < 24 ? 'A straight container cannot get in here. Open up the neck, or choose another shape.' : `Too wide. This piece has room for ${Math.floor(free - 2 * g.gap)} mm.`}</p>
+      <Slider label="Container width" value={g.width} min={20} max={200} step={0.5} unit=" mm" onChange={width => set({ width }, 'w')} />
+      <Slider label="Container height" value={g.height} min={20} max={tall} unit=" mm" onChange={height => set({ height }, 'h')} />
+      <Slider label="Free space all round" value={g.gap} min={0.5} max={8} step={0.1} unit=" mm" home={1.5} onChange={gap => set({ gap }, 'g')} />
+      <button className="soft" onClick={() => commit({ ...d, glass: fitGlass(d) })}><Icon name="size" />Fit it to this piece</button>
+      <Title icon="print">No glass? Print the container</Title>
+      <Slider label="Container wall loops" value={g.loops} min={1} max={6} home={3} onChange={loops => set({ loops }, 'l')} />
+      <div className="pair"><span>Colour</span><Spools d={d} label="Container colour" value={g.slot} onPick={slot => set({ slot })} /></div>
+      {stop && <ul className="notes"><li className="stop">Too narrow to print: the Nexify logo needs a base about 40 mm wide.</li></ul>}
+      <button className="main" disabled={busy || stop} onClick={() => onSave(bambu ? '3mf' : 'gcode', true)}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save container G-code'}</button>
+      <Tips items={['It is a separate file, and carries the logo too.', 'Fill it and leave it overnight on a tray before you trust it with water.', 'PETG and 3 or more loops hold water best.']} />
+    </>}
+  </>
+}
+
+export function ShapeStep({ d, say, busy, onSave }: { d: Design; say: (s: string) => void; busy: boolean; onSave: Save }) {
   const s = d.shape, bed = PRINTERS[d.print.printer].bed
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
@@ -67,12 +91,13 @@ export function ShapeStep({ d, say }: { d: Design; say: (s: string) => void }) {
     <Title icon="pen">Make it your own</Title>
     <More groups={[
       { id: 'raised', icon: 'raised', label: 'Raised forms', hint: 'Pillows, petals, words, faces', now: s.puff === 'none' ? '' : PUFFS[s.puff].label, body: <Raised d={d} say={say} /> },
+      { id: 'glass', icon: 'glass', label: 'Container inside', hint: 'For a glass, or print your own', now: d.glass.on ? `${d.glass.width} mm` : '', body: <GlassInside d={d} busy={busy} onSave={onSave} /> },
       { id: 'draw', icon: 'pen', label: 'Draw the side', hint: 'Drag the outline by hand', body: <><p>Drag the beads to pull the outline in or out.</p><ProfileEditor shape={s} onChange={pts => patch('shape', { pts }, 'pts')} /></> },
       { id: 'curve', icon: 'curve', label: 'Curves', hint: 'Foot, top, waist, lip, bulges', body: rows('shape', s, [
         pct('foot', 'Foot', 0.4, 1.6, 1), pct('top', 'Top', 0.4, 1.6, 1), pct('bellyPos', 'Belly height', 0.1, 0.9, 0.4), pct('neck', 'Waist', 0, 0.5), pct('neckPos', 'Waist height', 0.1, 0.95, 0.75),
         pct('flare', 'Lip flare', -0.3, 0.6), ['bulges', 'Bulges', 0, 8, 1, '', 1, 0], pct('bulgeDepth', 'Bulge depth', 0.02, 0.4, 0.12)]) },
       { id: 'cross', icon: 'above', label: 'Shape from above', hint: 'Petals, flat sides, oval', body: rows('shape', s, [
-        ['lobes', 'Petals', 0, 16, 1, '', 1, 0], pct('lobeDepth', 'Petal depth', 0, 0.35, 0.12), pct('lobeSharp', 'Petal point', 0, 1), pct('lobeFade', 'Petals towards the top', -1, 1), ['sides', 'Flat sides', 0, 8, 1, '', 1, 0], pct('soft', 'Corner softness', 0.1, 0.9, 0.3), pct('oval', 'Oval', -0.35, 0.35)]) },
+        ['lobes', 'Petals', 0, 16, 1, '', 1, 0], pct('lobeDepth', 'Petal depth', 0, 0.35, 0.12), pct('lobeSharp', 'Petal point', 0, 1), pct('lobeFade', 'Petals towards the top', -1, 1), ['sides', 'Flat sides', 0, 8, 1, '', 1, 0], pct('soft', 'Corner softness', 0.1, 0.9, 0.3), pct('sideFade', 'Flat sides towards the top', -1, 1), pct('oval', 'Oval', -0.35, 0.35)]) },
       { id: 'ribs', icon: 'ribs', label: 'Grooves', hint: 'Upright or spiral channels', now: s.ribs ? String(s.ribs) : '', body: rows('shape', s, [['ribs', 'Grooves', 0, 60, 1, '', 1, 0], ['ribDepth', 'Groove depth', 0, 6, 0.1, ' mm', 1, 1.5], ['ribTurn', 'Groove spiral', -360, 360, 1, '°', 1, 0]]) },
       { id: 'move', icon: 'move', label: 'Movement', hint: 'Lean, bend, sway, wobble', body: rows('shape', s, [
         ['swing', 'Twist back and forth', 0, 60, 1, '°', 1, 0], ['swingCount', 'Times', 0.5, 6, 0.5, '', 1, 2],
@@ -89,6 +114,7 @@ export function StitchStep({ d }: { d: Design }) {
     <Title icon="stitch">Stitch</Title>
     <Choice label="Stitch" value={s.type} options={STITCHES.map(([id, label]) => ({ id, label, art: <StitchArt type={id} width={s.width} /> }))} onPick={type => patch('stitch', type === 'line' ? { type, extra: s.extra || 0.6, out: Math.min(s.out, Math.round(d.print.lw * 7) / 10), count: Math.max(s.count, 140), tall: 1, drift: 0 } : { type })} />
     {takesTurns(d.color.mode) && s.type !== 'line' && <Toggle label="Stitch both colours" note="The second colour fills in wherever the first one rests, like knitting with two yarns." on={s.both} onChange={both => patch('stitch', { both })} />}
+    {takesTurns(d.color.mode) && s.type !== 'line' && <>{rows('stitch', s, [pct('sides', 'A colour on each side', 0, 1)])}{s.sides > 0 && <Tips items={['Each cord shows one colour from the left and the other from the right.', 'Walk around the piece and it changes colour.']} />}</>}
     <Title icon="size">Size and spacing</Title>
     {rows('stitch', s, [['out', 'How far out', 0, 8, 0.1, ' mm'], ['count', 'How many around', 12, 240, 1], ['tall', 'How tall', 1, 12, 1, ' layers', 1, 3], ['drift', 'Shift each row', 0, 1, 0.01, '%', 100, 0] as Row, pct('extra', 'Extra plastic outside', 0, 1.5)])}
     {s.extra > 0 && <Tips items={[`The line swells up to ${(d.print.lw * (1 + s.extra)).toFixed(2)} mm wide where it comes out.`, 'That gives the soft shading.']} />}
@@ -96,6 +122,7 @@ export function StitchStep({ d }: { d: Design }) {
     <More groups={[
       { id: 'form', icon: 'form', label: 'Stitch form', hint: 'Fullness and sideways lean', body: <>{rows('stitch', s, [pct('width', 'Fullness', 0.2, 0.94, 0.75), ['slant', 'Sideways lean', -1.5, 1.5, 0.05, '', 1, 0]])}
         <Toggle label="Turn the lean each row" note="With some sideways lean, this looks knitted." on={s.flip} onChange={flip => patch('stitch', { flip })} /></> },
+      { id: 'sway', icon: 'move', label: 'Swaying cords', hint: 'Columns wind from side to side', now: s.sway ? 'On' : '', body: rows('stitch', s, [['sway', 'Sway', -12, 12, 0.1, ' stitches', 1, 0], ['swayCount', 'Sways up the piece', 0.5, 6, 0.5, '', 1, 1]]) },
       { id: 'vary', icon: 'vary', label: 'Long and short', hint: 'Change the length up the piece', body: rows('stitch', s, [pct('grow', 'Longer towards the top', -1, 1), pct('swell', 'Swell in waves', 0, 1), ['swellCount', 'Swells', 1, 12, 1, '', 1, 3], pct('alt', 'Every other one shorter', 0, 1), pct('jitter', 'Uneven, by chance', 0, 1)]) },
       { id: 'up', icon: 'wave', label: 'Up and down', hint: 'The nozzle rises and falls', now: s.lift ? `${s.lift} mm` : '', body: <><p>The nozzle rises and falls while it goes round. Weavex keeps it clear of the layer below.</p>{rows('stitch', s, [['lift', 'Lift', 0, 6, 0.1, ' mm', 1, 0], ['liftCount', 'Waves around', 1, 24, 1]])}
         <Toggle label="Wavy rim" note="Keeps the waves right up to the top edge." on={s.wavyRim} onChange={wavyRim => patch('stitch', { wavyRim })} /></> },
@@ -244,6 +271,7 @@ export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath
   return <>
     {s && <dl><div><dt><Icon name="clock" />Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt><Icon name="loops" />Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt><Icon name="colour" />Colour changes</dt><dd>{s.changes}</dd></div></dl>}
     {!!s?.warnings.length && <ul className="notes">{s.warnings.map(w => <li key={w.text} className={w.level}>{w.text}</li>)}</ul>}
+    {!!s && !s.logo && <button className="soft" onClick={() => patch('shape', { width: Math.min(PRINTERS[p.printer].bed[0] - 10, Math.ceil(d.shape.width * s.widen * 1.03)) })}><Icon name="size" />Make room for the logo</button>}
     <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
     {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
     <Title icon="print">Printer settings</Title>
@@ -262,7 +290,8 @@ export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath
         <Tips items={[`Kept for the ${PRINTERS[p.printer].name}.`, 'Raise them only if your nozzle and hot end can do more.']} />
         <Slider label={`Most plastic for ${p.material}`} value={p.flow} min={1} max={40} step={0.5} unit=" mm³/s" home={usual.flow} onChange={flow => limit(`${p.material}.flow`, flow, { flow })} />
         <Slider label="Widest line allowed" value={p.wide} min={1} max={3} step={0.05} scale={100} unit="% of nozzle" home={2} onChange={wide => limit('wide', wide, { wide, lw: Math.min(p.lw, two(p.tip * wide)) })} /></> },
-      { id: 'base', icon: 'base', label: 'Base', hint: 'Floor, brim, wipe tower', now: p.brim ? `${p.brim} brim` : '', body: <>{rows('print', p, [['floor', 'Solid floor layers', 0, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
+      { id: 'base', icon: 'base', label: 'Base', hint: 'Floor, brim, wipe tower', now: p.brim ? `${p.brim} brim` : '', body: <>{rows('print', p, [['floor', 'Solid floor layers', 4, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
+        {!!s?.logo && <Tips items={[`The Nexify logo is pressed into the lowest 2 layers, ${Math.round(s.logo)} mm wide.`, 'It grows with the foot, from 30 to 50 mm.', 'Tap Under beside the piece to see it.']} />}
         <Toggle label="Wipe tower" note="Cleans the nozzle beside the piece when colours change often." on={p.tower} onChange={tower => patch('print', { tower })} /></> },
     ]} />
     <Tips items={['This is new machine code: watch the first print.', 'Stay near the power switch.']} />

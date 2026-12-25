@@ -20,7 +20,7 @@ export const toJSON = (d: Design) => ({
 export function fromJSON(raw: any): Design {
   if (!raw || raw.v !== 1 || !raw.shape || !raw.stitch) throw new Error('This file is not a Weavex design.')
   const d = defaultDesign() as any
-  for (const part of ['shape', 'stitch', 'pattern', 'color', 'print'] as const) for (const k in d[part]) {
+  for (const part of ['shape', 'stitch', 'pattern', 'color', 'print', 'glass'] as const) for (const k in d[part]) {
     const v = raw[part]?.[k], was = d[part][k]
     if (typeof v === typeof was && was !== null && !Array.isArray(was) && (typeof v !== 'number' || Number.isFinite(v))) d[part][k] = v
   }
@@ -37,10 +37,13 @@ export function fromJSON(raw: any): Design {
   S.puffPic = picture(raw.shape.puffPic)
   d.stitch.count = clamp(Math.round(d.stitch.count), 6, 400); d.stitch.every = clamp(Math.round(d.stitch.every), 1, 12); d.stitch.tall = clamp(Math.round(d.stitch.tall), 1, 20)
   d.stitch.extra = clamp(d.stitch.extra, 0, 1.5)
+  d.stitch.sides = clamp(d.stitch.sides, 0, 1); d.stitch.sway = clamp(d.stitch.sway, -12, 12); d.stitch.swayCount = clamp(d.stitch.swayCount, 0.5, 6); S.sideFade = clamp(S.sideFade, -1, 1)
+  const G = d.glass
+  G.width = clamp(G.width, 20, 300); G.height = clamp(G.height, 20, 476); G.gap = clamp(G.gap, 0, 10); G.loops = clamp(Math.round(G.loops), 1, 6); G.slot = clamp(Math.round(G.slot), 0, 3)
   d.pattern.size = clamp(d.pattern.size, 1, 60)
   const P = d.print
   P.tip = clamp(P.tip, 0.2, 1.2); P.wide = clamp(P.wide, 1, 3); P.flow = clamp(P.flow, 1, 60)
-  P.lh = clamp(P.lh, 0.06, P.tip * 0.8); P.lw = clamp(P.lw, P.tip, P.tip * P.wide); P.speed = clamp(P.speed, 5, 200); P.floor = clamp(Math.round(P.floor), 0, 12); P.brim = clamp(Math.round(P.brim), 0, 20)
+  P.lh = clamp(P.lh, 0.06, P.tip * 0.8); P.lw = clamp(P.lw, P.tip, P.tip * P.wide); P.speed = clamp(P.speed, 5, 200); P.floor = clamp(Math.round(P.floor), 4, 12); P.brim = clamp(Math.round(P.brim), 0, 20)
   P.loops = clamp(Math.round(raw.print?.liner === true ? 2 : P.loops), 1, 6) // 'liner' was the old name for one extra loop
   P.nozzle = clamp(P.nozzle, 180, 270); P.bed = clamp(P.bed, 0, 90)
   const def = defaultDesign()

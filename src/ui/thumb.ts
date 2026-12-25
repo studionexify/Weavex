@@ -28,7 +28,7 @@ export function paintThumb(d: Design): HTMLCanvasElement {
         const a = (i + 1) % m, dx = o[2 * a] - o[2 * i], dy = o[2 * a + 1] - o[2 * i + 1], l = Math.hypot(dx, dy) || 1, nx = dy / l, ny = -dx / l
         if (ny < 0.03 !== front) continue
         const lean = (((o[2 * i] - was[2 * i]) * nx + (o[2 * i + 1] - was[2 * i + 1]) * ny) * rows) / S.height
-        const u = placeAround(q, i / m, loops.length), s = front ? patternAt(d.pattern, u, t, Math.floor(u * cols), Math.floor(t * up), cols, Math.round(up), aspect) : 0
+        const u = placeAround(q, i / m, loops.length) , side = turns && d.stitch.sides > 0, s = side ? smooth(-0.7, 0.7, nx) : front ? patternAt(d.pattern, u, t, Math.floor(u * cols), Math.floor(t * up), cols, Math.round(up), aspect) : 0
         const light = front ? clamp(0.72 - 0.42 * nx - 0.12 * ny - 0.42 * lean, 0.3, 1.25) * (turns ? 1 : 0.8 + 0.2 * s) : 0.5
         const mix = turns ? s : 1, [r, gg, b] = tone.map((x, e) => clamp(lerp(pal[C.b][e], x, mix) * light, 0, 255) | 0)
         g.fillStyle = `rgb(${r},${gg},${b})`

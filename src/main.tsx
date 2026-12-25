@@ -6,6 +6,7 @@ import type { Answer, Ask } from './engine/worker.ts'
 import { PRINTERS } from './engine/printers.ts'
 import { fromJSON, toJSON } from './engine/project.ts'
 import { profile } from './engine/shape.ts'
+import { liner } from './engine/glass.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
 import { boxed, save3mf, saveGcode, saveProject } from './export.ts'
@@ -69,6 +70,7 @@ function App() {
   useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette])
   useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting])
   useEffect(() => { view.current?.show(upto) }, [upto, path])
+  useEffect(() => { view.current?.setGlass(d.glass.on && upto >= 1 ? d.glass : null, Math.max(4, d.print.floor) * d.print.lh) }, [d.glass, d.print.floor, d.print.lh, upto])
   useEffect(() => { const b = step === 'layers' && d.bands.find(x => x.id === band); view.current?.setFocus(b ? [b.from, b.to] : null) }, [step, band, d.bands])
   useEffect(() => { view.current?.setBed(step === 'print' ? [PRINTERS[d.print.printer].bed[0], PRINTERS[d.print.printer].bed[1]] : null, path?.stats.box) }, [step, d.print.printer, path])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => say(''), 5000); return () => clearTimeout(t) }, [toast])
@@ -106,10 +108,10 @@ function App() {
   }, [painting, brush.tool, brush.size])
 
   const attempt = async (f: () => Promise<unknown>, done: string) => { try { if (await f() !== false) say(done) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
-  const save = async (kind: 'gcode' | '3mf') => {
+  const save = async (kind: 'gcode' | '3mf', inside = false) => {
     setBusy(true)
     await attempt(async () => {
-      const design = current(), a = await gcode(design)
+      const design = inside ? liner(current()) : current(), a = await gcode(design)
       return kind === '3mf' ? save3mf(design, a.text, a.stats, await view.current!.photo()) : saveGcode(design, a.text)
     }, boxed && kind === 'gcode' ? 'Saved. Unzip it to get the .gcode file.' : 'Saved.')
     setBusy(false)
@@ -120,7 +122,7 @@ function App() {
   const reset = () => {
     const now = current(), b = defaultDesign()
     commit({
-      shape: { ...now, shape: b.shape, print: { ...now.print, loops: b.print.loops } }, stitch: { ...now, stitch: b.stitch }, pattern: { ...now, pattern: b.pattern },
+      shape: { ...now, shape: b.shape, glass: b.glass, print: { ...now.print, loops: b.print.loops } }, stitch: { ...now, stitch: b.stitch }, pattern: { ...now, pattern: b.pattern },
       colour: { ...now, color: PRINTERS[now.print.printer].multi ? b.color : { ...b.color, mode: 'solid' as const } }, layers: { ...now, bands: [] }, print: { ...now, print: freshPrint(now.print) },
     }[step!])
     setBrush({ ...brush, on: false }); setBand(null); setResets(resets + 1); say(`${tab![1]} is reset. Undo brings your settings back.`)
@@ -160,7 +162,7 @@ function App() {
       <div className="head"><Icon name={tab[0]} /><h2>{tab[1]}<small>{tab[2]}</small></h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
-      {step === 'shape' && <ShapeStep d={d} say={say} />}
+      {step === 'shape' && <ShapeStep d={d} say={say} busy={busy} onSave={save} />}
       {step === 'stitch' && <StitchStep d={d} />}
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
       {step === 'colour' && <ColorStep d={d} />}
@@ -172,7 +174,7 @@ function App() {
       <button aria-label={playing ? 'Pause' : 'Watch it print'} title={playing ? 'Pause' : 'Watch it print'} onClick={() => setPlaying(!playing)}><Icon name={playing ? 'pause' : 'play'} /></button>
       <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
       <output>{layer}</output>
-      {(['home', 'side', 'top'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top' }[v]}</button>)}
+      {(['home', 'side', 'top', 'under'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}
     </div>
     <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label]) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><Icon name={id} />{label}</button>)}</footer>
     <p className="toast" role="status">{toast}</p>

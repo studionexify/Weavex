@@ -3,6 +3,8 @@ import { outlines, placeAround, profile, steepest } from './shape.ts'
 import { relief } from './relief.ts'
 import { patternAt } from './pattern.ts'
 import { PRINTERS, heat } from './printers.ts'
+import { LOGO_MIN, around, placeLogo } from './logo.ts'
+import { room as glassRoom } from './glass.ts'
 
 const TAU = Math.PI * 2
 const frac = (x: number) => x - Math.floor(x)
@@ -27,6 +29,8 @@ export interface Stats {
   box: [number, number, number, number]; top: number
   /** Widest reach of the piece itself, without the wipe tower. */
   reach: number
+  /** Width of the logo underneath in mm, 0 if no foot can hold it, and how many times wider the piece must be then. */
+  logo: number; widen: number
   warnings: { level: 'stop' | 'care'; text: string }[]
 }
 
@@ -50,6 +54,10 @@ export function stitchPoints(type: StitchType, width: number): [number, number][
     case 'twin': return n(14, t => [t, t < 0.6 ? Math.sin((t / 0.6) * Math.PI) ** 0.8 : (0.35 + 0.5 * width) * Math.sin(((t - 0.6) / 0.4) * Math.PI) ** 0.8])
     case 'arch': { const w = clamp(width, 0.3, 0.94), a = (1 - w) / 2; return [[0, 0], ...Array.from({ length: 9 }, (_, i): [number, number] => { const x = i / 8; return [a + w * x, (1 - Math.abs(2 * x - 1)) ** 0.6] })] }
     case 'line': return [[0, 1]] // one point per stitch, so the push swells and sinks softly
+    case 'curl': { const r = 0.14 + 0.16 * clamp(width, 0.2, 0.94); return [[0, 0], [0.4, 0.2], ...Array.from({ length: 11 }, (_, i): [number, number] => { const a = -Math.PI / 2 + (i / 10) * TAU; return [0.5 + r * Math.cos(a), 0.72 + 0.28 * Math.sin(a)] }), [0.6, 0.2]] }
+    case 'cup': return n(9, t => [t, (1 - Math.abs(2 * t - 1)) ** (1 + 2.5 * clamp(width, 0.1, 1))])
+    case 'fringe': return [[0, 0], [0.12, 1], [0.24, 0], [0.37, 0.5], [0.5, 0], [0.63, 0.5], [0.76, 0], [0.88, 0.5 + 0.4 * width]]
+    case 'stair': return [[0, 0], [0.18, 0], [0.18, 0.5], [0.36, 0.5], [0.36, 1], [0.64, 1], [0.64, 0.5], [0.82, 0.5], [0.82, 0]]
     case 'loop': return n(14, t => [t + ((1.2 + width * 2.4) / TAU) * Math.sin(TAU * t), 0.5 - 0.5 * Math.cos(TAU * t)])
   }
 }
@@ -92,19 +100,22 @@ class Points {
   travel() { if (this.n) this.meta[4 * (this.n - 1) + 2] = TRAVEL }
 }
 
-/** Even-odd zigzag fill of an outline. */
-function fill(p: Points, o: Float32Array, z: number, lw: number, angle: number, slot: number) {
-  const c = Math.cos(angle), s = Math.sin(angle), m = o.length / 2
-  const X = new Float32Array(m), Y = new Float32Array(m)
+/** Even-odd zigzag fill of an outline, around any holes in it. */
+function fill(p: Points, outlines: Float32Array[], z: number, lw: number, angle: number, slot: number, flow = 1) {
+  const c = Math.cos(angle), s = Math.sin(angle)
   let lo = Infinity, hi = -Infinity
-  for (let i = 0; i < m; i++) {
-    X[i] = o[2 * i] * c + o[2 * i + 1] * s; Y[i] = -o[2 * i] * s + o[2 * i + 1] * c
-    lo = Math.min(lo, Y[i]); hi = Math.max(hi, Y[i])
-  }
+  const turned = outlines.map(o => {
+    const m = o.length / 2, X = new Float32Array(m), Y = new Float32Array(m)
+    for (let i = 0; i < m; i++) {
+      X[i] = o[2 * i] * c + o[2 * i + 1] * s; Y[i] = -o[2 * i] * s + o[2 * i + 1] * c
+      lo = Math.min(lo, Y[i]); hi = Math.max(hi, Y[i])
+    }
+    return { m, X, Y }
+  })
   let flip = false
   for (let y = lo + lw * 0.9; y < hi - lw * 0.5; y += lw) {
     const cut: number[] = []
-    for (let i = 0, j = m - 1; i < m; j = i++) if ((Y[i] > y) !== (Y[j] > y)) cut.push(X[j] + ((y - Y[j]) / (Y[i] - Y[j])) * (X[i] - X[j]))
+    for (const { m, X, Y } of turned) for (let i = 0, j = m - 1; i < m; j = i++) if ((Y[i] > y) !== (Y[j] > y)) cut.push(X[j] + ((y - Y[j]) / (Y[i] - Y[j])) * (X[i] - X[j]))
     cut.sort((a, b) => a - b)
     if (flip) cut.reverse()
     for (let i = 0; i + 1 < cut.length; i += 2) {
@@ -112,19 +123,29 @@ function fill(p: Points, o: Float32Array, z: number, lw: number, angle: number, 
       if ((b - a) * dir < lw) continue
       const last = p.n - 1, ax = a * c - y * s, ay = a * s + y * c
       if (last >= 0 && Math.hypot(p.pos[3 * last] - ax, p.pos[3 * last + 1] - ay) > lw * 3.5) p.travel()
-      p.add(ax, ay, z, 0, 0, slot, 0, 1)
-      p.add(b * c - y * s, b * s + y * c, z, 0, 0, slot, 0, 1)
+      p.add(ax, ay, z, 0, 0, slot, 0, flow)
+      p.add(b * c - y * s, b * s + y * c, z, 0, 0, slot, 0, flow)
     }
     flip = !flip
   }
   p.travel()
 }
 
+/** The finest line this nozzle lays well, used around the logo. */
+const thinLine = (P: Design['print']) => Math.min(P.lw, P.tip * 1.1)
+/** Clear space the logo needs inside the edge of the foot: the wall, a line round the logo, and a little air. */
+const logoMargin = (P: Design['print']) => P.lw + thinLine(P) + 0.6
+export const logoSpot = ({ shape, print }: Pick<Design, 'shape' | 'print'>) => placeLogo(outlines(shape, print.lh / 2 / shape.height), logoMargin(print))
+
 export function makePath(d: Design): Toolpath {
   const { shape: S, stitch: T, print: P } = d
   const printer = PRINTERS[P.printer], lh = P.lh, lw = P.lw
   const L = Math.max(4, Math.round(S.height / lh)), H = L * lh
-  const floor = Math.min(P.floor, L - 2)
+  const floor = Math.min(Math.max(4, P.floor), L - 2)
+  // the lowest two layers leave the logo out, in a line as fine as the nozzle allows, and the ones above close it
+  const thin = thinLine(P), thinFlow = beadArea(thin, lh) / beadArea(lw, lh), margin = logoMargin(P), logo = logoSpot(d), mark = logo.fits ? around(logo.width, thin / 2) : []
+  const lc = Math.cos(logo.angle), ls = Math.sin(logo.angle)
+  for (const o of mark) for (let i = 0; i < o.length; i += 2) { const x = o[i], y = o[i + 1]; o[i] = logo.x + x * lc - y * ls; o[i + 1] = logo.y + x * ls + y * lc }
   const slots = layerSlots(d, L)
   const p = new Points(), layerStart = new Uint32Array(L + 1)
   const turns = takesTurns(d.color.mode), every = turns ? 2 : Math.max(1, T.every)
@@ -135,7 +156,7 @@ export function makePath(d: Design): Toolpath {
   let changes = 0
   for (let j = 1; j < L; j++) if (slots[j] !== slots[j - 1]) changes++
   // A spiral meets itself one layer higher, so it only has no join where every layer is alike. Everything else is made of level, closed rings.
-  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2 && !turns && !changes && !d.bands.length && tall === 1 && T.drift % 1 === 0 && !T.flip
+  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2 && !turns && !changes && !d.bands.length && tall === 1 && T.drift % 1 === 0 && !T.flip && !T.sway
   const tower = P.tower && changes > L / 4 && printer.multi
   let minPitch = Infinity
   const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
@@ -226,7 +247,9 @@ export function makePath(d: Design): Toolpath {
       if (j === 0) for (let i = P.brim; i >= 1; i--) ring(i * lw, z1, 1)
       if (j < floor) {
         ring(0, z1, 1)
-        fill(p, o, z1, lw, j % 2 ? Math.PI / 4 : -Math.PI / 4, slot)
+        const holes = j < 2 && k === logo.foot ? mark : [], angle = j % 2 ? Math.PI / 4 : -Math.PI / 4
+        for (const h of holes) { for (let i = 0; i <= h.length; i += 2) p.add(h[i % h.length], h[(i + 1) % h.length], z1, 0, 0, slot, 0, thinFlow); p.travel() }
+        if (holes.length) fill(p, [o, ...holes], z1, thin, angle, slot, thinFlow); else fill(p, [o], z1, lw, angle, slot)
         continue
       }
 
@@ -242,7 +265,7 @@ export function makePath(d: Design): Toolpath {
       for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92)
       // narrow at the split, so the pattern runs straight on from the body, then wider
       const apart = Math.min(S.necks > 1 ? Math.abs(z1 - S.neckAt * S.height) : Infinity, S.legs > 1 ? Math.abs(z1 - S.legAt * S.height) : Infinity), meltWide = 0.22 * clamp(apart / 25, 0.03, 1)
-      const cols = loops.length > 1 ? T.count : N, shift = frac(row * T.drift) / N, first = Math.floor(begin * N), open = p.n
+      const cols = loops.length > 1 ? T.count : N, shift = (frac(row * T.drift) + T.sway * Math.sin(TAU * T.swayCount * t) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N, first = Math.floor(begin * N), open = p.n
       for (let c = 0; c < N; c++) {
         const col = (first + c) % N, mid = shift + (col + 0.5) / N, su = frac(mid)
         const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(d.pattern, u, spiral ? t + (c + 0.5) / N / L : t, Math.floor(u * cols), row, cols, rows, aspect)
@@ -252,7 +275,7 @@ export function makePath(d: Design): Toolpath {
         // inside a crease the stitches fan in towards each other, so they stop before they touch
         const fold = bend(shift + (col - 0.5) / N, shift + (col + 1.5) / N) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
         const reachOut = out * (1 - T.jitter * hash(col + k * N, row, S.seed)) * (col % 2 ? 1 - T.alt : 1)
-        const both = T.both || type === 'line', push = second ? (both ? 1 : 0.5) * (1 - strength) : on ? strength : 0
+        const both = T.both || type === 'line' || T.sides > 0, push = second ? (T.sides ? strength : (both ? 1 : 0.5) * (1 - strength)) : on ? strength : 0
         // creases are drawn darker
         const deep = puffs && loops.length === 1 ? 0.3 + 0.7 * clamp(relief(S, (corner(mid) / m) * TAU, t) / (S.puffOut * 0.8), 0, 1) : 1
         let most = Math.min(reachOut, free)
@@ -284,7 +307,7 @@ export function makePath(d: Design): Toolpath {
 
   return {
     pos: p.pos.slice(0, 3 * p.n), meta: p.meta.slice(0, 4 * p.n), flow: p.flow.slice(0, p.n), count: p.n, layerStart, layerSlot: slots,
-    stats: measure(d, p, slots, { changes, spiral, box, reach, top: H + liftMax, L, minPitch, lift: liftMax }),
+    stats: measure(d, p, slots, { changes, spiral, box, reach, top: H + liftMax, L, minPitch, lift: liftMax, logo: logo.fits ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin) }),
   }
 }
 
@@ -313,7 +336,7 @@ export const beadArea = (lw: number, lh: number) => (lw - lh) * lh + Math.PI * (
 /** Print speed that keeps even the fattest line under the flow limit, mm/s. */
 export const pace = (d: Design) => Math.min(d.print.speed, d.print.flow / (beadArea(d.print.lw, d.print.lh) * (1 + d.stitch.extra)))
 
-function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; spiral: boolean; box: Stats['box']; reach: number; top: number; L: number; minPitch: number; lift: number }): Stats {
+function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; spiral: boolean; box: Stats['box']; reach: number; top: number; L: number; minPitch: number; lift: number; logo: number; widen: number }): Stats {
   const P = d.print, S = d.shape, mat = MATERIALS[P.material], printer = PRINTERS[P.printer], area = beadArea(P.lw, P.lh)
   const speed = pace(d), grams = [0, 0, 0, 0]
   let seconds = 0
@@ -332,6 +355,11 @@ function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; 
   else if (m.changes && !printer.multi) care(`The ${printer.name} will pause ${m.changes} times for you to swap the filament.`)
   if (new Set(slots).size > printer.slots && printer.multi) stop(`The ${printer.name} holds ${printer.slots} colours.`)
   if (m.changes > 40 && printer.changeSeconds > 60) care(`${m.changes} colour changes add about ${Math.round((m.changes * printer.changeSeconds) / 3600)} hours here. The Snapmaker U1 is much faster at this.`)
+  if (!m.logo) stop(`The foot is too small for the Nexify logo, which is at least ${LOGO_MIN} mm wide. Make the piece about ${Math.ceil(S.width * m.widen * 1.03)} mm wide.`)
+  if (d.glass.on) {
+    const r = glassRoom(d), need = d.glass.width + 2 * d.glass.gap
+    if (r.width < need) care(`The glass needs ${Math.round(need)} mm, but only ${Math.floor(r.width)} mm is free at ${Math.round(r.at)} mm up. Use a narrower glass, or a wider piece.`)
+  }
   const st = steepest(S)
   if (st.angle > 62) stop(`The wall leans ${Math.round(st.angle)}° at ${Math.round(st.at * S.height)} mm up, so it would fall in. Soften the curve there.`)
   else if (st.angle > 50) care(`The wall leans ${Math.round(st.angle)}° at ${Math.round(st.at * S.height)} mm up. Expect some droop.`)
@@ -344,5 +372,5 @@ function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; 
   if (d.stitch.type === 'line' && takesTurns(d.color.mode) && d.stitch.out > P.lw * 0.75) care(`The smooth line moves ${d.stitch.out.toFixed(1)} mm between layers, so a ${P.lw.toFixed(2)} mm line barely rests on the one below. Keep "How far out" under ${(P.lw * 0.75).toFixed(1)} mm.`)
   if (d.stitch.out > 5 && d.stitch.type !== 'plain') care('Stitches this long will droop. That can look good, but test a short piece first.')
   if (S.legs > 1 && !P.brim) care('Separate legs hold the bed better with a brim.')
-  return { layers: m.L, seconds, changes: m.changes, grams, spiral: m.spiral, box: m.box, reach: m.reach, top: m.top, warnings }
+  return { layers: m.L, seconds, changes: m.changes, grams, spiral: m.spiral, box: m.box, reach: m.reach, top: m.top, logo: m.logo, widen: m.widen, warnings }
 }

@@ -19,6 +19,8 @@ npm run build  # one self-contained dist/index.html
 | `fields.ts` | The library of pattern drawings |
 | `relief.ts` | Raised forms on the wall, eased so every layer rests on the one below |
 | `pattern.ts` | Where stitches appear: ready-made patterns, picture, hand painting |
+| `logo.ts` | The Nexify logo as print lines. It is left out of the lowest two floor layers of every piece, 30 to 50 mm wide |
+| `glass.ts` | Room for a container inside, and the container as a printable design |
 | `path.ts` | The nozzle path, layer by layer, plus time, weight and warnings |
 | `gcode.ts`, `template.ts` | Writes G-code, filling in the vendor templates in `src/machines` |
 | `printers.ts` | Bed sizes and limits |

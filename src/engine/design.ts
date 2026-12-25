@@ -1,7 +1,7 @@
-export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block' | 'spike' | 'shell' | 'twin' | 'arch' | 'line'
+export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block' | 'spike' | 'shell' | 'twin' | 'arch' | 'line' | 'curl' | 'cup' | 'fringe' | 'stair'
 export type PatternType = typeof PATTERN_GROUPS[number]['items'][number][0]
 export type PuffType = 'none' | 'pillows' | 'drops' | 'capsules' | 'belts' | 'bubbles' | 'quilt' | 'rope' | 'petals' | 'weave' | 'folds' | 'dimples' | 'studs' | 'rings' | 'pebbles' | 'hearts' | 'skull' | 'face' | 'picture'
-  | 'hexes' | 'bricks' | 'stars' | 'leaves' | 'shells' | 'waves' | 'arches' | 'spikes' | 'ripples' | 'columns' | 'crystal' | 'lattice' | 'blooms'
+  | 'hexes' | 'bricks' | 'stars' | 'leaves' | 'shells' | 'waves' | 'arches' | 'spikes' | 'ripples' | 'columns' | 'crystal' | 'lattice' | 'blooms' | 'drape' | 'grain' | 'pearls' | 'lozenge' | 'fins' | 'plait' | 'cushions' | 'ruffles'
 export type ColorMode = 'solid' | 'stripes' | 'duet' | 'blend' | 'mosaic' | 'sunset'
 export type PrinterId = 'u1' | 'a1' | 'p1s' | 'n4m'
 export type Material = 'PLA' | 'PETG' | 'TPU'
@@ -15,6 +15,8 @@ export interface Shape {
   sides: number; soft: number; lobes: number; lobeDepth: number; oval: number
   /** 0 round petals, 1 pointed. lobeFade: 1 petals only at the top, -1 only at the foot. */
   lobeSharp: number; lobeFade: number
+  /** The same for flat sides, so a square foot can turn into a round top. */
+  sideFade: number
   /** Fine grooves; depth in mm, ribTurn in degrees from foot to top. */
   ribs: number; ribDepth: number; ribTurn: number
   /** Twist that goes back and forth, in degrees. */
@@ -41,6 +43,10 @@ export interface Stitch {
   both: boolean
   /** Extra plastic where a line is pushed out, so it swells: 0.5 is half as much again. */
   extra: number
+  /** In two-tone, how far the two colours stand beside each other, 0..1 stitch, so each side of a cord shows its own colour. */
+  sides: number
+  /** Columns that sway from side to side on their way up: how many stitches wide, and how often. */
+  sway: number; swayCount: number
 }
 export interface Pattern {
   type: PatternType; density: number; size: number; fade: number; angle: number; seed: number; invert: boolean
@@ -67,8 +73,10 @@ export interface Print {
   /** Limits the user set, kept per printer: 'n4m.tip', 'n4m.wide', 'n4m.PLA.flow'. */
   machines: Record<string, number>
 }
+/** A straight container that stands inside. Width is its outside in mm, gap the free space all round. Loops and slot are for printing one. */
+export interface Glass { on: boolean; width: number; height: number; gap: number; loops: number; slot: number }
 export interface Design {
-  v: 1; name: string; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print
+  v: 1; name: string; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass
 }
 
 /** Paint grid: PAINT x PAINT cells, u across and height up. 0 untouched, 1 stitch, 2 no stitch. */
@@ -91,7 +99,7 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   star: { label: 'Star', set: { pts: [0.86, 0.94, 1, 1, 0.96, 0.92, 0.94], height: 170, width: 105, lobes: 5, lobeDepth: 0.16, lobeSharp: 0.8, twist: 50 } },
   fluted: { label: 'Fluted', set: { pts: [0.8, 0.95, 1, 0.96, 0.86, 0.78, 0.82], height: 180, width: 95, ribs: 24, ribDepth: 2.5, ribTurn: 40 } },
   gem: { label: 'Gem', set: { pts: [0.8, 0.92, 1, 1, 0.94, 0.86, 0.82], height: 160, width: 110, sides: 6, soft: 0.1, swing: 22, swingCount: 1 } },
-  tripod: { label: 'Tripod', set: { pts: [0.92, 0.94, 0.97, 1, 0.94, 0.76, 0.7], height: 170, width: 120, legs: 3, legAt: 0.3 } },
+  tripod: { label: 'Tripod', set: { pts: [0.92, 0.94, 0.97, 1, 0.94, 0.76, 0.7], height: 180, width: 142, legs: 3, legAt: 0.3, legThick: 0.9 } },
   jar: { label: 'Jar', set: { pts: [0.86, 1, 1, 1, 1, 0.78, 0.9], height: 210, width: 100 } },
   lantern: { label: 'Lantern', set: { pts: [0.74, 0.98, 1, 1, 1, 0.98, 0.76], height: 170, width: 105 } },
   totem: { label: 'Totem', set: { pts: [0.94, 0.86, 0.78, 0.72, 0.92, 1, 0.82], height: 220, width: 110 } },
@@ -120,17 +128,26 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   shellform: { label: 'Sea shell', set: { pts: [0.56, 0.82, 0.98, 1, 0.92, 0.8, 0.76], height: 170, width: 115, lobes: 14, lobeDepth: 0.07, twist: 130, swing: 10 } },
   crystal: { label: 'Crystal', set: { pts: [0.7, 0.9, 1, 0.94, 0.84, 0.74, 0.62], height: 180, width: 105, sides: 5, soft: 0.05, twist: 70 } },
   trio: { label: 'Three necks', set: { pts: [0.8, 0.98, 1, 1, 1, 1, 1], height: 200, width: 130, necks: 3, neckAt: 0.5 } },
-  stool: { label: 'Four legs', set: { pts: [1, 1, 1, 0.98, 0.9, 0.84, 0.86], height: 170, width: 130, legs: 4, legAt: 0.32 } },
+  stool: { label: 'Four legs', set: { pts: [1, 1, 1, 0.98, 0.9, 0.84, 0.86], height: 180, width: 142, legs: 4, legAt: 0.32, legThick: 0.9 } },
   candelabra: { label: 'Five necks', set: { pts: [0.7, 0.9, 1, 1, 1, 1, 1], height: 190, width: 150, necks: 5, neckAt: 0.5, neckThick: 0.6 } },
-  walker: { label: 'Legs and necks', set: { pts: [1, 1, 1, 0.98, 0.98, 1, 1], height: 240, width: 90, legs: 3, legAt: 0.18, necks: 2, neckAt: 0.82 } },
+  walker: { label: 'Legs and necks', set: { pts: [1, 1, 1, 0.98, 0.98, 1, 1], height: 244, width: 131, legs: 3, legAt: 0.18, legThick: 0.9, necks: 2, neckAt: 0.82 } },
   egg: { label: 'Egg', set: { pts: [0.6, 0.88, 1, 0.98, 0.85, 0.66, 0.46], height: 150, width: 115 } },
+  spindle: { label: 'Spindle', set: { pts: [0.52, 0.66, 0.86, 1, 0.9, 0.62, 0.44], height: 240, width: 100 } },
+  plinth: { label: 'Square foot', set: { pts: [0.6, 0.68, 0.88, 1, 0.88, 0.6, 0.42], height: 240, width: 105, sides: 4, soft: 0.12, sideFade: -1 } },
+  diamond: { label: 'Diamond', set: { pts: [0.42, 0.67, 0.98, 0.93, 0.7, 0.52, 0.4], height: 210, width: 125 } },
+  pavilion: { label: 'Pavilion', set: { pts: [0.62, 0.62, 0.62, 0.62, 0.63, 0.74, 1], height: 220, width: 145, sides: 4, soft: 0.4, sideFade: 1 } },
+  obelisk: { label: 'Obelisk', set: { pts: [0.86, 0.94, 1, 1, 0.94, 0.84, 0.76], height: 230, width: 90, sides: 4, soft: 0.45, twist: 45 } },
+  monolith: { label: 'Monolith', set: { pts: [0.92, 0.98, 1, 1, 0.98, 0.94, 0.88], height: 210, width: 95, sides: 4, soft: 0.55 } },
+  lotus: { label: 'Lotus', set: { pts: [0.44, 0.7, 0.88, 0.9, 0.82, 0.84, 1], height: 180, width: 130, lobes: 8, lobeDepth: 0.1, lobeSharp: 0.5, lobeFade: 1 } },
+  swan: { label: 'Swan', set: { pts: [0.62, 0.94, 1, 0.72, 0.44, 0.36, 0.46], height: 240, width: 110 } },
+  corolla: { label: 'Corolla', set: { pts: [0.6, 0.56, 0.56, 0.58, 0.64, 0.8, 1], height: 190, width: 140, lobes: 5, lobeDepth: 0.13, lobeFade: 1, twist: 40 } },
   twins: { label: 'Two necks', set: { pts: [0.84, 0.98, 1, 0.98, 0.96, 0.96, 1], height: 190, width: 110, necks: 2, neckAt: 0.55 } },
 }
 
 export const neutralShape: Omit<Shape, 'preset' | 'pts' | 'height' | 'width'> = {
   foot: 1, top: 1, belly: 0, bellyPos: 0.4, neck: 0, neckPos: 0.75, flare: 0, bulges: 0, bulgeDepth: 0.12,
   sides: 0, soft: 0.3, lobes: 0, lobeDepth: 0.12, oval: 0, twist: 0, lean: 0, bend: 0, sway: 0,
-  lobeSharp: 0, lobeFade: 0, ribs: 0, ribDepth: 1.5, ribTurn: 0, swing: 0, swingCount: 2,
+  lobeSharp: 0, lobeFade: 0, sideFade: 0, ribs: 0, ribDepth: 1.5, ribTurn: 0, swing: 0, swingCount: 2,
   organic: 0, asym: 0, seed: 7,
   necks: 1, neckAt: 0.65, neckSpread: 0, neckThick: 0.7, legs: 1, legAt: 0.3, legSpread: 0, legThick: 0.7,
   puff: 'none', puffOut: 8, puffAround: 8, puffUp: 5, puffSize: 1, puffFull: 0.6, puffTurn: 0, puffMix: 0, puffEdge: 0.05, puffFade: 0, puffAt: 0.6, puffPic: null,
@@ -165,6 +182,14 @@ export const PUFFS: Record<PuffType, { label: string; set: Partial<Shape> }> = {
   crystal: { label: 'Crystal', set: { puffAround: 7, puffUp: 5, puffOut: 9 } },
   lattice: { label: 'Lattice', set: { puffAround: 8, puffUp: 6, puffOut: 5 } },
   blooms: { label: 'Blooms', set: { puffAround: 6, puffUp: 4, puffOut: 8 } },
+  drape: { label: 'Draped folds', set: { puffAround: 11, puffUp: 1, puffOut: 10, puffEdge: 0, puffFull: 0.7 } },
+  grain: { label: 'Wood grain', set: { puffAround: 9, puffUp: 5, puffOut: 5, puffEdge: 0, puffFull: 0.6 } },
+  pearls: { label: 'Pearls', set: { puffAround: 16, puffUp: 14, puffOut: 5, puffEdge: 0 } },
+  lozenge: { label: 'Scales', set: { puffAround: 20, puffUp: 20, puffOut: 4, puffEdge: 0, puffFull: 0.7 } },
+  fins: { label: 'Fins', set: { puffAround: 14, puffUp: 4, puffOut: 9, puffEdge: 0 } },
+  plait: { label: 'Plaits', set: { puffAround: 6, puffUp: 5, puffOut: 7, puffEdge: 0 } },
+  cushions: { label: 'Cushions', set: { puffAround: 16, puffUp: 12, puffOut: 5, puffEdge: 0 } },
+  ruffles: { label: 'Ruffles', set: { puffAround: 9, puffUp: 6, puffOut: 8, puffEdge: 0 } },
   hearts: { label: 'Hearts', set: { puffAround: 6, puffUp: 4, puffOut: 6 } },
   skull: { label: 'Skull', set: { puffAround: 1, puffOut: 13 } },
   face: { label: 'Face', set: { puffAround: 1, puffOut: 16 } },
@@ -183,13 +208,14 @@ export const defaultDesign = (): Design => ({
   v: 1,
   name: 'Sage scatter',
   shape: presetShape('cylinder'),
-  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6, wavyRim: false, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0 },
+  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6, wavyRim: false, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0, sides: 0, sway: 0, swayCount: 1 },
   pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
   color: {
     mode: 'duet', palette: ['#5f8f7b', '#f3ead2', '#c9472f', '#a89a3c'], a: 0, b: 1,
     stripes: [{ slot: 1, h: 40 }, { slot: 2, h: 8 }, { slot: 3, h: 6 }, { slot: 0, h: 10 }],
   },
   bands: [],
+  glass: { on: false, width: 60, height: 180, gap: 1.5, loops: 3, slot: 1 },
   print: {
     printer: 'u1', material: 'PLA', lh: 0.3, lw: 0.6, speed: 45, floor: 4,
     loops: 1, brim: 0, tower: true, nozzle: 220, bed: 65,
@@ -208,7 +234,7 @@ export function hash(x: number, y: number, seed: number) {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296
 }
 
-export const STITCHES: [StitchType, string][] = [['bead', 'Bead'], ['wave', 'Wave'], ['zigzag', 'Zigzag'], ['loop', 'Loop'], ['plain', 'Plain'], ['block', 'Block'], ['spike', 'Spike'], ['shell', 'Shell'], ['twin', 'Twin'], ['arch', 'Arch'], ['line', 'Smooth line']]
+export const STITCHES: [StitchType, string][] = [['bead', 'Bead'], ['wave', 'Wave'], ['zigzag', 'Zigzag'], ['loop', 'Loop'], ['plain', 'Plain'], ['block', 'Block'], ['spike', 'Spike'], ['shell', 'Shell'], ['twin', 'Twin'], ['arch', 'Arch'], ['line', 'Smooth line'], ['curl', 'Curl'], ['cup', 'Cups'], ['fringe', 'Fringe'], ['stair', 'Stair']]
 /** Layers take turns between a stitch colour and a background colour. */
 export const takesTurns = (m: ColorMode) => m === 'duet' || m === 'mosaic'
 export const PATTERN_GROUPS = [
@@ -226,6 +252,7 @@ export const PATTERN_GROUPS = [
 export const PATTERNS: (readonly [PatternType, string])[] = PATTERN_GROUPS.flatMap(g => [...g.items] as (readonly [PatternType, string])[])
 export const SHAPE_GROUPS = [
   { label: 'Vases', items: ['cylinder', 'classic', 'bottle', 'gourd', 'jar', 'amphora', 'trumpet', 'tulip', 'hourglass', 'goblet', 'moonjar', 'teardrop', 'flask', 'pitcher', 'reed', 'bulb'] },
+  { label: 'Tall and slender', items: ['spindle', 'plinth', 'diamond', 'pavilion', 'obelisk', 'monolith', 'swan', 'lotus', 'corolla'] },
   { label: 'Bowls and pots', items: ['bowl', 'planter', 'pebble', 'egg', 'pot', 'cup', 'dish', 'urn'] },
   { label: 'Lamps', items: ['shade', 'cone', 'lantern', 'mushroom', 'dome', 'pagoda', 'beehive', 'bell'] },
   { label: 'Bold', items: ['star', 'fluted', 'gem', 'totem', 'stack', 'clover', 'column', 'ribbon', 'cactus', 'tower', 'shellform', 'crystal'] },
@@ -234,6 +261,7 @@ export const SHAPE_GROUPS = [
 export const PUFF_GROUPS = [
   { label: 'Soft', items: ['none', 'pillows', 'bubbles', 'belts', 'drops', 'capsules', 'quilt', 'pebbles', 'dimples', 'columns', 'rings', 'petals'] },
   { label: 'Woven', items: ['weave', 'rope', 'folds', 'waves', 'lattice', 'bricks', 'hexes', 'arches'] },
+  { label: 'Flowing', items: ['drape', 'grain', 'pearls', 'lozenge', 'cushions', 'plait', 'ruffles', 'fins'] },
   { label: 'Sharp', items: ['studs', 'spikes', 'stars', 'crystal', 'leaves', 'shells', 'ripples', 'blooms'] },
   { label: 'Pictures', items: ['hearts', 'skull', 'face', 'picture'] },
 ] as const

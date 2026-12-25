@@ -10,7 +10,7 @@ import type { Toolpath } from './engine/path.ts'
 const vert = /* glsl */ `
 uniform vec2 size; uniform bool tower; uniform float extra; uniform float px;
 in vec3 a; in vec3 b; in vec4 ma; in vec4 mb;
-out float vx; out vec3 vN; out vec3 vE; out vec2 vUV; flat out int slot; out float push; flat out int piece; out vec3 world;
+out float vx; out vec3 vN; out vec3 vE; out vec2 vUV; flat out int slot; out float push; flat out int piece; flat out float rise; out vec3 world;
 void main() {
   slot = int(ma.z + .5);
   if (slot > 3 || (!tower && ma.y > 65534.5)) { gl_Position = vec4(2., 2., 2., 1.); return; }
@@ -27,14 +27,14 @@ void main() {
   float du = mb.x - ma.x;
   vUV = vec2(ma.x + (abs(du) > 32767. ? 0. : du * position.y), ma.y) / 65534.;
   piece = ma.y > 65534.5 ? 0 : 1;
-  push = mix(ma.w, mb.w, position.y) / 65535.;
+  push = mix(ma.w, mb.w, position.y) / 65535.; rise = mb.w - ma.w;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`
 const frag = /* glsl */ `
 precision highp float;
 uniform vec3 colors[4]; uniform vec2 focus; uniform bool focusOn; uniform bool pick; uniform sampler2D paint; uniform bool painting;
-uniform vec3 key; uniform vec4 duo; // two-tone: stitch colour, background colour, whether both stitch
-in float vx; in vec3 vN; in vec3 vE; in vec2 vUV; flat in int slot; in float push; flat in int piece; in vec3 world;
+uniform float hollowAt; uniform vec3 key; uniform vec4 duo; // two-tone: stitch colour, background colour, 1 if both stitch or 2 if they stand side by side
+in float vx; in vec3 vN; in vec3 vE; in vec2 vUV; flat in int slot; in float push; flat in int piece; flat in float rise; in vec3 world;
 out vec4 color;
 void main() {
   if (pick) {
@@ -47,15 +47,18 @@ void main() {
   vec3 n = normalize(vE * x + vN * up);
   vec3 c = colors[slot];
   // two colours in lines too thin to see would shimmer into rings, so from afar they blend by how far they come out
-  if (duo.w > .5 && (slot == int(duo.x) || slot == int(duo.y))) {
+  if (duo.z > 1.5) c = mix(c, colors[int(rise > 0. ? duo.x : duo.y)], far * .92); // the side of each cord that faces us
+  else if (duo.w > .5 && (slot == int(duo.x) || slot == int(duo.y))) {
     float s = slot == int(duo.x) ? push : 1. - push * (duo.z > .5 ? 1. : 2.);
     c = mix(c, mix(colors[int(duo.y)], colors[int(duo.x)], mix(duo.z > .5 ? .06 : .16, .95, clamp(s, 0., 1.))), far);
   }
-  float d = max(dot(n, key), 0.), sky = .5 + .5 * n.z;
+  bool under = cameraPosition.z < 0.; // seen from below, the light moves below too, and the logo's hollow lies in shade
+  float d = max(dot(n, under ? vec3(key.xy, -key.z) : key), 0.), sky = .5 + .5 * (under ? -n.z : n.z);
   float hollow = mix(mix(.42, 1., up), .86, far) * mix(mix(.66, 1.08, push), .95, duo.w * far);
   vec3 lit = c * (d * vec3(1.25, 1.17, 1.05) + mix(vec3(.3, .22, .24), vec3(.5, .5, .56), sky)) * hollow;
   float spec = pow(max(dot(n, normalize(key + vN)), 0.), 40.) * .13;
   lit += spec;
+  if (under && piece == 1 && world.z > hollowAt) lit *= .42;
   if (focusOn && (piece == 0 || vUV.y < focus.x || vUV.y > focus.y)) lit = mix(lit, vec3(.62, .5, .48), .78);
   if (painting && piece == 1) {
     float m = texture(paint, vUV).r * 255.;
@@ -74,6 +77,7 @@ export class Viewer {
   private table: THREE.Mesh; private shade: THREE.Mesh; private bed: THREE.LineSegments
   private pickTarget = new THREE.WebGLRenderTarget(1, 1)
   private paintTex = new THREE.DataTexture(new Uint8Array(PAINT * PAINT), PAINT, PAINT, THREE.RedFormat)
+  private glass = new THREE.Group()
   private dirty = true; private frame = 0; private height = 0; private radius = 0
   private goal: THREE.Vector3 | null = null
   private path?: Toolpath
@@ -97,7 +101,7 @@ export class Viewer {
       uniforms: {
         size: { value: new THREE.Vector2(0.6, 0.3) }, pick: { value: false }, px: { value: 800 }, tower: { value: false }, extra: { value: 0 },
         colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, focus: { value: new THREE.Vector2(0, 1) }, focusOn: { value: false },
-        paint: { value: this.paintTex }, painting: { value: false }, duo: { value: new THREE.Vector4() }, key: { value: new THREE.Vector3(-0.5, -0.62, 0.6).normalize() },
+        paint: { value: this.paintTex }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 }, key: { value: new THREE.Vector3(-0.5, -0.62, 0.6).normalize() },
       },
     })
     this.table = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96).rotateX(Math.PI / 2), [
@@ -110,7 +114,10 @@ export class Viewer {
     this.shade.position.z = -0.3
     this.bed = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8c4a4e, transparent: true, opacity: 0.4 }))
     this.bed.position.z = -0.1; this.bed.visible = false
-    this.scene.add(this.table, this.shade, this.bed)
+    const pane = new THREE.MeshBasicMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), edge = new THREE.MeshBasicMaterial({ color: 0xf4ffff, transparent: true, opacity: 0.75 })
+    const rim = new THREE.TorusGeometry(1, 0.012, 8, 96), top = new THREE.Mesh(rim, edge); top.position.z = 1
+    this.glass.add(new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), pane), top); this.glass.visible = false
+    this.scene.add(this.table, this.shade, this.bed, this.glass)
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host)
     this.resize(); this.loop()
   }
@@ -170,7 +177,8 @@ export class Viewer {
     g.setAttribute('ma', new THREE.InterleavedBufferAttribute(meta, 4, 0)); g.setAttribute('mb', new THREE.InterleavedBufferAttribute(meta, 4, 4))
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false
     this.mat.uniforms.size.value.set(print.lw, print.lh); this.mat.uniforms.extra.value = stitch.extra
-    this.mat.uniforms.duo.value.set(color.a, color.b, stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
+    this.mat.uniforms.hollowAt.value = print.lh * 2.4
+    this.mat.uniforms.duo.value.set(color.a, color.b, stitch.sides ? 2 : stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
     this.scene.add(this.mesh); this.show(this.upto)
     const r = path.stats.reach
     this.table.scale.set(r * 1.35 + 14, r * 1.35 + 14, 7); this.table.position.z = -4
@@ -181,6 +189,10 @@ export class Viewer {
     } else this.orbit.target.z = path.stats.top * 0.42
     this.dirty = true
   }
+  setGlass(size: { width: number; height: number } | null, z: number) {
+    this.glass.visible = !!size; if (size) { this.glass.scale.set(size.width / 2, size.width / 2, size.height); this.glass.position.z = z }
+    this.dirty = true
+  }
   /** Shows the piece printed up to this fraction of its layers. */
   show(f: number) {
     this.upto = f
@@ -189,10 +201,12 @@ export class Viewer {
     this.mesh.geometry.instanceCount = Math.max(0, Math.min(this.path.count - 1, this.path.layerStart[j]))
     this.dirty = true
   }
-  view(which: 'home' | 'side' | 'top' | 'keep') {
-    const t = this.orbit.target.set(0, 0, this.height * 0.42)
-    const fit = Math.max(this.height * 0.78, this.radius * 1.5 / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * 1.12
-    const dir = { home: [0.38, -0.86, 0.36], side: [0, -1, 0.02], top: [0, -0.02, 1], keep: this.cam.position.clone().sub(t).toArray() }[which]
+  view(which: 'home' | 'side' | 'top' | 'under' | 'keep') {
+    // from below the table would be in the way
+    if (which !== 'keep') { const under = which === 'under'; this.table.visible = this.shade.visible = !under; this.orbit.maxPolarAngle = Math.PI * (under ? 1 : 0.56) }
+    const t = this.orbit.target.set(0, 0, which === 'under' ? 0 : this.height * 0.42)
+    const fit = Math.max(which === 'under' ? 0 : this.height * 0.78, this.radius * 1.5 / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * 1.12
+    const dir = { home: [0.38, -0.86, 0.36], side: [0, -1, 0.02], top: [0, -0.02, 1], under: [0, 0.12, -1], keep: this.cam.position.clone().sub(t).toArray() }[which]
     this.goal = new THREE.Vector3(...(dir as [number, number, number])).normalize().multiplyScalar(fit).add(t)
     if (which === 'home' && !this.mesh) this.cam.position.copy(this.goal)
   }
@@ -200,7 +214,7 @@ export class Viewer {
   pick(clientX: number, clientY: number): [number, number] | null {
     const r = this.gl.domElement.getBoundingClientRect()
     if (!this.mesh) return null
-    const others = [this.table, this.shade, this.bed], was = others.map(o => o.visible)
+    const others = [this.table, this.shade, this.bed, this.glass], was = others.map(o => o.visible)
     others.forEach(o => { o.visible = false })
     this.cam.setViewOffset(r.width, r.height, clientX - r.left, clientY - r.top, 1, 1)
     this.mat.uniforms.pick.value = true

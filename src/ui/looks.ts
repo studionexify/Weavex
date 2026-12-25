@@ -1,7 +1,8 @@
 import { type Color, type Design, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, PUFFS, defaultDesign, presetShape } from '../engine/design.ts'
+import { fitGlass } from '../engine/glass.ts'
 import { type Motif, story } from './pictures.ts'
 
-interface Look { label: string; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[] }
+interface Look { label: string; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: true }
 const on = (preset: string, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), ...more })
 const puffy = (preset: string, puff: PuffType, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), puff, ...PUFFS[puff].set, ...more })
 const pal = (a: string, b: string, c = '#2b2b30', d = '#e8b84a') => ({ palette: [a, b, c, d] })
@@ -21,6 +22,9 @@ const folk = (label: string, shape: Shape, cast: Motif[], edge: PatternType, a: 
 const yarn = (label: string, shape: Shape, stitch: Partial<Stitch>, color: Partial<Color>, pattern: Partial<Pattern> = { type: 'all' }): Look => ({ label, shape, color, pattern, stitch: { every: 1, tall: 2, ...stitch } })
 
 const lamp = on('lantern', { height: 180, width: 112 }), tube = on('cylinder', { height: 180, width: 90 })
+/** Upright cords with a different colour on each side, so the piece changes as you walk round it. */
+const cords = (label: string, shape: Shape, a: string, b: string, more: Partial<Stitch> = {}): Look => ({ label, shape, color: two(a, b), pattern: { type: 'all' }, stitch: { type: 'wave', count: Math.round(shape.width * 0.5), out: 1.8, width: 0.6, tall: 1, drift: 0, both: true, sides: 0.45, ...more } })
+const glass = (l: Look): Look => ({ ...l, glass: true })
 /** Finished starting points. Each one opens as a normal design with every slider free. */
 export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
   { label: 'Shaded lines', items: [
@@ -57,6 +61,26 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
     yarn('Moss', on('dome'), { type: 'loop', count: 90, out: 2.6, tall: 2, drift: 0.4, jitter: 0.7 }, one('#6f8f3f')), yarn('Blocks', on('tower'), { type: 'block', count: 48, out: 2.2, tall: 4, drift: 0.5 }, one('#c65f3c'), { type: 'checks', size: 4 }),
     yarn('Starry night', on('moonjar'), { type: 'bead', count: 100, out: 1.8, tall: 2, drift: 0.5 }, two('#f5d565', '#1f2a55'), { type: 'stars', size: 8, density: 0.4 }), yarn('Leopard', on('classic'), { type: 'bead', count: 110, out: 1.5, tall: 1, drift: 0.5 }, two('#2a211c', '#d9a45c'), { type: 'leopard', size: 7, density: 0.45 }),
     yarn('Terrazzo', on('planter'), { type: 'bead', count: 110, out: 1.4, tall: 1, drift: 0.5 }, two('#d98a7b', '#f3eee6'), { type: 'terrazzo', size: 6, density: 0.4 }), yarn('Vines', on('amphora'), { type: 'bead', count: 104, out: 1.7, tall: 1, drift: 0.5 }, two('#3c6b47', '#f3ecd9'), { type: 'vines', size: 7, density: 0.4 }) ] },
+  { label: 'Two-sided colour', items: [
+    glass(cords('Moss and plum', on('diamond', { twist: 55 }), '#4fae5a', '#7b3fa0', { type: 'bead', count: 48, out: 2, width: 0.9 })), glass(cords('Ruby and sky', on('diamond', { height: 180, width: 118, twist: -55 }), '#d8323f', '#2f7fd0', { type: 'bead', count: 46, out: 2, width: 0.9 })),
+    glass(cords('Swaying reeds', on('classic', { height: 200 }), '#4f8a5b', '#e0843a', { count: 40, out: 2.4, sway: 3, swayCount: 1 })), cords('Sunset spindle', on('spindle', { twist: 70 }), '#f08a3c', '#6b3f8f', { count: 56 }),
+    cords('Teal twist', on('obelisk', { twist: 100 }), '#1f8f95', '#1f4f9a', { count: 44 }), cords('Peacock', on('swan'), '#1d8a7a', '#5a3a9a', { sway: 4, swayCount: 1.5 }), cords('Rose and slate', on('monolith', { swing: 14, swingCount: 1.5 }), '#e28a96', '#3f4f60', { count: 48 }),
+    cords('Citrus', on('lotus'), '#f0c437', '#dd5a35', { count: 80, out: 1.4 }), cords('Night and day', on('moonjar'), '#f3ead8', '#22283f', { count: 60, out: 2.2 }), cords('Copper river', on('corolla'), '#c9713c', '#1f5f63', { count: 66, sway: 2 }),
+    cords('Pixel cords', tube, '#e4b33f', '#8a2f4f', { type: 'zigzag', count: 34, out: 2.6, width: 0.5 }), cords('Mint choc', on('gourd'), '#a9dcc3', '#5a3a2c', { sway: -4, swayCount: 2 }) ] },
+  { label: 'Sculpted', items: [
+    glass(ribs('Terracotta drape', puffy('spindle', 'drape', { height: 240, width: 105 }), one('#c4683f'), { out: 0.7 })), ribs('White drape', puffy('trumpet', 'drape', { width: 125, puffAround: 9 }), one('#f3f0ea'), { out: 0.7 }), ribs('Ink drape', puffy('swan', 'drape', { puffAround: 13, puffOut: 8 }), one('#26304a'), { out: 0.7 }),
+    ribs('Orange grain', puffy('plinth', 'grain'), one('#e8742c'), { out: 0.6 }), ribs('Red grain', puffy('spindle', 'grain', { puffAround: 7, puffUp: 4, puffOut: 5 }), one('#b8272d'), { out: 0.6 }), ribs('Navy grain', puffy('monolith', 'grain', { puffAround: 12, puffUp: 7, puffOut: 3.5, puffSize: 1.3 }), one('#22345e'), { out: 0.6 }), ribs('White contours', puffy('plinth', 'grain', { puffAround: 12, puffUp: 6, puffSize: 1.5 }), one('#f4f2ec'), { out: 0.6 }),
+    ribs('Coral pearls', puffy('classic', 'pearls', { puffTurn: 0.3 }), melt('#1f4a52', '#e2725b', '#ea8f73', '#f4b59a')), ribs('Pearl column', puffy('cylinder', 'pearls', { height: 190, width: 95, puffAround: 14, puffUp: 13 }), one('#efe9df')), ribs('Dragon scales', puffy('diamond', 'lozenge'), one('#2f7d6b'), { out: 0.7 }), ribs('Pangolin', puffy('egg', 'lozenge', { puffAround: 14, puffUp: 10, puffOut: 6 }), one('#8f6a4a'), { out: 0.7 }),
+    ribs('Blue cushions', puffy('cylinder', 'cushions', { height: 170, width: 105 }), one('#8a9bb0')), ribs('Plaited lamp', puffy('lantern', 'plait', { height: 180, width: 115 }), one('#ead9b8')), ribs('Turning fins', puffy('hourglass', 'fins'), one('#d9a441')), ribs('Ruffled collar', puffy('cone', 'ruffles', { height: 170, width: 125 }), one('#f0d3cf'), { out: 0.7 }) ] },
+  { label: 'Classical', items: [
+    glass({ ...folk('Greek pavilion', on('pavilion'), ['lady', 'pillar', 'amphora', 'lyre'], 'key', '#b8322a', '#f4ead8'), pattern: { type: 'image', size: 4, density: 0.5, also: 'key', how: 'edge', edge: 0.12 } }), glass(folk('Muses', on('cylinder', { height: 210, width: 100 }), ['lady', 'lyre'], 'key', '#1f2a44', '#e9dcc0')),
+    folk('Black figure', on('amphora', { height: 230, width: 135 }), ['horse', 'lady', 'amphora'], 'key', '#1f1b1a', '#c8693a'), folk('Red figure', on('urn', { height: 180, width: 145 }), ['lyre', 'palmette'], 'key', '#c8693a', '#1f1b1a'), folk('Palmettes', on('classic'), ['palmette'], 'waves', '#2f5f8f', '#f2ead9'),
+    folk('Temple', on('jar', { height: 200, width: 105 }), ['pillar', 'palmette'], 'zigzag', '#7a5a2c', '#f2e6cc'), folk('Horses', on('moonjar', { width: 155 }), ['horse'], 'key', '#f0e4cf', '#7d2b25'), glass(folk('Delft pavilion', on('pavilion', { height: 200, width: 140 }), ['amphora', 'flower', 'palmette'], 'diamonds', '#2450a4', '#f2f4f7')) ] },
+  { label: 'New stitches', items: [
+    yarn('Curly lamb', on('egg'), { type: 'curl', count: 64, out: 4, tall: 2, drift: 0.5 }, one('#f3ecdf')), yarn('Astrakhan', on('cup', { height: 130, width: 100 }), { type: 'curl', count: 56, out: 3.6, tall: 3, drift: 0.5 }, one('#3a3536')), yarn('Fringe', on('cone'), { type: 'fringe', count: 40, out: 3.4, tall: 2, drift: 0.25 }, melt('#7a2e3a', '#c9472f', '#f2b8a0', '#fdf1e1')),
+    yarn('Bat wings', on('hourglass'), { type: 'cup', count: 36, out: 4, tall: 1, drift: 0, width: 0.6 }, one('#3c3550')), yarn('Stepped tower', on('monolith'), { type: 'stair', count: 28, out: 3, tall: 1, drift: 0 }, one('#c9a36a')), yarn('Ziggurat', on('obelisk'), { type: 'stair', count: 32, out: 2.6, tall: 6, drift: 0.5 }, one('#b8603c')),
+    yarn('Serpent', on('spindle'), { type: 'wave', count: 40, out: 2.6, tall: 1, drift: 0, sway: 5, swayCount: 2 }, one('#4d7a4a')), yarn('Seaweed', on('swan'), { type: 'cup', count: 34, out: 3, tall: 1, drift: 0, sway: 4, swayCount: 1.5 }, melt('#123c3a', '#1f6f5f', '#6fae7a', '#d8e0a0')), yarn('Twisted knit', on('plinth', { twist: 60 }), { type: 'wave', count: 96, out: 1.6, tall: 1, drift: 0, slant: 1, flip: true, both: true }, two('#d9762b', '#2a211c'), { type: 'cable', size: 10 }),
+    yarn('Woven square', on('obelisk'), { type: 'bead', count: 100, out: 1.3, tall: 1, drift: 0, both: true }, two('#8a5a33', '#1f1c1b'), { type: 'weave2', size: 6 }) ] },
   { label: 'Stripes and melts', items: [
     yarn('Striped mushroom', on('mushroom'), { type: 'wave', count: 60, out: 2.2, tall: 3, drift: 0.5 }, bars(['#c9472f', '#f3ead2', '#e8b84a', '#5f8f7b'], [14, 5, 8, 5, 10])), yarn('Sunset', on('bottle'), { type: 'wave', count: 96, out: 1.4, tall: 1, drift: 0 }, melt('#f4b942', '#e4572e', '#a8285a', '#3d1e6d')),
     yarn('Beehive', on('beehive'), { type: 'bead', count: 90, out: 1.6, tall: 2, drift: 0.5 }, bars(['#e8a92e', '#5a3818', '#f4d27a', '#8a5a24'], [12, 12])), yarn('Candy twist', on('ribbon'), { type: 'wave', count: 110, out: 1.2, tall: 1, drift: 0 }, bars(['#f6eef0', '#e23f66', '#f6eef0', '#f5a3b5'], [9, 9, 9, 9])),
@@ -70,7 +94,8 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
 /** Printer settings are kept. */
 export function openLook(l: Look, now: Design): Design {
   const d = defaultDesign()
-  const next: Design = { ...d, name: l.label, shape: l.shape, stitch: { ...d.stitch, ...l.stitch }, pattern: { ...d.pattern, fade: 0, ...l.pattern }, color: { ...d.color, ...l.color }, print: now.print }
+  const next: Design = { ...d, name: l.label, shape: l.shape, stitch: { ...d.stitch, ...l.stitch }, pattern: { ...d.pattern, fade: 0, ...l.pattern }, color: { ...d.color, ...l.color }, print: now.print, glass: { ...now.glass, on: false } }
+  if (l.glass) next.glass = fitGlass(next)
   if (l.cast) next.pattern.image = story(l.cast, next)
   // thick lines need wider gaps
   next.stitch.count = Math.min(next.stitch.count, Math.floor((Math.PI * l.shape.width) / (now.print.lw * (l.stitch.type === 'line' ? 1.6 : 2.6))))

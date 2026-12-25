@@ -1,4 +1,5 @@
 import { type Design, type PatternType, type PuffType, type StitchType, PATTERNS, PATTERN_GROUPS, PUFFS, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
+import { logoSpot } from './path.ts'
 import { steepest } from './shape.ts'
 
 export const PALETTES = [
@@ -32,13 +33,13 @@ export function surprise(seed: number, now: Design): Design {
       s.puff = pick(Object.keys(PUFFS).filter(p => !['none', 'picture'].includes(p)) as PuffType[]); Object.assign(s, PUFFS[s.puff].set)
       s.puffOut *= between(0.6, 1.1); s.puffTurn = maybe(0.3, () => between(-0.6, 0.6)); s.puffMix = maybe(0.3, () => between(0.2, 0.8)); s.puffFade = maybe(0.25, () => between(-0.9, 0.9)); s.bulges = s.lobes = s.ribs = 0
     }
-    if (steepest(s, 2).angle < 50) { d.shape = s; break }
+    if (steepest(s, 2).angle < 50 && logoSpot({ shape: s, print: now.print }).fits) { d.shape = s; break }
   }
   Object.assign(d.stitch, {
-    type: pick<StitchType>(['bead', 'bead', 'wave', 'zigzag', 'loop', 'block', 'spike', 'shell', 'twin', 'arch']), out: Math.round(between(1, 2.8) * 10) / 10,
+    type: pick<StitchType>(['bead', 'bead', 'wave', 'zigzag', 'loop', 'block', 'spike', 'shell', 'twin', 'arch', 'curl', 'cup', 'fringe', 'stair']), out: Math.round(between(1, 2.8) * 10) / 10,
     count: Math.round((d.shape.width * between(0.7, 1.15)) / 2) * 2, width: between(0.5, 0.85), drift: pick([0, 0.1, 0.25, 0.5]), every: 1, tall: pick([1, 2, 3, 4]),
     grow: maybe(0.3, () => between(-0.8, 0.8)), swell: maybe(0.25, () => between(0.4, 1)), swellCount: Math.floor(between(1, 5)), jitter: maybe(0.15, () => between(0.2, 0.6)), alt: maybe(0.15, () => between(0.3, 0.8)),
-    slant: maybe(0.25, () => between(-1, 1)), flip: r() < 0.5,
+    slant: maybe(0.25, () => between(-1, 1)), sway: maybe(0.15, () => between(1, 5)), swayCount: pick([0.5, 1, 2]), flip: r() < 0.5,
   })
   Object.assign(d.pattern, {
     type: pick<PatternType>(PATTERNS.map(x => x[0]).filter(x => x !== 'image')), density: between(0.35, 0.7),

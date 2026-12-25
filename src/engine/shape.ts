@@ -21,17 +21,19 @@ export function profile(s: Shape, t: number) {
   return Math.max(6, (k * s.width) / 2)
 }
 
+/** How much of something is there at height t: f = 1 only at the top, -1 only at the foot, 0 everywhere. */
+const only = (f: number, t: number) => (f > 0 ? lerp(1, smooth(0, 1, t), f) : lerp(1, 1 - smooth(0, 1, t), -f))
+
 /** Multiplier on the radius around the piece. */
 function section(s: Shape, a: number, t: number) {
   let k = 1
   if (s.sides >= 3) {
     const w = TAU / s.sides, m = (((a % w) + w) % w) - w / 2
-    k = lerp(Math.cos(w / 2) / Math.cos(m), 1, s.soft) * lerp(1.12, 1, s.soft)
+    k = lerp(1, lerp(Math.cos(w / 2) / Math.cos(m), 1, s.soft) * lerp(1.12, 1, s.soft), only(s.sideFade, t))
   }
   if (s.lobes >= 2) {
     const round = Math.cos(s.lobes * a), point = 1 - (4 / Math.PI) * Math.asin(Math.min(1, Math.abs(Math.sin((s.lobes * a) / 2))))
-    const f = s.lobeFade, here = f > 0 ? lerp(1, smooth(0, 1, t), f) : lerp(1, 1 - smooth(0, 1, t), -f)
-    k *= 1 + s.lobeDepth * here * lerp(round, point, s.lobeSharp)
+    k *= 1 + s.lobeDepth * only(s.lobeFade, t) * lerp(round, point, s.lobeSharp)
   }
   if (s.ribs) k *= 1 - ((s.ribDepth * 2) / s.width) * (0.5 - 0.5 * Math.cos(s.ribs * (a - (s.ribTurn * t * Math.PI) / 180)))
   if (s.organic) {

@@ -31,10 +31,10 @@ export const isSingle = (p: PuffType) => SINGLE.includes(p)
 function tiled(s: Shape, X: number, Y: number, n: number): number {
   const size = s.puffSize, vary = (i: number, r: number) => 1 - s.puffMix * 0.6 * hash(((i % n) + n) % n, r, s.seed)
   /** Highest of the forms close by; every other row sits half a tile along. */
-  const near = (f: (x: number, y: number, r: number, i: number) => number, shift = 0.5) => {
+  const near = (f: (x: number, y: number, r: number, i: number) => number, shift = 0.5, march = false) => {
     let k = 0
     for (let r = Math.floor(Y) - 1; r <= Math.floor(Y) + 1; r++) {
-      const x = X - odd(r) * shift, i0 = Math.floor(x)
+      const x = X - (march ? r : odd(r)) * shift, i0 = Math.floor(x)
       for (let i = i0 - 1; i <= i0 + 1; i++) k = Math.max(k, vary(i, r) * f(x - i - 0.5, Y - r - 0.5, r, i))
     }
     return k
@@ -88,6 +88,17 @@ function tiled(s: Shape, X: number, Y: number, n: number): number {
     case 'crystal': { let a = 9; for (let r = Math.floor(Y) - 1; r <= Math.floor(Y) + 1; r++) for (let i = Math.floor(X) - 1; i <= Math.floor(X) + 1; i++) { const c = ((i % n) + n) % n; a = Math.min(a, Math.abs(X - i - 0.15 - 0.7 * hash(c, r, s.seed)) + Math.abs(Y - r - 0.15 - 0.7 * hash(c, r, s.seed + 9))) } return clamp(1 - a / size, 0, 1) }
     case 'lattice': return Math.max(Math.abs(Math.cos(Math.PI * (X + Y / 2))), Math.abs(Math.cos(Math.PI * (X - Y / 2)))) ** (8 - 4 * size)
     case 'blooms': return near((x, y) => { const r = Math.hypot(x, y), w = 0.5 * size * (0.7 + 0.3 * Math.cos(6 * Math.atan2(y, x))); return Math.max(dome((r / w) ** 2) * (0.55 + 0.45 * clamp(r / 0.2, 0, 1)), dome((r / 0.1) ** 2)) })
+    case 'drape': { const up = Y / Math.max(1, s.puffUp); return Math.abs(Math.cos(Math.PI * (X + n * 0.2 * size * (1 - up) ** 2.2))) ** 0.8 } // swirls at the foot, hangs straight at the top
+    case 'grain': { // upright lines that bend round knots, like wood or a map
+      const a = (TAU * X) / n, h = s.seed
+      return 0.5 + 0.5 * Math.cos(TAU * (X + 0.55 * size * (Math.sin(2 * a + 1.8 * Math.sin(Y * 0.9 + h)) + 0.8 * Math.sin(3 * a - 1.5 * Y + h * 2) + 0.45 * Math.sin(5 * a + 2.3 * Y + h * 3))))
+    }
+    case 'pearls': return near((x, y) => dome((x * x + y * y) / (0.56 * size) ** 2), 1 / 3, true)
+    case 'lozenge': return near((x, y) => clamp(1 - (2 * Math.abs(x) + Math.abs(y)) / size, 0, 1) ** 0.6)
+    case 'fins': return clamp(1 - Math.abs(u) * (2.8 / size), 0, 1) * (0.55 + 0.45 * Math.cos(TAU * (Y / 2 + (((Math.floor(X) % n) + n) % n) / n)))
+    case 'plait': { let k = 0; for (let i = 0; i < 3; i++) { const p = TAU * (Y / 2 + i / 3); k = Math.max(k, dome(((u - 0.27 * Math.sin(p)) / (0.24 * size)) ** 2) * (0.72 + 0.28 * Math.cos(2 * p))) } return k }
+    case 'cushions': return (Math.abs(Math.sin(Math.PI * X)) * Math.abs(Math.sin(Math.PI * Y))) ** (1 - 0.5 * size)
+    case 'ruffles': return frac(Y + 0.22 * size * Math.sin(TAU * X)) ** 1.2
     case 'hearts': return near((x, y) => { const a = x * 2.5 / size, z = y * 2.5 / size + 0.1, c = a * a + z * z - 1, f = c * c * c - a * a * z * z * z; return clamp(-f, 0, 1) ** 0.4 })
   }
   return 0

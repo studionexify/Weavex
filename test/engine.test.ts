@@ -5,9 +5,10 @@ import { PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType
 import { relief } from '../src/engine/relief.ts'
 import { steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
-import { beadArea, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
+import { beadArea, logoSpot, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
 import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
+import { fitGlass, liner } from '../src/engine/glass.ts'
 import { isTile, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
@@ -249,4 +250,54 @@ test('necks: the pattern runs on from the body, and meets itself between the nec
   }
   for (const ring of rings(stats.layers - 10)) for (let i = 1; i < ring.length; i++) assert.ok(Math.abs(ring[i][1] - ring[i - 1][1]) < 0.35, `jump of ${ring[i][1] - ring[i - 1][1]}`)
   assert.ok(stats.layers > split && off / seen < 0.08, `the pattern shifts by ${off / seen} at the split`)
+})
+
+/** Whether a point is inside, counted over all outlines at once. */
+const inside = (loops: Float32Array[], x: number, y: number) => {
+  let odd = false
+  for (const o of loops) for (let i = 0, k = o.length - 2; i < o.length; k = i, i += 2) if ((o[i + 1] > y) !== (o[k + 1] > y) && x < o[k] + ((y - o[k + 1]) / (o[i + 1] - o[k + 1])) * (o[i] - o[k])) odd = !odd
+  return odd
+}
+
+test('the logo is pressed into the lowest two of at least four floor layers, and reads from below', () => {
+  for (const [width, floor, tip] of [[60, 4, 0.4], [200, 0, 0.4], [90, 6, 0.8]]) {
+    const d = small(d => { d.shape.width = width; d.print.floor = floor; d.print.tip = tip; d.print.lw = tip * 1.5; d.print.tower = false; d.color.mode = 'solid' })
+    const { pos, meta, layerStart, stats } = makePath(d), W = stats.logo, unit = W / 189.9
+    assert.ok(W >= 30 && W <= 50, `${W}`)
+    /** Whether plastic covers a point, given in the units of the logo drawing. From below, right is -x. */
+    const covered = (j: number, sx: number, sy: number) => {
+      const x = -(sx - 94.95) * unit, y = -(sy - 41.8) * unit
+      for (let i = layerStart[j]; i + 1 < layerStart[j + 1]; i++) {
+        if (meta[4 * i + 2] === TRAVEL) continue
+        const ax = pos[3 * i], ay = pos[3 * i + 1], dx = pos[3 * i + 3] - ax, dy = pos[3 * i + 4] - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)))
+        if (Math.hypot(x - ax - t * dx, y - ay - t * dy) < d.print.lw * (j > 1 ? 0.56 : 0.45)) return true
+      }
+      return false
+    }
+    // the stems of the N, the i and the f, and the dot, which sits to the right as you read it
+    for (const [x, y] of [[5, 35], [128.5, 45], [146.4, 50], [128.5, 18.7]]) for (let j = 0; j < 4; j++) assert.equal(covered(j, x, y), j > 1, `${width} mm, layer ${j + 1} at ${x},${y}`)
+    // the mirror image of the i has no gap there
+    assert.ok(covered(0, 189.9 - 128.5, 5))
+  }
+})
+
+test('every starting shape can carry the logo, and a foot that cannot stops the print', () => {
+  for (const id in SHAPES) assert.ok(logoSpot({ shape: presetShape(id), print: defaultDesign().print }).fits, id)
+  const tiny = makePath(small(d => { d.shape.width = 28 })).stats
+  assert.ok(!tiny.logo && tiny.warnings.some(w => w.level === 'stop' && /logo/.test(w.text)))
+  assert.ok(makePath(small(d => { d.shape.width = 28 * tiny.widen * 1.03 })).stats.logo >= 30)
+})
+
+test('a container that fits stays clear of the wall, and prints to its own size', () => {
+  const d = small(d => { d.shape = presetShape('classic'); d.print.loops = 3; d.color.mode = 'solid' }); d.glass = fitGlass(d)
+  const { pos, meta, layerStart, stats } = makePath(d)
+  assert.ok(!stats.warnings.some(w => /glass/.test(w.text)))
+  let near = Infinity
+  for (let i = layerStart[4]; i < layerStart[stats.layers]; i++) if (meta[4 * i + 1] !== 65535) near = Math.min(near, Math.hypot(pos[3 * i], pos[3 * i + 1]) - d.print.lw / 2)
+  assert.ok(near >= d.glass.width / 2 + d.glass.gap - 0.3, `${near} mm to the wall`)
+  const tube = makePath(liner(d)).stats
+  assert.ok(Math.abs(2 * tube.reach - 2 * d.print.lw - (d.glass.width - d.print.lw)) < 0.2 && tube.logo >= 30 && !tube.spiral)
+  assert.match(makeGcode(liner(d), makePath(liner(d)), machine('u1')), /^G1 X/m)
+  assert.ok(makePath({ ...d, glass: { ...d.glass, width: d.glass.width + 10 } }).stats.warnings.some(w => /glass/.test(w.text)))
+  assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).glass, d.glass)
 })

@@ -1,5 +1,5 @@
 import { type Design, clamp, lerp, smooth, takesTurns } from '../engine/design.ts'
-import { bunchAt } from '../engine/path.ts'
+import { bunchAt } from '../engine/motion.ts'
 import { waveAt } from '../engine/rise.ts'
 import { patternAt } from '../engine/pattern.ts'
 import { outlines, placeAround } from '../engine/shape.ts'
@@ -22,7 +22,7 @@ export function paintThumb(d: Design): HTMLCanvasElement {
   }
   // stitches are too fine to draw here, so only their large movement shows
   const T = d.stitch, across = Math.round(cols / 5), cord = (u: number, t: number, dir: number) => Math.abs(Math.cos(Math.PI * (across * u + (dir * T.cross * t) / 2.5)))
-  const motion = (u: number, t: number) => (0.72 + 0.28 * bunchAt(T, u, t)) * (1 - 0.3 * T.tie * (0.5 - 0.5 * waveAt(T, u, t))) * (T.cross ? 0.62 + 0.42 * Math.sqrt(cord(u, t, 1) * cord(u, t, -1)) : 1) * (T.moire ? 0.86 + 0.14 * Math.cos(2 * Math.PI * (T.moire * u + 2 * T.cross * t)) : 1) * (T.stream ? 0.9 + 0.12 * Math.cos(2 * Math.PI * Math.round(T.streamCount) * u) * Math.cos(2 * Math.PI * T.streamUp * t) : 1)
+  const motion = (u: number, t: number) => (0.72 + 0.28 * bunchAt(T, u, t)) * (1 - 0.3 * T.tie * (0.5 - 0.5 * waveAt(T, u, t))) * (T.cross ? 0.62 + 0.42 * Math.sqrt(cord(u, t, 1) * cord(u, t, -1)) : 1) * (T.moire ? 0.86 + 0.14 * Math.cos(2 * Math.PI * (T.moire * u + 2 * T.cross * t)) : 1) * (T.stream ? 0.9 + 0.12 * Math.cos(2 * Math.PI * Math.round(T.streamCount) * u) * Math.cos(2 * Math.PI * T.streamUp * t + 2 * Math.PI * T.streamTurn * t) : 1)
   let prev: Float32Array[] = []
   for (let j = 0; j <= rows; j++) {
     const t = j / rows, z = TH - 6 - S.width * tilt * k * 0.55 - t * S.height * k, tone = base(t), loops = outlines(S, t, 96)

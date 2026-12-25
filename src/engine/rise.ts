@@ -1,4 +1,5 @@
 import { type Design, type RiseForm, type Stitch } from './design.ts'
+import { SWAY_RATE, swayAt } from './motion.ts'
 import { profile } from './shape.ts'
 
 const TAU = Math.PI * 2
@@ -10,6 +11,8 @@ const FORMS: Record<RiseForm, [number, (x: number) => number]> = {
   peaks: [1, x => Math.asin(0.95 * Math.sin(x)) / Math.asin(0.95)],
   arches: [1, x => 2 * Math.abs(Math.sin(x / 2)) - 1],
   leaning: [1.5, x => Math.sin(x + 0.5 * Math.sin(x))],
+  terraces: [2.3, x => Math.tanh(2.2 * Math.sin(x)) / Math.tanh(2.2)],
+  twin: [1.5, x => 0.68 * Math.sin(x) + 0.4 * Math.sin(2 * x)],
 }
 /** Where the up-and-down wave stands at u around and t up, -1..1, for this many waves. */
 export const waveAt = (T: Stitch, u: number, t: number, waves = Math.round(T.liftCount)) =>
@@ -29,7 +32,7 @@ export function rising(d: Design, L: number, floor: number, cords: number, comb:
   const waves = Math.max(1, Math.round(T.liftCount / n)), groups = Math.max(1, Math.round(cords / T.climbWide))
   const up = T.lift > 0, climbs = T.climb !== 0, turn = Math.abs(T.liftTurn), beat = Math.abs(T.liftBeat)
   // cords that wander sideways carry their rise along
-  const wander = climbs ? ((Math.abs(T.sway) * T.swayCount + Math.min(T.stream, comb.most) * T.streamUp) * TAU * groups) / cords / L : 0
+  const wander = climbs ? ((Math.abs(T.sway) * T.swayCount * SWAY_RATE[T.swayForm] + Math.min(T.stream, comb.most) * (T.streamUp + Math.round(T.streamCount) * Math.abs(T.streamTurn))) * TAU * groups) / cords / L : 0
   // and where combed cords crowd together, everything gets steeper
   const squeeze = 1 - 0.75 * Math.min(1, T.stream / comb.most)
   const parts = Number(up) + Number(climbs) + Number(up && turn > 0) + Number(up && beat > 0) + Number(wander > 0)
@@ -40,7 +43,7 @@ export function rising(d: Design, L: number, floor: number, cords: number, comb:
   const at = (z: number) => Math.round((z * S.height) / lh), splits = [...(S.necks > 1 ? [at(S.neckAt)] : []), ...(S.legs > 1 ? [at(S.legAt)] : [])]
   /** Layers since the last flat one: at the floor, at a split, and at the rim unless it may wave. */
   const free = (j: number) => Math.max(0, Math.min(j - floor, T.wavyRim ? Infinity : L - 1 - j, ...splits.map(s => Math.abs(j - s))))
-  const sway = (t: number) => (T.sway * Math.sin(TAU * T.swayCount * t) * groups) / cords
+  const sway = (t: number) => (T.sway * swayAt(T, t) * groups) / cords
   const height = (j: number, u: number, raw: number) => {
     const k = free(j) * step, t = (j + 0.5) / L
     let h = lift && k ? Math.min(lift, k) * waveAt(T, u, t, waves) : 0

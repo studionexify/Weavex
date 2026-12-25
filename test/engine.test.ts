@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { MOTIONS, RISES, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { MOTIONS, MOTION_GROUPS, RISES, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
 import { relief } from '../src/engine/relief.ts'
 import { outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
@@ -9,6 +9,7 @@ import { beadArea, logoSpot, makePath, pace, stitchPoints, TRAVEL } from '../src
 import { makeGcode } from '../src/engine/gcode.ts'
 import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
 import { fitGlass, liner, tube } from '../src/engine/glass.ts'
+import { steadied, swayAt } from '../src/engine/motion.ts'
 import { isTile, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
@@ -302,7 +303,30 @@ test('a container that fits stays clear of the wall, and prints to its own size'
   assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).glass, d.glass)
 })
 
+test('columns never slide sideways faster than the layer below can carry', () => {
+  for (const swayForm of ['round', 'zigzag', 'steps', 'wander'] as const) {
+    const d = defaultDesign(); Object.assign(d.stitch, { sway: 12, swayCount: 5, swayForm, stream: 8, streamTurn: 3 })
+    const T = steadied(d), girth = Math.PI * d.shape.width; let most = 0
+    for (let i = 0; i < 2000; i++) most = Math.max(most, (Math.abs(swayAt(T, (i + 1) / 2000) - swayAt(T, i / 2000)) * 2000 * T.sway * girth) / T.count / d.shape.height)
+    assert.ok(most > 0.7 && most < 1.55, `${swayForm}: ${most}`)
+    assert.ok((0.75 * T.streamTurn * girth) / d.shape.height < 1.55)
+  }
+})
+
+test('cords split evenly on the way up, and join when turned over', () => {
+  for (const fork of [2, -2]) {
+    const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; Object.assign(d.stitch, { type: 'wave', count: 64, tall: 1, every: 1, drift: 0, fork }) })
+    const { pos, layerStart, stats } = makePath(d), cords = (j: number) => { // times the line comes out past its middle
+      const r: number[] = []; for (let i = layerStart[j]; i < layerStart[j + 1]; i++) r.push(Math.hypot(pos[3 * i], pos[3 * i + 1]))
+      const mid = (Math.max(...r) + Math.min(...r)) / 2; return r.filter((x, i) => i && x > mid && r[i - 1] <= mid).length
+    }
+    const seen = [1 / 6, 1 / 2, 5 / 6].map(t => cords(Math.round(t * stats.layers)))
+    assert.deepEqual(seen, fork > 0 ? [16, 32, 64] : [64, 32, 16])
+  }
+})
+
 test('every toolpath motion closes its rings, stays in reach and survives a save', () => {
+  assert.deepEqual(MOTION_GROUPS.flatMap(g => g.items).sort(), MOTIONS.map(m => m.id).sort())
   const plain = makePath(small(d => { d.pattern.type = 'all'; d.color.mode = 'solid'; Object.assign(d.stitch, { tall: 1, drift: 0.5, every: 1 }) })).pos
   for (const { id, set } of MOTIONS) for (const mode of ['solid', 'duet'] as const) {
     const d = small(d => { d.color.mode = mode; d.print.tower = false; d.pattern.type = 'all'; Object.assign(d.stitch, { type: 'wave', tall: 1, every: 1, drift: 0.5, ...set }) })
@@ -343,7 +367,7 @@ test('a square or narrower container is measured by its own form, and the fulles
 })
 
 test('up and down motion closes, clears the layer below, stays gentle and slows for the lifting axis', () => {
-  for (const { id, set } of RISES) for (const side of [{}, { sway: 4 }, { cross: 10 }, { stream: 2.4, streamCount: 4 }]) for (const necks of [1, 3]) {
+  for (const { id, set } of RISES) for (const side of [{}, { sway: 4 }, { cross: 10 }, { stream: 2.4, streamCount: 4, streamTurn: 0.4 }, { sway: 3, swayForm: 'steps' }, { fork: 2 }]) for (const necks of [1, 3]) {
     const d = small(d => { d.color.mode = 'solid'; d.shape.necks = necks; d.pattern.type = 'all'; Object.assign(d.stitch, { type: 'wave', tall: 1, every: 1, drift: 0.5, out: 1.5, ...set, ...side }) })
     const { pos, flow, meta, layerStart, stats } = makePath(d), name = `${id} ${JSON.stringify(side)} ${necks}`, lh = d.print.lh
     let last: number[] = [], low = Infinity, high = -Infinity, off = 0

@@ -2,7 +2,9 @@ export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block'
 export type PatternType = typeof PATTERN_GROUPS[number]['items'][number][0]
 export type PuffType = 'none' | 'pillows' | 'drops' | 'capsules' | 'belts' | 'bubbles' | 'quilt' | 'rope' | 'petals' | 'weave' | 'folds' | 'dimples' | 'studs' | 'rings' | 'pebbles' | 'hearts' | 'skull' | 'face' | 'picture'
   | 'hexes' | 'bricks' | 'stars' | 'leaves' | 'shells' | 'waves' | 'arches' | 'spikes' | 'ripples' | 'columns' | 'crystal' | 'lattice' | 'blooms' | 'drape' | 'grain' | 'pearls' | 'lozenge' | 'fins' | 'plait' | 'cushions' | 'ruffles'
-export type RiseForm = 'round' | 'peaks' | 'arches' | 'leaning'
+export type RiseForm = 'round' | 'peaks' | 'arches' | 'leaning' | 'terraces' | 'twin'
+export type SwayForm = 'round' | 'zigzag' | 'steps' | 'wander'
+export type BunchForm = 'groups' | 'weave' | 'ripple' | 'whirl' | 'scallop' | 'fan'
 export type ColorMode = 'solid' | 'stripes' | 'duet' | 'blend' | 'mosaic' | 'sunset'
 export type PrinterId = 'u1' | 'a1' | 'p1s' | 'n4m'
 export type Material = 'PLA' | 'PETG' | 'TPU'
@@ -51,15 +53,19 @@ export interface Stitch {
   /** In two-tone, how far the two colours stand beside each other, 0..1 stitch, so each side of a cord shows its own colour. */
   sides: number
   /** Columns that sway from side to side on their way up: how many stitches wide, and how often. */
-  sway: number; swayCount: number
+  sway: number; swayCount: number; swayForm: SwayForm
   /** Every other row leans the other way, so two sets of cords cross: how many stitches each moves from foot to top. */
   cross: number
   /** Extra stitches on every other row. The rows fall in and out of step, that many times around. */
   moire: number
-  /** Columns that gather and part like combed hair: how many stitches wide, how many times around, and how often it turns over. */
-  stream: number; streamCount: number; streamUp: number
+  /** Columns that gather and part like combed hair: how many stitches wide, how many times around, how often it turns over, and turns the partings travel round the piece. */
+  stream: number; streamCount: number; streamUp: number; streamTurn: number
   /** Stitches grow and shrink in groups: how much, groups around, turns from foot to top, and both ways at once for diamonds. */
   bunch: number; bunchCount: number; bunchTurn: number; bunchBoth: boolean
+  /** What the groups look like, and how many rows of them go up. */
+  bunchForm: BunchForm; bunchUp: number
+  /** How often each cord splits in two on the way up. Below 0 they join instead. */
+  fork: number
 }
 export interface Pattern {
   type: PatternType; density: number; size: number; fade: number; angle: number; seed: number; invert: boolean
@@ -217,12 +223,12 @@ export const MATERIALS: Record<Material, { nozzle: number; bed: number; density:
   TPU: { nozzle: 228, bed: 40, density: 1.21, maxFlow: 3, fan: 200, tg: 30, hottest: 250 },
 }
 
-const STILL = { sway: 0, swayCount: 1, cross: 0, moire: 0, stream: 0, streamCount: 6, streamUp: 1, bunch: 0, bunchCount: 8, bunchTurn: 0, bunchBoth: false }
+const STILL = { sway: 0, swayCount: 1, swayForm: 'round' as SwayForm, cross: 0, moire: 0, stream: 0, streamCount: 6, streamUp: 1, streamTurn: 0, bunch: 0, bunchCount: 8, bunchTurn: 0, bunchBoth: false, bunchForm: 'groups' as BunchForm, bunchUp: 8, fork: 0 }
 const FLAT = { lift: 0, liftCount: 6, wavyRim: false, liftForm: 'round' as RiseForm, liftTurn: 0, liftBeat: 0, tie: 0, climb: 0, climbWide: 1 }
 /** Ways the nozzle rises and falls. Any of them goes with any of the sideways motions. */
 export const RISES = ([
   ['flat', 'Level', {}], ['waves', 'Rolling', { lift: 2.5, liftCount: 5, wavyRim: true }], ['travel', 'Travelling', { lift: 2.5, liftCount: 5, liftTurn: 0.6 }], ['tide', 'Tide', { lift: 2.5, liftCount: 5, liftTurn: 0.5, tie: 0.9 }],
-  ['peaks', 'Peaks', { lift: 3, liftCount: 6, liftForm: 'peaks', wavyRim: true }], ['arches', 'Arches', { lift: 2.5, liftCount: 8, liftForm: 'arches', wavyRim: true }], ['flip', 'Flipping', { lift: 2.5, liftCount: 6, liftBeat: 3, tie: 0.5 }], ['storm', 'Storm', { lift: 2, liftCount: 6, liftForm: 'leaning', liftTurn: -0.5, tie: 0.6, climb: 0.8 }],
+  ['peaks', 'Peaks', { lift: 3, liftCount: 6, liftForm: 'peaks', wavyRim: true }], ['arches', 'Arches', { lift: 2.5, liftCount: 8, liftForm: 'arches', wavyRim: true }], ['flip', 'Flipping', { lift: 2.5, liftCount: 6, liftBeat: 3, tie: 0.5 }], ['terraces', 'Terraces', { lift: 2.5, liftCount: 5, liftForm: 'terraces', wavyRim: true }], ['twin', 'Double wave', { lift: 2.5, liftCount: 4, liftForm: 'twin', liftTurn: 0.3, tie: 0.5 }], ['storm', 'Storm', { lift: 2, liftCount: 6, liftForm: 'leaning', liftTurn: -0.5, tie: 0.6, climb: 0.8 }],
   ['climb', 'Climbing cords', { climb: 1.2 }], ['sag', 'Sagging cords', { climb: -1.2 }], ['chevron', 'Chevrons', { climb: 1.8, climbWide: 2 }], ['tweed', 'Tweed', { climb: 2.6, climbWide: 4 }],
 ] as [string, string, Partial<Stitch>][]).map(([id, label, set]) => ({ id, label, set: { ...FLAT, ...set } }))
 /** Ways the columns travel up the piece. Each one starts from straight columns. */
@@ -230,7 +236,21 @@ export const MOTIONS = ([
   ['straight', 'Straight', {}], ['sway', 'Sway', { sway: 4 }], ['cross', 'Crossing', { cross: 10 }], ['moire', 'Moiré', { moire: 7 }], ['spun', 'Spun moiré', { moire: 6, bunch: 0.4, bunchCount: 6, bunchTurn: 0.5 }],
   ['stream', 'Combed', { stream: 2.4, streamCount: 3 }], ['eyes', 'Eyes', { stream: 3, streamCount: 8, streamUp: 2.5 }], ['bunch', 'Bunches', { bunch: 0.9 }], ['spiral', 'Spiral bunches', { bunch: 0.9, bunchCount: 6, bunchTurn: 0.7 }],
   ['quilt', 'Diamonds', { bunch: 0.9, bunchCount: 6, bunchTurn: 0.6, bunchBoth: true }], ['net', 'Crossed net', { cross: 14, bunch: 0.7, bunchCount: 8, bunchTurn: 0.5, bunchBoth: true }],
+  ['zigzag', 'Switchback', { sway: 4, swayCount: 3, swayForm: 'zigzag' }], ['hop', 'Side steps', { sway: 3, swayCount: 2.5, swayForm: 'steps' }], ['wander', 'Meander', { sway: 5, swayCount: 1.5, swayForm: 'wander' }],
+  ['river', 'River', { stream: 2.4, streamCount: 4, streamUp: 0, streamTurn: 0.5 }], ['eddy', 'Eddies', { stream: 3, streamCount: 5, streamUp: 2, streamTurn: 0.6 }],
+  ['weave', 'Basket weave', { bunch: 0.9, bunchForm: 'weave', bunchCount: 8, bunchUp: 14 }], ['twill', 'Twill', { bunch: 0.9, bunchForm: 'weave', bunchCount: 7, bunchUp: 10, bunchTurn: 0.5 }],
+  ['ripple', 'Ripples', { bunch: 0.9, bunchForm: 'ripple', bunchCount: 4, bunchUp: 3 }], ['whirl', 'Swirls', { bunch: 1, bunchForm: 'whirl', bunchCount: 4, bunchUp: 3 }],
+  ['scallop', 'Scallops', { bunch: 0.9, bunchForm: 'scallop', bunchCount: 7, bunchUp: 7 }], ['fan', 'Sails', { bunch: 0.95, bunchForm: 'fan', bunchCount: 6, bunchTurn: 0.5 }],
+  ['branch', 'Branching', { fork: 2 }], ['join', 'Joining', { fork: -2 }], ['tree', 'Tree', { fork: 3, sway: 4, swayCount: 1, swayForm: 'wander' }],
 ] as [string, string, Partial<Stitch>][]).map(([id, label, set]) => ({ id, label, set: { ...STILL, ...set } }))
+
+export const MOTION_GROUPS = [
+  { label: 'Simple', items: ['straight', 'sway', 'zigzag', 'hop', 'wander', 'cross', 'moire', 'spun'] },
+  { label: 'Flowing', items: ['stream', 'eyes', 'river', 'eddy'] },
+  { label: 'Woven and rippled', items: ['weave', 'twill', 'ripple', 'whirl', 'scallop', 'net'] },
+  { label: 'Bunched', items: ['bunch', 'spiral', 'quilt', 'fan'] },
+  { label: 'Splitting cords', items: ['branch', 'join', 'tree'] },
+]
 
 export const defaultDesign = (): Design => ({
   v: 1,

@@ -1,5 +1,6 @@
 import { type ReactNode, memo, useEffect, useId, useRef, useState } from 'react'
-import { type Design, type Pattern, type PatternType, type PuffType, type Shape, type StitchType, PATTERNS, PUFFS, clamp, presetShape } from '../engine/design.ts'
+import { type Design, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type StitchType, MOTIONS, PATTERNS, PUFFS, clamp, defaultDesign, presetShape } from '../engine/design.ts'
+import { bunchAt, forkAt, swayAt } from '../engine/motion.ts'
 import { isTile, patternAt } from '../engine/pattern.ts'
 import { stitchPoints } from '../engine/path.ts'
 import { form, isSingle } from '../engine/relief.ts'
@@ -143,6 +144,21 @@ export function StitchArt({ type, width }: { type: StitchType; width: number }) 
   p.push('60,30')
   return <svg viewBox="0 0 64 40" aria-hidden="true"><polyline points={p.join(' ')} fill="none" stroke="currentColor" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" /></svg>
 }
+/** A patch of wall in one sideways motion, one mark per cord and row. */
+export const MotionArt = memo(({ id }: { id: string }) => {
+  const m = MOTIONS.find(m => m.id === id)!.set, few = (n: number, k: number) => Math.max(1, Math.round(n / k)), rows = 32, w = 48 / rows, base = m.bunch ? 14 : 8
+  const T: Stitch = { ...defaultDesign().stitch, ...m, sway: m.sway * 0.25, swayCount: Math.min(2, m.swayCount), stream: m.stream * 0.5, streamCount: few(m.streamCount, 4), bunchCount: few(m.bunchCount, 3.5), bunchUp: Math.max(2, m.bunchUp / 2.5), bunchTurn: m.bunchTurn * 1.5 }
+  let d = ''
+  for (let r = 0; r < rows; r++) {
+    const t = (r + 0.5) / rows, odd = r % 2, f = forkAt(T, t), n = (base + (odd && T.moire ? 2 : 0)) / f.fewer, part = (T.stream * Math.cos(2 * Math.PI * T.streamUp * t)) / 8
+    for (let c = -2; c < n + 2; c++) {
+      const s = (c + 0.5) / n + (T.sway * swayAt(T, t) + (odd ? 1 : -1) * T.cross * 0.1 * t) / base, k = 2 * Math.PI * T.streamCount
+      const x = 48 * (s + clamp(part, -0.75 / k, 0.75 / k) * Math.sin(k * (s + T.streamTurn * t))), e = 0.4 + (24 / base) * bunchAt(T, x / 48, t) * f.draw * Math.min(1.6, f.fewer ** 0.5)
+      if (x > 1 && x < 47) d += `M${(x - e / 2).toFixed(1)} ${(48 - (r + 1) * w).toFixed(1)}h${e.toFixed(1)}v${w}h-${e.toFixed(1)}z`
+    }
+  }
+  return <svg viewBox="0 0 48 48" aria-hidden="true" className="motif"><path d={d} /></svg>
+})
 export const PatternArt = memo(({ pattern }: { pattern: Pattern }) => {
   const n = 20, w = 48 / n
   let d = ''

@@ -4,6 +4,7 @@ import { relief } from './relief.ts'
 import { patternAt } from './pattern.ts'
 import { PRINTERS, heat } from './printers.ts'
 import { LOGO_MIN, around, placeLogo } from './logo.ts'
+import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
 import { rising, waveAt } from './rise.ts'
 import { room as glassRoom } from './glass.ts'
 
@@ -67,13 +68,6 @@ export function stitchPoints(type: StitchType, width: number): [number, number][
     case 'pulse': return n(18, t => [t, Math.sin(3 * Math.PI * t) ** 2 * Math.sin(Math.PI * t) ** (2 - 1.7 * clamp(width, 0.1, 1))])
     case 'loop': return n(14, t => [t + ((1.2 + width * 2.4) / TAU) * Math.sin(TAU * t), 0.5 - 0.5 * Math.cos(TAU * t)])
   }
-}
-
-/** Length of a stitch, 0..1, where they grow and shrink in groups. */
-export const bunchAt = (T: Design['stitch'], u: number, t: number) => {
-  if (!T.bunch) return 1
-  const n = Math.PI * Math.round(T.bunchCount), a = Math.abs(Math.cos(n * (u + T.bunchTurn * t)))
-  return 1 - T.bunch * (1 - (T.bunchBoth ? (a * Math.abs(Math.cos(n * (u - T.bunchTurn * t)))) ** 0.6 : a * a))
 }
 
 /** Colour slot of every layer, before band overrides. */
@@ -152,7 +146,7 @@ const logoMargin = (P: Design['print']) => P.lw + thinLine(P) + 0.6
 export const logoSpot = ({ shape, print }: Pick<Design, 'shape' | 'print'>) => placeLogo(outlines(shape, print.lh / 2 / shape.height), logoMargin(print))
 
 export function makePath(d: Design): Toolpath {
-  const { shape: S, stitch: T, print: P } = d
+  const { shape: S, print: P } = d, T = steadied(d)
   const printer = PRINTERS[P.printer], lh = P.lh, lw = P.lw
   const L = Math.max(4, Math.round(S.height / lh)), H = L * lh
   const floor = Math.min(Math.max(4, P.floor), L - 2)
@@ -170,7 +164,7 @@ export function makePath(d: Design): Toolpath {
   let changes = 0
   for (let j = 1; j < L; j++) if (slots[j] !== slots[j - 1]) changes++
   // A spiral meets itself one layer higher, so it only has no join where every layer is alike. Everything else is made of level, closed rings.
-  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2 && !turns && !changes && !d.bands.length && tall === 1 && T.drift % 1 === 0 && !T.flip && !T.sway && !T.cross && !T.moire && !T.stream && !T.bunch && !T.climb && !(T.lift && (T.liftTurn || T.liftBeat)) && !(T.tie && (T.liftTurn || T.liftBeat))
+  const spiral = S.necks < 2 && S.legs < 2 && P.loops < 2 && !turns && !changes && !d.bands.length && tall === 1 && T.drift % 1 === 0 && !T.flip && !T.sway && !T.cross && !T.moire && !T.stream && !T.bunch && !T.fork && !T.climb && !(T.lift && (T.liftTurn || T.liftBeat)) && !(T.tie && (T.liftTurn || T.liftBeat))
   const tower = P.tower && changes > L / 4 && printer.multi
   let minPitch = Infinity
   const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
@@ -186,9 +180,9 @@ export function makePath(d: Design): Toolpath {
 
   const aspect = (Math.PI * S.width) / T.count / (tall * lh)
   // columns that gather and part, never so far that they would pass each other
-  const K = Math.max(1, Math.round(T.streamCount)), widest = 0.75 / (TAU * K), cordsIn = (n: number) => (T.alt ? 2 * Math.max(2, Math.round(T.count / n / 2)) : Math.max(3, Math.round(T.count / n)))
+  const K = Math.max(1, Math.round(T.streamCount)), widest = 0.75 / (TAU * K), cordsIn = (n: number) => cordsAt(T, T.count / n)
   const partAt = (j: number, cords: number) => clamp((T.stream * Math.cos((TAU * T.streamUp * (j + 0.5)) / L)) / cords, -widest, widest)
-  const climbs = [1, Math.max(S.necks, S.legs)].map(n => { const cords = cordsIn(n); return { n, cords, rise: rising(d, L, floor, cords, { most: widest * cords }) } })
+  const climbs = [1, Math.max(S.necks, S.legs)].map(n => { const cords = cordsIn(n); return { n, cords, rise: rising({ ...d, stitch: T }, L, floor, cords, { most: widest * cords }) } })
 
   const puffs = S.puff !== 'none' && S.puffOut > 0, smoothWall: Design['shape'] = { ...S, puff: 'none' }
   for (let j = 0; j < L; j++) {
@@ -214,14 +208,14 @@ export function makePath(d: Design): Toolpath {
         const dx = o[2 * a] - o[2 * b], dy = o[2 * a + 1] - o[2 * b + 1], q = Math.hypot(dx, dy) || 1
         nx[i] = dy / q; ny[i] = -dx / q
       }
-      const girth = len[m], { cords, rise: up } = climbs[loops.length > 1 ? 1 : 0], part = T.stream ? partAt(j, cords) : 0, was = T.stream ? partAt(j - 1, cords) : 0
+      const girth = len[m], { cords, rise: up } = climbs[loops.length > 1 ? 1 : 0], part = T.stream ? partAt(j, cords) : 0, was = T.stream ? partAt(j - 1, cords) : 0, turn = TAU * K * T.streamTurn, phase = turn * t
       /** How far off level the nozzle is at s around, and the plastic that takes. raw is s before the columns were combed. */
       const level = (s: number, raw: number) => {
         if (!up.any) return [0, 1] as const
         const h = up.height(j, s, raw)
-        return [h, clamp(1 + (h - up.height(j - 1, s, raw + (part - was) * Math.sin(TAU * K * raw))) / lh, 0.4, 1.6)] as const
+        return [h, clamp(1 + (h - up.height(j - 1, s, raw + part * Math.sin(TAU * K * raw + phase) - was * Math.sin(TAU * K * raw + phase - turn / L))) / lh, 0.4, 1.6)] as const
       }
-      const uncomb = (s: number) => { let raw = s; if (part) for (let i = 0; i < 24; i++) raw = s - part * Math.sin(TAU * K * raw); return raw }
+      const uncomb = (s: number) => { let raw = s; if (part) for (let i = 0; i < 24; i++) raw = s - part * Math.sin(TAU * K * raw + phase); return raw }
       let hint = 0, rise = 0 // how far a spiral has moved on towards the next layer's outline
       /** Point at distance s (in turns) along the outline, moved `out` mm outwards and `along` mm sideways. */
       const at = (s: number, out: number, along: number): [number, number] => {
@@ -274,7 +268,7 @@ export function makePath(d: Design): Toolpath {
       }
 
       const on = j % every === 0, second = turns && !on, other = turns ? second : row % 2 === 1, extra = other ? T.moire : 0
-      const N = T.alt ? 2 * Math.max(2, Math.round((T.count + extra) / loops.length / 2)) : Math.max(3, Math.round((T.count + extra) / loops.length)), pitch = girth / N
+      const fork = forkAt(T, Math.min(1, ((row + 0.5) * tall) / L)), fine = cordsAt(T, (T.count + extra) / loops.length), N = fine / fork.fewer, pitch = girth / N
       minPitch = Math.min(minPitch, pitch)
       const wall = j - floor
       // stitches grow in from the floor, and shrink where they would touch each other or a neighbouring neck
@@ -284,8 +278,8 @@ export function makePath(d: Design): Toolpath {
       for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92)
       // narrow at the split, so the pattern runs straight on from the body, then wider
       const apart = Math.min(S.necks > 1 ? Math.abs(z1 - S.neckAt * S.height) : Infinity, S.legs > 1 ? Math.abs(z1 - S.legAt * S.height) : Infinity), meltWide = 0.22 * clamp(apart / 25, 0.03, 1)
-      const cols = loops.length > 1 ? T.count : N, shift = (frac(row * T.drift) + T.sway * Math.sin(TAU * T.swayCount * t) + (other ? 1 : -1) * T.cross * t + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N, first = Math.floor(begin * N), open = p.n
-      const comb = part ? (s: number) => s + part * Math.sin(TAU * K * s) : (s: number) => s
+      const cols = loops.length > 1 ? T.count : fine, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine, first = Math.floor(begin * N), open = p.n
+      const comb = part ? (s: number) => s + part * Math.sin(TAU * K * s + phase) : (s: number) => s
       for (let c = 0; c < N; c++) {
         const col = (first + c) % N, raw = shift + (col + 0.5) / N, mid = comb(raw), su = frac(mid)
         const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(d.pattern, u, spiral ? t + (c + 0.5) / N / L : t, Math.floor(u * cols), row, cols, rows, aspect)
@@ -294,8 +288,8 @@ export function makePath(d: Design): Toolpath {
         const strength = melt ? lerp(print(place), print(frac(place - 1 / loops.length)), melt) : print(place)
         // inside a crease the stitches fan in towards each other, so they stop before they touch
         const fold = bend(comb(shift + (col - 0.5) / N), comb(shift + (col + 1.5) / N)) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
-        const tight = part ? clamp((pitch * (1 + part * TAU * K * Math.cos(TAU * K * raw)) - lw) / (lw * 0.9), 0, 1) : 1
-        const reachOut = out * tight * bunchAt(T, place, t) * (T.tie ? 1 - T.tie * (0.5 - 0.5 * waveAt(T, place, t)) : 1) * (1 - T.jitter * hash(col + k * N, row, S.seed)) * (col % 2 ? 1 - T.alt : 1)
+        const tight = part ? clamp((pitch * (1 + part * TAU * K * Math.cos(TAU * K * raw + phase)) - lw) / (lw * 0.9), 0, 1) : 1
+        const reachOut = out * fork.draw * tight * bunchAt(T, place, t) * (T.tie ? 1 - T.tie * (0.5 - 0.5 * waveAt(T, place, t)) : 1) * (1 - T.jitter * hash(col + k * N, row, S.seed)) * (col % 2 ? 1 - T.alt : 1)
         // both colours stitch everywhere, side by side or crossing
         const even = T.sides > 0 || ((T.cross !== 0 || T.moire !== 0) && d.pattern.type === 'all')
         const both = T.both || type === 'line' || even, push = second ? (even ? strength : (both ? 1 : 0.5) * (1 - strength)) : on ? strength : 0

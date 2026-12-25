@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { SHAPES, type Design, type PrinterId, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { SHAPES, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
 import { steepest } from '../src/engine/shape.ts'
-import { makePath, TRAVEL } from '../src/engine/path.ts'
+import { beadArea, makePath, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
-import { PRINTERS, heat } from '../src/engine/printers.ts'
+import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
+import { patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
 import { surprise } from '../src/engine/surprise.ts'
@@ -112,4 +113,44 @@ for (const id of Object.keys(PRINTERS) as PrinterId[]) test(`${id}: starts exact
   const end = want.lastIndexOf('G90') // after this the slicer starts its own print moves
   assert.ok(end > 15)
   assert.deepEqual(got.slice(0, end), want.slice(0, end))
+})
+
+test('thick lines: the plastic asked for never passes the flow limit', () => {
+  for (const [tip, wide, flow] of [[0.4, 2, 12], [0.8, 2, 15], [1.2, 3, 8]]) {
+    const d = small(d => { d.color.mode = 'solid'; Object.assign(d.print, setup(d.print, 'n4m', 'PLA'), line(tip), { wide, lw: tip * wide, flow, speed: 200 }) })
+    const area = beadArea(d.print.lw, d.print.lh), g = makeGcode(d, makePath(d), machine('n4m')).split(';LAYER:1\n')[1]
+    const fast = Math.max(...[...g.matchAll(/^G1 X.* E[\d.]+ F(\d+)/gm)].map(m => +m[1] / 60))
+    assert.ok(fast * area <= flow * 1.03 && (fast * area > flow * 0.95 || fast >= 199), `${tip}: ${fast} mm/s, ${fast * area} mm3/s`)
+  }
+})
+
+test('limits are remembered for each printer and saved with the design', () => {
+  const d = defaultDesign(); d.print.machines = { 'n4m.tip': 0.8, 'n4m.PLA.flow': 22, 'bad.tip': 9, 'u1.wide': 99 } as any
+  const back = fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).print
+  assert.deepEqual(back.machines, { 'n4m.tip': 0.8, 'n4m.PLA.flow': 22, 'u1.wide': 3 })
+  const n = { ...back, ...setup(back, 'n4m', 'PLA') }
+  assert.deepEqual([n.tip, n.flow, n.lw, n.lh], [0.8, 22, 1.2, 0.6])
+  const u = { ...n, ...setup(n, 'u1', 'PLA') }
+  assert.deepEqual([u.tip, u.flow, u.lw], [0.4, 12, 0.6])
+})
+
+test('every pattern closes around the piece and answers to "How many"', () => {
+  for (const [type] of PATTERNS) if (type !== 'all' && type !== 'image') {
+    const share = (density: number) => { let n = 0; for (let r = 0; r < 60; r++) for (let c = 0; c < 60; c++) n += patternAt({ ...defaultDesign().pattern, type, density, fade: 0, size: 6 }, (c + 0.5) / 60, (r + 0.5) / 60, c, r, 60, 60); return n / 3600 }
+    const a = share(0.15), b = share(0.5), c = share(0.85)
+    assert.ok(a < b && b < c && b > 0.12 && b < 0.88, `${type}: ${a} ${b} ${c}`)
+    // one full turn on, a pattern must land on itself, or there is a jump at the seam
+    if (!['scatter', 'blocks', 'streaks'].includes(type)) for (let i = 0; i < 400; i++) {
+      const p = { ...defaultDesign().pattern, type: type as PatternType, fade: 0, size: 6 }, u = (i * 0.6180339) % 1, v = (i + 0.5) / 400, at = (u: number) => patternAt(p, u, v, 0, 0, 62, 200)
+      assert.equal(at(u), at(u + 1), `${type} at ${u}, ${v}`)
+    }
+  }
+})
+
+test('every stitch starts at the wall and stays in range', () => {
+  for (const [type] of STITCHES) for (const w of [0.2, 0.6, 0.94]) {
+    const pts = stitchPoints(type, w)
+    assert.equal(pts[0][0], 0); assert.ok(Math.abs(pts[0][1]) < 1e-9, type)
+    for (const [x, y] of pts) assert.ok(Number.isFinite(x) && y >= -1e-9 && y <= 1 + 1e-9, `${type} ${w}: ${x} ${y}`)
+  }
 })

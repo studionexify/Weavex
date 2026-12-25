@@ -1,7 +1,7 @@
-import { type Design, type StitchType, MATERIALS, clamp, smooth } from './design.ts'
-import { outlines, steepest } from './shape.ts'
+import { type Design, type StitchType, MATERIALS, clamp, hash, smooth, takesTurns } from './design.ts'
+import { outlines, profile, steepest } from './shape.ts'
 import { patternAt } from './pattern.ts'
-import { PRINTERS } from './printers.ts'
+import { PRINTERS, heat } from './printers.ts'
 
 const TAU = Math.PI * 2
 /** Marks a point whose following segment is a travel move, not plastic. */
@@ -42,6 +42,11 @@ export function stitchPoints(type: StitchType, width: number): [number, number][
         return [a + w * (0.5 - 0.5 * Math.cos(h)), Math.sin(h) ** 0.7]
       })]
     }
+    case 'block': { const a = (1 - clamp(width, 0.2, 0.85)) / 2; return [[0, 0], [a, 0], [a, 1], [1 - a, 1], [1 - a, 0]] }
+    case 'spike': { const a = clamp(width, 0.2, 0.9) / 2; return [[0, 0], [0.5 - a, 0], [0.5 - a * 0.35, 0.25], [0.5, 1], [0.5 + a * 0.35, 0.25], [0.5 + a, 0]] }
+    case 'shell': return n(9, t => [t, t < 0.82 ? (t / 0.82) ** (2.2 - 1.6 * clamp(width, 0.1, 1)) : 1 - (t - 0.82) / 0.18])
+    case 'twin': return n(14, t => [t, t < 0.6 ? Math.sin((t / 0.6) * Math.PI) ** 0.8 : (0.35 + 0.5 * width) * Math.sin(((t - 0.6) / 0.4) * Math.PI) ** 0.8])
+    case 'arch': { const w = clamp(width, 0.3, 0.94), a = (1 - w) / 2; return [[0, 0], ...Array.from({ length: 9 }, (_, i): [number, number] => { const x = i / 8; return [a + w * x, (1 - Math.abs(2 * x - 1)) ** 0.6] })] }
     case 'loop': return n(14, t => [t + ((1.2 + width * 2.4) / TAU) * Math.sin(TAU * t), 0.5 - 0.5 * Math.cos(TAU * t)])
   }
 }
@@ -55,9 +60,14 @@ function layerSlots(d: Design, layers: number): Uint8Array {
     let acc = 0.5
     return out.map((_, j) => { acc += smooth(0.06, 0.94, j / layers); if (acc >= 1) { acc -= 1; return c.b } return c.a })
   }
+  if (c.mode === 'sunset') {
+    let acc = 0.5
+    return out.map((_, j) => { const f = (j / layers) * 3, i = Math.floor(f); acc += smooth(0.1, 0.9, f - i); if (acc >= 1) { acc -= 1; return i + 1 } return i })
+  }
   const total = c.stripes.reduce((s, x) => s + x.h, 0)
   if (!total) return out.fill(c.a)
   return out.map((_, j) => {
+    if (c.mode === 'mosaic' && j % 2) return c.b
     let z = ((j + 0.5) * d.print.lh) % total
     for (const s of c.stripes) { if (z < s.h) return s.slot; z -= s.h }
     return c.stripes[0].slot
@@ -115,7 +125,7 @@ export function makePath(d: Design): Toolpath {
   const spiral = S.necks < 2 && S.legs < 2 && !P.liner
   const slots = layerSlots(d, L)
   const p = new Points(), layerStart = new Uint32Array(L + 1)
-  const every = d.color.mode === 'duet' ? 2 : Math.max(1, T.every)
+  const turns = takesTurns(d.color.mode), every = turns ? 2 : Math.max(1, T.every)
   const tall = every * Math.max(1, T.tall), rows = Math.max(1, Math.round(L / tall))
   const bandAt = (j: number) => { const v = (j + 0.5) / L; let hit = null; for (const b of d.bands) if (v >= b.from && v <= b.to) hit = b; return hit }
   for (let j = 0; j < L; j++) { const b = bandAt(j); if (b?.slot != null) slots[j] = b.slot }
@@ -130,13 +140,17 @@ export function makePath(d: Design): Toolpath {
   for (let i = 0; i <= 40; i++) for (const o of outlines(S, i / 40, 60)) for (let k = 0; k < o.length; k += 2) {
     box[0] = Math.min(box[0], o[k]); box[2] = Math.max(box[2], o[k]); box[1] = Math.min(box[1], o[k + 1]); box[3] = Math.max(box[3], o[k + 1])
   }
-  const grow = T.out * Math.max(1, ...d.bands.map(b => b.size)) + lw
+  const grow = T.out * (1 + Math.abs(T.grow)) * Math.max(1, ...d.bands.map(b => b.size)) + lw
   box[0] -= grow; box[1] -= grow; box[2] += grow; box[3] += grow
   const reach = Math.max(-box[0], -box[1], box[2], box[3])
   const tw = 11, tx = box[0] - 6 - tw, ty = 0
 
-  const liftMax = clamp(T.lift, 0, 6)
-  const liftAt = (j: number) => { const k = Math.min(j - floor, L - 1 - j); return k <= 0 ? 0 : Math.min(liftMax, k * 0.35 * lh) }
+  // no steeper than about 30 degrees, so the side of the nozzle clears the line below
+  let slim = Infinity
+  for (let i = 0; i <= 20; i++) slim = Math.min(slim, profile(S, i / 20))
+  const waves = Math.round(T.liftCount), liftMax = clamp(T.lift, 0, Math.min(6, (0.55 * slim) / Math.max(1, waves)))
+  const aspect = (Math.PI * S.width) / T.count / (tall * lh)
+  const liftAt = (j: number) => { const k = T.wavyRim ? j - floor : Math.min(j - floor, L - 1 - j); return k <= 0 ? 0 : Math.min(liftMax, k * 0.35 * lh) }
 
   for (let j = 0; j < L; j++) {
     layerStart[j] = p.n
@@ -187,33 +201,35 @@ export function makePath(d: Design): Toolpath {
       const wall = j - floor
       // stitches grow in from the floor, and shrink where they would touch each other or a neighbouring neck
       const room = clamp((pitch - lw) / (lw * 0.9), 0, 1) * clamp(wall / 5, 0, 1) * (j >= L - 2 ? 0.5 : 1)
-      const out = size * room
-      const on = j % every === 0, second = d.color.mode === 'duet' && !on
+      const out = size * room * Math.max(0, 1 + T.grow * (2 * t - 1)) * (1 - T.swell * (0.5 + 0.5 * Math.cos(TAU * T.swellCount * t)))
+      const slant = T.flip && row % 2 ? -T.slant : T.slant
+      const on = j % every === 0, second = turns && !on
       const lift = liftAt(j), dLift = lift - liftAt(j - 1)
       const begin = p.n
       for (let c = 0; c < N; c++) {
         const mid = seam + (c + 0.5) / N, su = mid - Math.floor(mid)
         const u = (k + su) / loops.length, col = Math.floor(su * N)
-        const strength = patternAt(d.pattern, u, t, col + k * N, row, T.count, rows)
+        const strength = patternAt(d.pattern, u, t, col + k * N, row, T.count, rows, aspect)
+        const reachOut = out * (1 - T.jitter * hash(col + k * N, row, S.seed)) * (c % 2 ? 1 - T.alt : 1)
         const push = second ? 0.5 * (1 - strength) : on ? strength : 0
         const shape: [number, number][] = second || !on || strength === 0 ? [[0, 0], [0.5, 0]] : unit
         for (const [x, y] of shape) {
           const s = (c + x) / N, w = second ? push : push * y
-          let off = w * out
-          let [px, py] = at(seam + s, 0, off * T.slant)
+          let off = w * reachOut
+          let [px, py] = at(seam + s, 0, off * slant)
           if (loops.length > 1 || S.necks > 1 || S.legs > 1) off *= splitRoom(px, py, off, loops, k)
-          if (off) [px, py] = at(seam + s, off, off * T.slant)
-          const wave = Math.sin(TAU * Math.round(T.liftCount) * (seam + s))
+          if (off) [px, py] = at(seam + s, off, off * slant)
+          const wave = Math.sin(TAU * waves * (seam + s))
           const ramp = spiral ? clamp(s, 0, 1) : 1
           const z = (spiral ? z0 + lh * ramp : z1) + lift * wave
           const under = spiral && wall === 0 ? ramp : 1
           p.add(px, py, z, (k + (((seam + s) % 1) + 1) % 1) / loops.length, V, slot, w, Math.max(0.05, under * clamp(1 + (dLift * wave) / lh, 0.4, 1.6)))
         }
       }
-      p.add(p.pos[3 * begin], p.pos[3 * begin + 1], z1 + lift * Math.sin(TAU * Math.round(T.liftCount) * seam), (k + seam) / loops.length, V, slot, 0, 1) // close the ring
+      p.add(p.pos[3 * begin], p.pos[3 * begin + 1], z1 + lift * Math.sin(TAU * waves * seam), (k + seam) / loops.length, V, slot, 0, 1) // close the ring
       if (!spiral) { p.travel() } else if (j === L - 1) {
         // last turn of a spiral: go round once more, thinning out, to leave a level rim
-        for (let i = 0; i <= 120; i++) { const [x, y] = at(seam + i / 120, 0, 0); p.add(x, y, H, i / 120, V, slot, 0, Math.max(0.05, 1 - i / 120)) }
+        for (let i = 0; i <= 120; i++) { const [x, y] = at(seam + i / 120, 0, 0); p.add(x, y, H + lift * Math.sin(TAU * waves * (seam + i / 120)), i / 120, V, slot, 0, Math.max(0.05, 1 - i / 120)) }
         p.travel()
       }
     }
@@ -225,7 +241,7 @@ export function makePath(d: Design): Toolpath {
 
   return {
     pos: p.pos.slice(0, 3 * p.n), meta: p.meta.slice(0, 4 * p.n), flow: p.flow.slice(0, p.n), count: p.n, layerStart, layerSlot: slots,
-    stats: measure(d, p, slots, { changes, spiral, box, reach, top: H + liftMax, L, minPitch }),
+    stats: measure(d, p, slots, { changes, spiral, box, reach, top: H + liftMax, L, minPitch, lift: liftMax }),
   }
 }
 
@@ -250,9 +266,9 @@ function centre(o: Float32Array, axis: 0 | 1) {
 /** Cross-section of a printed line, mm2. */
 export const beadArea = (lw: number, lh: number) => (lw - lh) * lh + Math.PI * (lh / 2) ** 2
 
-function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; spiral: boolean; box: Stats['box']; reach: number; top: number; L: number; minPitch: number }): Stats {
+function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; spiral: boolean; box: Stats['box']; reach: number; top: number; L: number; minPitch: number; lift: number }): Stats {
   const P = d.print, S = d.shape, mat = MATERIALS[P.material], printer = PRINTERS[P.printer], area = beadArea(P.lw, P.lh)
-  const speed = Math.min(P.speed, mat.maxFlow / area), grams = [0, 0, 0, 0]
+  const speed = Math.min(P.speed, P.flow / area), grams = [0, 0, 0, 0]
   let seconds = 0
   for (let i = 0; i + 1 < p.n; i++) {
     const l = Math.hypot(p.pos[3 * i + 3] - p.pos[3 * i], p.pos[3 * i + 4] - p.pos[3 * i + 1], p.pos[3 * i + 5] - p.pos[3 * i + 2])
@@ -272,6 +288,10 @@ function measure(d: Design, p: Points, slots: Uint8Array, m: { changes: number; 
   const st = steepest(S)
   if (st.angle > 62) stop(`The wall leans ${Math.round(st.angle)}° at ${Math.round(st.at * S.height)} mm up, so it would fall in. Soften the curve there.`)
   else if (st.angle > 50) care(`The wall leans ${Math.round(st.angle)}° at ${Math.round(st.at * S.height)} mm up. Expect some droop.`)
+  if (P.lw > P.tip * 2.05) care(`A ${P.lw.toFixed(2)} mm line is more than twice the ${P.tip} mm nozzle. The edges may not press down well.`)
+  const usual = heat(P.printer, P.material).flow
+  if (P.flow > usual * 1.5) care(`The flow limit is well above the usual ${usual} mm³/s for ${P.material}. If the line gets thin or the motor clicks, lower it.`)
+  if (m.lift > 2) care('Waves this high can touch the fan duct around the nozzle. Check the space on your printer first.')
   if (m.minPitch < P.lw * 1.35 && d.stitch.type !== 'plain') care('The stitches are crowded at the narrowest part, so they flatten there. Use fewer around.')
   if (d.stitch.out > 5 && d.stitch.type !== 'plain') care('Stitches this long will droop. That can look good, but test a short piece first.')
   if (S.legs > 1 && !P.brim) care('Separate legs hold the bed better with a brim.')

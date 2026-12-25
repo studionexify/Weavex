@@ -14,7 +14,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const P = d.print, pr = PRINTERS[P.printer], mat = MATERIALS[P.material], { pos, meta, flow, layerStart, layerSlot, stats } = path
   const [x0, y0, x1, y1] = stats.box
   const cx = pr.origin[0] + pr.bed[0] / 2 - (x0 + x1) / 2, cy = pr.origin[1] + pr.bed[1] / 2 - (y0 + y1) / 2
-  const area = beadArea(P.lw, P.lh), speed = Math.min(P.speed, mat.maxFlow / area)
+  const area = beadArea(P.lw, P.lh), speed = Math.min(P.speed, P.flow / area)
   const four = <T>(v: T) => [v, v, v, v]
   const count = Math.max(1, Math.round(FLUSH / 135)), flush = FLUSH / FILAMENT / count
   const first = layerSlot[0], used = [...new Set(layerSlot)].sort()
@@ -24,8 +24,8 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     current: first, initial_extruder: first, initial_no_support_extruder: first, initial_tool: first,
     filament_type: four(P.material), nozzle_temperature: four(P.nozzle), nozzle_temperature_initial_layer: four(P.nozzle),
     bed_temperature: four(P.bed), bed_temperature_initial_layer: four(P.bed), bed_temperature_initial_layer_single: P.bed,
-    nozzle_temperature_range_high: four(Math.max(P.nozzle, mat.hottest)), flush_temperatures: four(Math.max(P.nozzle, mat.hottest)), flush_volumetric_speeds: four(mat.maxFlow),
-    outer_wall_volumetric_speed: speed * area, nozzle_diameter: 0.4, curr_bed_type: pr.bedType, chamber_cooling_mode: mat.tg <= 50 ? 2 : 1,
+    nozzle_temperature_range_high: four(Math.max(P.nozzle, mat.hottest)), flush_temperatures: four(Math.max(P.nozzle, mat.hottest)), flush_volumetric_speeds: four(Math.min(P.flow, mat.maxFlow)),
+    outer_wall_volumetric_speed: speed * area, nozzle_diameter: P.tip, curr_bed_type: pr.bedType, chamber_cooling_mode: mat.tg <= 50 ? 2 : 1,
     long_retractions_when_cut: four(false), retraction_distances_when_cut: four(18),
     old_filament_temp: P.nozzle, new_filament_temp: P.nozzle, old_retract_length_toolchange: 2, new_retract_length_toolchange: 2,
     flush_length: FLUSH / FILAMENT, ...Object.fromEntries([1, 2, 3, 4].map(i => [`flush_length_${i}`, i <= count ? flush : 0])),
@@ -103,7 +103,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
         const l = Math.hypot(x - X, y - Y, z - Z)
         owe += l * area * flow[i - 1] / FILAMENT
         if (l < 0.02) { if (meta[4 * i + 2] === TRAVEL) jump = true; continue }
-        const v = j === 0 ? 20 : speed
+        const v = j === 0 ? Math.min(20, speed) : speed
         say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)}${z.toFixed(3) !== Z.toFixed(3) ? ` Z${z.toFixed(3)}` : ''} E${owe.toFixed(5)}${feed(v)}`)
         owe = 0; X = x; Y = y; Z = z
       }

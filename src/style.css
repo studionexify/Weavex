@@ -45,6 +45,7 @@ h3{margin:4px 0 -6px;font:600 15px Gabarito,Figtree,system-ui,sans-serif}
 .choice.art{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
 .choice.art button{padding:7px 2px 6px;display:grid;justify-items:center;gap:2px;font-size:13px;line-height:1.15;transition:transform .15s}
 .choice.art button:hover{transform:translateY(-2px)}.choice.art button:active{transform:scale(.95)}
+.choice.art .all{grid-column:1/-1;background:none;font-size:14px;min-height:36px;padding:0;color:var(--hot);font-weight:600}
 .choice.art svg{width:46px;height:42px;fill:currentColor}
 
 .slider{display:grid;grid-template-columns:1fr auto;align-items:baseline}
@@ -66,6 +67,9 @@ h3{margin:4px 0 -6px;font:600 15px Gabarito,Figtree,system-ui,sans-serif}
 .fold{display:grid;gap:12px;animation:rise .22s}
 .main{background:var(--hot);color:var(--on-hot);min-height:52px;font-size:18px;font-weight:600}
 .soft{background:var(--press)}
+.motif path{fill:currentColor;stroke:none}
+.rings path{fill:currentColor;stroke:var(--press);stroke-width:.45}.choice.art button[aria-pressed=true] .rings path{stroke:var(--hot)}
+.word{display:grid;gap:8px}.word input{min-height:44px;border:0;border-radius:14px;background:var(--press);color:inherit;font:inherit;padding:0 14px}
 .settings{display:flex;align-items:center;gap:10px;text-align:left;background:var(--press);padding:9px 14px 9px 10px;min-height:58px;width:100%}
 .settings svg{width:28px;height:28px;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
 .settings span{flex:1;min-width:0;font-weight:600;line-height:1.25}.settings small{display:block;font-weight:400;font-size:14px}

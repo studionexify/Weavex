@@ -1,8 +1,8 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
-import { type Pattern, type Shape, type StitchType, PATTERNS, clamp } from '../engine/design.ts'
+import { type ReactNode, memo, useEffect, useId, useRef, useState } from 'react'
+import { type Pattern, type Shape, type StitchType, PATTERNS, clamp, presetShape } from '../engine/design.ts'
 import { patternAt } from '../engine/pattern.ts'
 import { stitchPoints } from '../engine/path.ts'
-import { profile } from '../engine/shape.ts'
+import { outlines, profile } from '../engine/shape.ts'
 
 const round = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(4))
 
@@ -37,9 +37,13 @@ export function Slider({ label, value, min, max, step = 1, unit = '', scale = 1,
 export function Choice<T extends string>({ label, options, value, onPick }: {
   label: string; options: { id: T; label: string; art?: ReactNode }[]; value: T | null; onPick: (v: T) => void
 }) {
+  const [all, setAll] = useState(false), many = !!options[0]?.art && options.length > 8
+  const first = options.slice(0, 7), mine = options.find(o => o.id === value)
+  const shown = all || !many ? options : [...first, mine && !first.includes(mine) ? mine : options[7]]
   return (
     <div className={`choice ${options[0]?.art ? 'art' : ''}`} role="group" aria-label={label}>
-      {options.map(o => <button key={o.id} aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.art}<span>{o.label}</span></button>)}
+      {shown.map(o => <button key={o.id} aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.art}<span>{o.label}</span></button>)}
+      {many && <button className="all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${options.length}`}</button>}
     </div>
   )
 }
@@ -59,28 +63,32 @@ export const Toggle = ({ label, note, on, onChange }: { label: string; note?: st
   <label className="toggle"><span>{label}{note && <small>{note}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={e => onChange(e.target.checked)} /><i /></label>
 )
 
-export function ShapeArt({ shape }: { shape: Shape }) {
-  const pts = Array.from({ length: 25 }, (_, i) => { const t = i / 24; return [profile(shape, t), t * shape.height] })
-  const k = Math.min(40 / shape.height, 21 / Math.max(...pts.map(p => p[0])))
-  const side = pts.map(([r, z]) => `${24 + r * k},${45 - z * k}`).concat(pts.reverse().map(([r, z]) => `${24 - r * k},${45 - z * k}`))
-  return <svg viewBox="0 0 48 48" aria-hidden="true"><polygon points={side.join(' ')} /></svg>
-}
+/** The real form, stacked from its outlines, so petals, grooves and necks show. */
+export const ShapeArt = memo(({ id }: { id: string }) => {
+  const s = presetShape(id), k = Math.min(36 / s.height, 40 / (s.width * 1.25)), rings: string[] = []
+  for (let i = 0; i <= 20; i++) {
+    const z = 43 - (i / 20) * s.height * k
+    for (const o of outlines(s, i / 20, 60)) rings.push('M' + Array.from({ length: o.length / 2 }, (_, q) => `${(24 + o[2 * q] * k).toFixed(1)} ${(z - o[2 * q + 1] * k * 0.3).toFixed(1)}`).join('L') + 'Z')
+  }
+  return <svg viewBox="0 0 48 48" aria-hidden="true" className="rings">{rings.map((d, i) => <path key={i} d={d} />)}</svg>
+})
 export function StitchArt({ type, width }: { type: StitchType; width: number }) {
   const u = stitchPoints(type, width), p: string[] = []
   for (let c = 0; c < 4; c++) for (const [x, y] of u) p.push(`${(4 + (c + x) * 14).toFixed(1)},${(30 - y * 16).toFixed(1)}`)
   p.push('60,30')
   return <svg viewBox="0 0 64 40" aria-hidden="true"><polyline points={p.join(' ')} fill="none" stroke="currentColor" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" /></svg>
 }
-export function PatternArt({ pattern }: { pattern: Pattern }) {
-  const n = 14, dots: ReactNode[] = []
+export const PatternArt = memo(({ pattern }: { pattern: Pattern }) => {
+  const n = 20, w = 48 / n
+  let d = ''
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-    const k = patternAt({ ...pattern, paint: null }, (c + 0.5) / n, (r + 0.5) / n, c, r, n, n)
-    dots.push(<circle key={r * n + c} cx={(c + 0.5) * 3.4} cy={48 - (r + 0.5) * 3.4} r={0.5 + k * 1.1} opacity={0.35 + k * 0.65} />)
+    const e = 0.4 + 1.8 * patternAt({ ...pattern, paint: null }, (c + 0.5) / n, (r + 0.5) / n, c, r, n, n)
+    d += `M${((c + 0.5) * w - e / 2).toFixed(2)} ${(48 - (r + 0.5) * w - e / 2).toFixed(2)}h${e.toFixed(2)}v${e.toFixed(2)}h-${e.toFixed(2)}z`
   }
-  return <svg viewBox="0 0 48 48" aria-hidden="true">{dots}</svg>
-}
+  return <svg viewBox="0 0 48 48" aria-hidden="true" className="motif"><path d={d} /></svg>
+}, (a, b) => a.pattern.type === b.pattern.type && a.pattern.seed === b.pattern.seed && a.pattern.angle === b.pattern.angle && a.pattern.image === b.pattern.image)
 export const patternOptions = (p: Pattern) => PATTERNS.map(([id, label]) => ({
-  id, label, art: <PatternArt pattern={{ ...p, type: id === 'image' && !p.image ? 'ripples' : id, size: id === 'image' ? 4 : 4, density: 0.5, invert: false, fade: 0 }} />,
+  id, label, art: <PatternArt pattern={{ ...p, type: id === 'image' && !p.image ? 'ripples' : id, size: id === 'image' ? 4 : 5, density: 0.5, invert: false, fade: 0, turn: 0, stretch: 1, also: 'none' }} />,
 }))
 
 /** Side view of the piece with seven beads to drag. */

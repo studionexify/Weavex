@@ -27,7 +27,12 @@ function section(s: Shape, a: number, t: number) {
     const w = TAU / s.sides, m = (((a % w) + w) % w) - w / 2
     k = lerp(Math.cos(w / 2) / Math.cos(m), 1, s.soft) * lerp(1.12, 1, s.soft)
   }
-  if (s.lobes >= 2) k *= 1 + s.lobeDepth * Math.cos(s.lobes * a)
+  if (s.lobes >= 2) {
+    const round = Math.cos(s.lobes * a), point = 1 - (4 / Math.PI) * Math.asin(Math.min(1, Math.abs(Math.sin((s.lobes * a) / 2))))
+    const f = s.lobeFade, here = f > 0 ? lerp(1, smooth(0, 1, t), f) : lerp(1, 1 - smooth(0, 1, t), -f)
+    k *= 1 + s.lobeDepth * here * lerp(round, point, s.lobeSharp)
+  }
+  if (s.ribs) k *= 1 - ((s.ribDepth * 2) / s.width) * (0.5 - 0.5 * Math.cos(s.ribs * (a - (s.ribTurn * t * Math.PI) / 180)))
   if (s.organic) {
     const h = (i: number) => hash(i, 1, s.seed) * TAU
     k *= 1 + s.organic * (0.5 * Math.sin(2 * a + 3 * t + h(1)) + 0.3 * Math.sin(3 * a - 5 * t + h(2)) + 0.25 * Math.sin(5 * a + 7 * t + h(3)))
@@ -40,9 +45,10 @@ function section(s: Shape, a: number, t: number) {
  * Closed outlines (x,y pairs) at height t. Splits use Cassini ovals: one curve family that runs
  * from a circle through a clover to n separate ovals, so necks and legs separate smoothly.
  */
-export function outlines(s: Shape, t: number, detail = 180): Float32Array[] {
+export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
+  const detail = Math.max(least, s.ribs * 10, s.lobes * 12)
   const z = t * s.height, r0 = profile(s, t)
-  const turn = (s.twist * Math.PI / 180) * t
+  const turn = ((s.twist * t + s.swing * Math.sin(TAU * s.swingCount * t)) * Math.PI) / 180
   const cx = s.lean * z + s.bend * t * t * s.width + s.sway * s.width * Math.sin(TAU * t) * smooth(0, 0.3, t)
   let n = 1, gap = 0, o = r0 // gap > 0: inner edge of separate ovals; gap < 0: depth left in the valley
   const legZ = s.legAt * s.height, neckZ = s.neckAt * s.height

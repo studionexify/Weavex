@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, STITCHES, defaultDesign, presetShape } from '../engine/design.ts'
-import { type Toolpath, TRAVEL } from '../engine/path.ts'
-import { PRINTERS, heat } from '../engine/printers.ts'
+import { type Band, type Design, type Material, type PrinterId, MATERIALS, SHAPES, PATTERNS, STITCHES, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { type Toolpath, TRAVEL, beadArea } from '../engine/path.ts'
+import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
 import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch } from '../store.ts'
 import { Choice, More, ProfileEditor, ShapeArt, Slider, StitchArt, Toggle, patternOptions } from './bits.tsx'
@@ -16,7 +16,7 @@ export function ShapeStep({ d }: { d: Design }) {
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
   return <>
-    <Choice label="Starting shape" value={s.preset} options={Object.entries(SHAPES).map(([id, x]) => ({ id, label: x.label, art: <ShapeArt shape={presetShape(id)} /> }))}
+    <Choice label="Starting shape" value={s.preset} options={Object.entries(SHAPES).map(([id, x]) => ({ id, label: x.label, art: <ShapeArt id={id} /> }))}
       onPick={id => patch('shape', presetShape(id))} />
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
     <More groups={[
@@ -25,8 +25,10 @@ export function ShapeStep({ d }: { d: Design }) {
         pct('foot', 'Foot', 0.4, 1.6, 1), pct('top', 'Top', 0.4, 1.6, 1), pct('bellyPos', 'Belly height', 0.1, 0.9, 0.4), pct('neck', 'Waist', 0, 0.5), pct('neckPos', 'Waist height', 0.1, 0.95, 0.75),
         pct('flare', 'Lip flare', -0.3, 0.6), ['bulges', 'Bulges', 0, 8, 1, '', 1, 0], pct('bulgeDepth', 'Bulge depth', 0.02, 0.4, 0.12)]) },
       { id: 'cross', label: 'From above', body: rows('shape', s, [
-        ['lobes', 'Petals', 0, 16, 1, '', 1, 0], pct('lobeDepth', 'Petal depth', 0, 0.35, 0.12), ['sides', 'Flat sides', 0, 8, 1, '', 1, 0], pct('soft', 'Corner softness', 0.1, 0.9, 0.3), pct('oval', 'Oval', -0.35, 0.35)]) },
+        ['lobes', 'Petals', 0, 16, 1, '', 1, 0], pct('lobeDepth', 'Petal depth', 0, 0.35, 0.12), pct('lobeSharp', 'Petal point', 0, 1), pct('lobeFade', 'Petals towards the top', -1, 1), ['sides', 'Flat sides', 0, 8, 1, '', 1, 0], pct('soft', 'Corner softness', 0.1, 0.9, 0.3), pct('oval', 'Oval', -0.35, 0.35)]) },
+      { id: 'ribs', label: 'Grooves', body: rows('shape', s, [['ribs', 'Grooves', 0, 60, 1, '', 1, 0], ['ribDepth', 'Groove depth', 0, 6, 0.1, ' mm', 1, 1.5], ['ribTurn', 'Groove spiral', -360, 360, 1, '°', 1, 0]]) },
       { id: 'move', label: 'Movement', body: rows('shape', s, [
+        ['swing', 'Twist back and forth', 0, 60, 1, '°', 1, 0], ['swingCount', 'Times', 0.5, 6, 0.5, '', 1, 2],
         pct('lean', 'Lean', -0.4, 0.4), pct('bend', 'Bend', -0.5, 0.5), pct('sway', 'Sway', -0.2, 0.2), pct('organic', 'Handmade wobble', 0, 0.25), pct('asym', 'Lopsided', 0, 0.3), ['seed', 'Wobble version', 1, 99, 1]]) },
       { id: 'necks', label: 'Necks', body: <>{split('necks')}{s.necks > 1 && rows('shape', s, [pct('neckAt', 'Split height', 0.25, 0.9, 0.65), pct('neckSpread', 'Spread', 0, 0.6), pct('neckThick', 'Thickness', 0.35, 0.9, 0.7)])}</> },
       { id: 'legs', label: 'Legs', body: <>{split('legs')}{s.legs > 1 && rows('shape', s, [pct('legAt', 'Join height', 0.1, 0.7, 0.3), pct('legSpread', 'Spread', 0, 0.6), pct('legThick', 'Thickness', 0.35, 0.9, 0.7)])}</> },
@@ -40,9 +42,12 @@ export function StitchStep({ d }: { d: Design }) {
     <Choice label="Stitch" value={s.type} options={STITCHES.map(([id, label]) => ({ id, label, art: <StitchArt type={id} width={s.width} /> }))} onPick={type => patch('stitch', { type })} />
     {rows('stitch', s, [['out', 'How far out', 0, 8, 0.1, ' mm'], ['count', 'How many around', 12, 240, 1], ['tall', 'How tall', 1, 12, 1, ' layers', 1, 3], ['drift', 'Shift each row', 0, 1, 0.01, '%', 100, 0] as Row])}
     <More groups={[
-      { id: 'form', label: 'Stitch form', body: rows('stitch', s, [pct('width', 'Fullness', 0.2, 0.94, 0.75), ['slant', 'Sideways lean', -1.5, 1.5, 0.05, '', 1, 0]]) },
-      { id: 'up', label: 'Up and down', body: <><p>The nozzle rises and falls while it goes round. Weavex keeps it clear of the layer below.</p>{rows('stitch', s, [['lift', 'Lift', 0, 6, 0.1, ' mm', 1, 0], ['liftCount', 'Waves around', 1, 24, 1]])}</> },
-      { id: 'rhythm', label: 'Rhythm', body: d.color.mode === 'duet' ? <p>Two-tone colour already takes turns: one layer stitches, the next sits back.</p> : rows('stitch', s, [['every', 'Stitch every … layers', 1, 12, 1, '', 1, 1]]) },
+      { id: 'form', label: 'Stitch form', body: <>{rows('stitch', s, [pct('width', 'Fullness', 0.2, 0.94, 0.75), ['slant', 'Sideways lean', -1.5, 1.5, 0.05, '', 1, 0]])}
+        <Toggle label="Turn the lean each row" note="With some sideways lean, this looks knitted." on={s.flip} onChange={flip => patch('stitch', { flip })} /></> },
+      { id: 'vary', label: 'Long and short', body: rows('stitch', s, [pct('grow', 'Longer towards the top', -1, 1), pct('swell', 'Swell in waves', 0, 1), ['swellCount', 'Swells', 1, 12, 1, '', 1, 3], pct('alt', 'Every other one shorter', 0, 1), pct('jitter', 'Uneven, by chance', 0, 1)]) },
+      { id: 'up', label: 'Up and down', body: <><p>The nozzle rises and falls while it goes round. Weavex keeps it clear of the layer below.</p>{rows('stitch', s, [['lift', 'Lift', 0, 6, 0.1, ' mm', 1, 0], ['liftCount', 'Waves around', 1, 24, 1]])}
+        <Toggle label="Wavy rim" note="Keeps the waves right up to the top edge." on={s.wavyRim} onChange={wavyRim => patch('stitch', { wavyRim })} /></> },
+      { id: 'rhythm', label: 'Rhythm', body: takesTurns(d.color.mode) ? <p>Two-tone colour already takes turns: one layer stitches, the next sits back.</p> : rows('stitch', s, [['every', 'Stitch every … layers', 1, 12, 1, '', 1, 1]]) },
     ]} />
   </>
 }
@@ -58,6 +63,16 @@ const grey = async (file: File) => {
   return { w, h, data: Uint8Array.from({ length: w * h }, (_, i) => 0.3 * p[4 * i] + 0.59 * p[4 * i + 1] + 0.11 * p[4 * i + 2]) }
 }
 
+/** A word drawn as a picture, sized to appear twice around the piece in true proportion. */
+function letters(text: string, d: Design) {
+  const w = 256, h = Math.round(clamp((w * d.shape.height) / ((Math.PI * d.shape.width) / 2), 64, 1024)), c = document.createElement('canvas'); c.width = w; c.height = h
+  const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#000'; g.textAlign = 'center'; g.textBaseline = 'middle'
+  const font = (px: number) => { g.font = `800 ${px}px Gabarito, system-ui, sans-serif` }
+  font(100); font(Math.min(h * 0.6, (100 * w * 0.86) / g.measureText(text).width)); g.fillText(text, w / 2, h / 2)
+  const p = g.getImageData(0, 0, w, h).data
+  return { w, h, data: Uint8Array.from({ length: w * h }, (_, i) => p[4 * i]) }
+}
+
 export function PatternStep({ d, brush, setBrush, say }: { d: Design; brush: Brush; setBrush: (b: Brush) => void; say: (s: string) => void }) {
   const p = d.pattern, file = useRef<HTMLInputElement>(null)
   const load = async (f?: File) => { if (f) try { patch('pattern', { image: await grey(f), type: 'image', size: 4 }) } catch { say('That picture could not be opened. Try a JPG or PNG.') } }
@@ -69,8 +84,19 @@ export function PatternStep({ d, brush, setBrush, say }: { d: Design; brush: Bru
       {p.type === 'image' && <button className="soft" onClick={() => file.current!.click()}>Choose another picture</button>}
       {p.type !== 'all' && rows('pattern', p, [many, ...(p.type === 'scatter' || p.type === 'fade' ? [] : [['size', p.type === 'image' ? 'Repeat' : 'Size', p.type === 'image' ? 4 : 2, p.type === 'image' ? 32 : 40, p.type === 'image' ? 4 : 1, '', p.type === 'image' ? 0.25 : 1] as Row]),
         ...(p.type === 'image' ? [] : [pct('fade', 'More at the top', -1, 1)]), ...(p.type === 'streaks' ? [pct('angle', 'Slant', -1, 1, 0.3)] : [])])}
-      {['scatter', 'blocks', 'streaks'].includes(p.type) && <button className="soft" onClick={() => patch('pattern', { seed: p.seed + 1 })}>Shuffle</button>}
+      {['scatter', 'blocks', 'streaks', 'marble'].includes(p.type) && <button className="soft" onClick={() => patch('pattern', { seed: p.seed + 1 })}>Shuffle</button>}
       <Toggle label="Swap stitched and plain" on={p.invert} onChange={invert => patch('pattern', { invert })} />
+      <More groups={[
+        { id: 'word', label: 'Write a word', body: <form className="word" onSubmit={e => { e.preventDefault(); const t = String(new FormData(e.currentTarget).get('t')).trim(); if (!t) return
+          // letters need small stitches in straight columns, as many as this line leaves room for
+          const count = Math.max(d.stitch.count, Math.min(240, Math.round(d.shape.width * 1.7), Math.floor((Math.PI * d.shape.width) / (d.print.lw * 2.4))))
+          commit({ ...d, stitch: { ...d.stitch, count, drift: 0, tall: Math.min(d.stitch.tall, 2) }, pattern: { ...d.pattern, image: letters(t, d), type: 'image', size: 8, density: 0.5 } }) }}>
+          <label htmlFor="pattern-word">A name, a date or a short word</label><input id="pattern-word" name="t" maxLength={16} autoComplete="off" /><button className="soft">Put it on the piece</button></form> },
+        { id: 'move', label: 'Turn and stretch', body: rows('pattern', p, [['turn', 'Turn around the piece', -3, 3, 0.05, ' turns', 1, 0], ['stretch', 'Stretch upwards', 0.25, 4, 0.05, '×', 1, 1]]) },
+        { id: 'mix', label: 'Mix two patterns', body: <>
+          <Choice label="Second pattern" value={p.also} options={[{ id: 'none', label: 'None' }, ...PATTERNS.filter(x => x[0] !== 'all' && x[0] !== 'image' && x[0] !== p.type).map(([id, label]) => ({ id, label }))]} onPick={also => patch('pattern', { also })} />
+          {p.also !== 'none' && <><h3>Stitch where</h3><Choice label="Stitch where" value={p.how} options={[{ id: 'cut', label: 'Both meet' }, { id: 'add', label: 'Either one is' }, { id: 'swap', label: 'Only one is' }]} onPick={how => patch('pattern', { how })} /></>}</> },
+      ]} />
     </>}
     <button className={brush.on ? 'main' : 'soft'} onClick={() => setBrush({ ...brush, on: !brush.on })}>{brush.on ? 'Done painting' : 'Paint by hand'}</button>
     {brush.on && <>
@@ -88,20 +114,23 @@ function Spools({ d, value, onPick, label }: { d: Design; value: number | null; 
 
 export function ColorStep({ d }: { d: Design }) {
   const c = d.color, stripe = (i: number, x: Partial<{ slot: number; h: number }>, key = '') => patch('color', { stripes: c.stripes.map((s, k) => (k === i ? { ...s, ...x } : s)) }, key)
-  const many = c.mode === 'duet' || c.mode === 'blend'
+  const many = c.mode === 'duet' || c.mode === 'blend' || c.mode === 'mosaic'
   return <>
     <div className="filaments">{c.palette.map((h, i) => (
       <label key={i} style={{ '--c': h } as any}><input type="color" value={h} aria-label={`Filament ${i + 1} colour`} onChange={e => patch('color', { palette: c.palette.map((x, k) => (k === i ? e.target.value : x)) }, `pal${i}`)} /><span>{i + 1}</span></label>))}
     </div>
     <Choice label="Colour style" value={c.mode} onPick={mode => patch('color', { mode })}
-      options={[{ id: 'duet', label: 'Two-tone' }, { id: 'stripes', label: 'Stripes' }, { id: 'blend', label: 'Blend' }, { id: 'solid', label: 'One colour' }]} />
+      options={[{ id: 'duet', label: 'Two-tone' }, { id: 'stripes', label: 'Stripes' }, { id: 'mosaic', label: 'Two-tone stripes' }, { id: 'blend', label: 'Blend' }, { id: 'sunset', label: 'Blend all four' }, { id: 'solid', label: 'One colour' }]} />
     {c.mode === 'duet' && <p>Layers take turns. Where a stitch pushes out you see the first colour, elsewhere the second.</p>}
-    {c.mode === 'stripes' ? <div className="stripes">
+    {c.mode === 'mosaic' && <p>The stitches change colour in stripes, over one background colour.</p>}
+    {c.mode === 'sunset' && <p>Colours 1 to 4 melt into each other from the foot to the top.</p>}
+    {c.mode === 'sunset' ? null : c.mode === 'stripes' || c.mode === 'mosaic' ? <><div className="stripes">
       {c.stripes.map((s, i) => <div key={i}><Spools d={d} label={`Stripe ${i + 1} colour`} value={s.slot} onPick={slot => stripe(i, { slot })} />
         <Slider label={`Stripe ${i + 1}`} value={s.h} min={1} max={80} step={0.5} unit=" mm" onChange={h => stripe(i, { h }, `h${i}`)} />
         {c.stripes.length > 1 && <button className="x" aria-label={`Remove stripe ${i + 1}`} onClick={() => patch('color', { stripes: c.stripes.filter((_, k) => k !== i) })}>×</button>}</div>)}
       <button className="soft" disabled={c.stripes.length >= 24} onClick={() => patch('color', { stripes: [...c.stripes, { slot: (c.stripes[c.stripes.length - 1].slot + 1) % 4, h: 8 }] })}>Add a stripe</button>
-    </div> : <>
+    </div>
+      {c.mode === 'mosaic' && <div className="pair"><span>Background</span><Spools d={d} label="Background colour" value={c.b} onPick={b => patch('color', { b })} /></div>}</> : <>
       <div className="pair"><span>{c.mode === 'solid' ? 'Colour' : c.mode === 'duet' ? 'Stitches' : 'Bottom'}</span><Spools d={d} label="First colour" value={c.a} onPick={a => patch('color', { a })} /></div>
       {many && <div className="pair"><span>{c.mode === 'duet' ? 'Background' : 'Top'}</span><Spools d={d} label="Second colour" value={c.b} onPick={b => patch('color', { b })} /></div>}
     </>}
@@ -110,7 +139,7 @@ export function ColorStep({ d }: { d: Design }) {
 }
 
 /** One layer seen from above, exactly as the nozzle will draw it. */
-function LayerFromAbove({ path, layer, palette }: { path: Toolpath; layer: number; palette: string[] }) {
+function LayerFromAbove({ path, layer, palette, lw }: { path: Toolpath; layer: number; palette: string[]; lw: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const c = ref.current!, w = c.clientWidth, k = Math.min(devicePixelRatio, 2); c.width = c.height = w * k
@@ -118,7 +147,7 @@ function LayerFromAbove({ path, layer, palette }: { path: Toolpath; layer: numbe
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
     for (let i = a; i < b; i++) if (path.meta[4 * i + 1] !== 65535) { const x = path.pos[3 * i], y = path.pos[3 * i + 1]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
     const s = ((w - 20) / Math.max(x1 - x0, y1 - y0)) * k
-    g.lineWidth = Math.max(1.5 * k, 0.5 * s); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = palette[path.layerSlot[layer]]
+    g.lineWidth = Math.max(1.5 * k, lw * 0.85 * s); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = palette[path.layerSlot[layer]]
     g.beginPath(); let pen = false
     for (let i = a; i < b; i++) {
       if (path.meta[4 * i + 1] === 65535) { pen = false; continue }
@@ -126,7 +155,7 @@ function LayerFromAbove({ path, layer, palette }: { path: Toolpath; layer: numbe
       pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = path.meta[4 * i + 2] !== TRAVEL
     }
     g.stroke()
-  }, [path, layer, palette])
+  }, [path, layer, palette, lw])
   return <canvas ref={ref} className="above" role="img" aria-label={`Layer ${layer + 1} from above`} />
 }
 
@@ -147,7 +176,7 @@ export function LayersStep({ d, path, picked, pick }: { d: Design; path: Toolpat
       <div className="pair"><span>Colour</span><Spools d={d} label="Band colour" value={b.slot} onPick={slot => set({ slot: b.slot === slot ? null : slot })} /></div>
       <button className="soft" onClick={() => { commit({ ...d, bands: d.bands.filter(x => x.id !== picked) }); pick(null) }}>Remove this band</button>
     </>}
-    {path && <More groups={[{ id: 'above', label: 'See a layer from above', body: <><LayerFromAbove path={path} layer={layer} palette={d.color.palette} />
+    {path && <More groups={[{ id: 'above', label: 'See a layer from above', body: <><LayerFromAbove path={path} layer={layer} palette={d.color.palette} lw={d.print.lw} />
       {!b && <Slider label="Layer" value={layer + 1} min={1} max={L} onChange={v => setLook((v - 0.5) / L)} />}</> }]} />}
   </>
 }
@@ -156,26 +185,36 @@ export const clock = (s: number) => { const m = Math.round(s / 60); return m < 6
 
 export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
+  const area = beadArea(p.lw, p.lh), real = Math.min(p.speed, p.flow / area), two = (v: number) => Math.round(v * 100) / 100
+  const limit = (key: string, v: number, set: Partial<Design['print']>) => patch('print', { ...set, machines: { ...p.machines, [`${p.printer}.${key}`]: v } }, key)
   const [settings, setSettings] = useState(false)
   return <>
     <button className="settings" aria-expanded={settings} onClick={() => setSettings(!settings)}>
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 10h12M23 10h4M5 22h4M15 22h12M20 7v6M12 19v6" /></svg>
-      <span>{PRINTERS[p.printer].name}<small>{p.material}, nozzle {p.nozzle}°, bed {p.bed}°</small></span><b>{settings ? 'Done' : 'Settings'}</b>
+      <span>{PRINTERS[p.printer].name}<small>{p.material} {p.nozzle}°, bed {p.bed}°, {p.tip} mm nozzle</small></span><b>{settings ? 'Done' : 'Settings'}</b>
     </button>
     {settings ? <>
       <h3>Printer</h3>
-      <Choice label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => patch('print', { printer, ...heat(printer, p.material) })} />
-      <p>{PRINTERS[p.printer].note} Set for a 0.4 mm nozzle.</p>
+      <Choice label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => patch('print', setup(p, printer, p.material))} />
+      <p>{PRINTERS[p.printer].note}</p>
       <h3>Filament</h3>
-      <Choice label="Filament" value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', { material: m, ...heat(p.printer, m) })} />
+      <Choice label="Filament" value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', setup(p, p.printer, m))} />
       {rows('print', p, [['nozzle', 'Nozzle temperature', 180, 270, 1, ' °C', 1, usual.nozzle], ['bed', 'Bed temperature', 0, 90, 1, ' °C', 1, usual.bed]])}
+      <h3>Nozzle size and line</h3>
+      <Choice label="Nozzle size" value={String(p.tip)} options={[...new Set([0.2, 0.4, 0.6, 0.8, 1, 1.2, p.tip])].sort((a, b) => a - b).map(v => ({ id: String(v), label: String(v) }))} onPick={v => limit('tip', Number(v), line(Number(v)))} />
+      <p>In mm. Pick the one fitted to your printer.</p>
+      {rows('print', p, [['lw', 'Line thickness', p.tip, two(p.tip * p.wide), 0.01, ' mm', 1, line(p.tip).lw], ['lh', 'Layer height', two(p.tip * 0.2), two(p.tip * 0.8), 0.01, ' mm', 1, line(p.tip).lh], ['speed', 'Top speed', 5, 200, 1, ' mm/s', 1, 45]])}
+      <p role="status">{real < p.speed - 0.5 ? `This line slows the print to ${real < 10 ? real.toFixed(1) : Math.round(real)} mm/s, to stay under ${p.flow} mm³/s of plastic.` : `Uses ${(real * area).toFixed(1)} of ${p.flow} mm³/s of plastic.`}</p>
+      <button className="soft" onClick={() => patch('print', { lw: two(p.tip * p.wide), lh: line(p.tip).lh })}>Thickest line</button>
       <More groups={[
-        { id: 'line', label: 'Line and speed', body: rows('print', p, [['lh', 'Layer height', 0.12, 0.32, 0.02, ' mm', 1, 0.3], ['lw', 'Line width', 0.42, 0.8, 0.02, ' mm', 1, 0.6], ['speed', 'Speed', 15, 100, 1, ' mm/s', 1, 45]]) },
+        { id: 'limits', label: 'Machine limits', body: <><p>Kept for the {PRINTERS[p.printer].name}. Raise them only if your nozzle and hot end can do more.</p>
+          <Slider label={`Most plastic for ${p.material}`} value={p.flow} min={1} max={40} step={0.5} unit=" mm³/s" home={usual.flow} onChange={flow => limit(`${p.material}.flow`, flow, { flow })} />
+          <Slider label="Widest line allowed" value={p.wide} min={1} max={3} step={0.05} scale={100} unit="% of nozzle" home={2} onChange={wide => limit('wide', wide, { wide, lw: Math.min(p.lw, two(p.tip * wide)) })} /></> },
         { id: 'base', label: 'Base and walls', body: <>{rows('print', p, [['floor', 'Solid floor layers', 0, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
           <Toggle label="Smooth inner wall" note="Stronger and better at holding water. Doubles the time." on={p.liner} onChange={liner => patch('print', { liner })} />
           <Toggle label="Wipe tower" note="Cleans the nozzle beside the piece when colours change often." on={p.tower} onChange={tower => patch('print', { tower })} /></> },
       ]} />
-      <button className="soft" onClick={() => patch('print', { ...defaultDesign().print, printer: p.printer, material: p.material, ...usual })}>Reset settings</button>
+      <button className="soft" onClick={() => patch('print', { ...defaultDesign().print, printer: p.printer, material: p.material, ...usual, machines: Object.fromEntries(Object.entries(p.machines).filter(([k]) => !k.startsWith(`${p.printer}.`))) })}>Reset settings</button>
     </> : <>
       {s && <dl><div><dt>Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt>Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt>Colour changes</dt><dd>{s.changes}</dd></div></dl>}
       {s?.warnings.map(w => <p key={w.text} className={`note ${w.level}`}>{w.text}</p>)}

@@ -1,6 +1,7 @@
-export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop'
+export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block' | 'spike' | 'shell' | 'twin' | 'arch'
 export type PatternType = 'all' | 'scatter' | 'blocks' | 'streaks' | 'bands' | 'diamonds' | 'ripples' | 'fade' | 'image'
-export type ColorMode = 'solid' | 'stripes' | 'duet' | 'blend'
+  | 'checks' | 'dots' | 'spiral' | 'chevron' | 'honeycomb' | 'bricks' | 'hearts' | 'leaves' | 'scales' | 'peaks' | 'plaid' | 'basket' | 'marble'
+export type ColorMode = 'solid' | 'stripes' | 'duet' | 'blend' | 'mosaic' | 'sunset'
 export type PrinterId = 'u1' | 'a1' | 'p1s' | 'n4m'
 export type Material = 'PLA' | 'PETG' | 'TPU'
 
@@ -10,6 +11,12 @@ export interface Shape {
   foot: number; top: number
   belly: number; bellyPos: number; neck: number; neckPos: number; flare: number; bulges: number; bulgeDepth: number
   sides: number; soft: number; lobes: number; lobeDepth: number; oval: number
+  /** 0 round petals, 1 pointed. lobeFade: 1 petals only at the top, -1 only at the foot. */
+  lobeSharp: number; lobeFade: number
+  /** Fine grooves; depth in mm, ribTurn in degrees from foot to top. */
+  ribs: number; ribDepth: number; ribTurn: number
+  /** Twist that goes back and forth, in degrees. */
+  swing: number; swingCount: number
   twist: number; lean: number; bend: number; sway: number
   organic: number; asym: number; seed: number
   necks: number; neckAt: number; neckSpread: number; neckThick: number
@@ -19,10 +26,17 @@ export interface Stitch {
   type: StitchType; out: number; count: number; width: number; slant: number
   drift: number; every: number
   /** Stitched layers that share one place, so a stitch is this many layers tall. */
-  tall: number; lift: number; liftCount: number
+  tall: number; lift: number; liftCount: number; wavyRim: boolean
+  /** How stitch length changes: towards the top, in waves up the piece, by chance, and on every other stitch. */
+  grow: number; swell: number; swellCount: number; jitter: number; alt: number
+  /** Turn the sideways lean around on every other row. */
+  flip: boolean
 }
 export interface Pattern {
   type: PatternType; density: number; size: number; fade: number; angle: number; seed: number; invert: boolean
+  /** Turns round the piece from foot to top, and tile height against width. */
+  turn: number; stretch: number
+  also: PatternType | 'none'; how: 'add' | 'cut' | 'swap'
   image: { w: number; h: number; data: Uint8Array } | null
   paint: Uint8Array | null
 }
@@ -35,6 +49,10 @@ export interface Band { id: number; from: number; to: number; type: StitchType |
 export interface Print {
   printer: PrinterId; material: Material; lh: number; lw: number; speed: number; floor: number
   liner: boolean; brim: number; tower: boolean; nozzle: number; bed: number
+  /** Nozzle hole in mm, widest line as a multiple of it, and the most plastic the hot end melts, mm3/s. */
+  tip: number; wide: number; flow: number
+  /** Limits the user set, kept per printer: 'n4m.tip', 'n4m.wide', 'n4m.PLA.flow'. */
+  machines: Record<string, number>
 }
 export interface Design {
   v: 1; name: string; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print
@@ -52,11 +70,22 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   planter: { label: 'Planter', set: { pts: [0.74, 0.8, 0.86, 0.91, 0.95, 0.98, 1], height: 130, width: 130 } },
   shade: { label: 'Lampshade', set: { pts: [0.5, 0.88, 1, 0.94, 0.78, 0.6, 0.45], height: 130, width: 170 } },
   cone: { label: 'Cone', set: { pts: [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4], height: 180, width: 110 } },
+  tulip: { label: 'Tulip', set: { pts: [0.5, 0.82, 0.96, 0.94, 0.86, 0.84, 0.96], height: 170, width: 110, lobes: 6, lobeDepth: 0.14, lobeFade: 1 } },
+  hourglass: { label: 'Hourglass', set: { pts: [1, 0.92, 0.7, 0.54, 0.7, 0.92, 1], height: 190, width: 100 } },
+  amphora: { label: 'Amphora', set: { pts: [0.42, 0.7, 0.94, 1, 0.78, 0.46, 0.54], height: 210, width: 115 } },
+  trumpet: { label: 'Trumpet', set: { pts: [0.5, 0.42, 0.4, 0.43, 0.52, 0.7, 1], height: 210, width: 110 } },
+  pebble: { label: 'Pebble', set: { pts: [0.7, 0.93, 1, 0.99, 0.9, 0.74, 0.5], height: 95, width: 130, oval: 0.12, organic: 0.06 } },
+  star: { label: 'Star', set: { pts: [0.86, 0.94, 1, 1, 0.96, 0.92, 0.94], height: 170, width: 105, lobes: 5, lobeDepth: 0.16, lobeSharp: 0.8, twist: 50 } },
+  fluted: { label: 'Fluted', set: { pts: [0.8, 0.95, 1, 0.96, 0.86, 0.78, 0.82], height: 180, width: 95, ribs: 24, ribDepth: 2.5, ribTurn: 40 } },
+  gem: { label: 'Gem', set: { pts: [0.8, 0.92, 1, 1, 0.94, 0.86, 0.82], height: 160, width: 110, sides: 6, soft: 0.1, swing: 22, swingCount: 1 } },
+  tripod: { label: 'Tripod', set: { pts: [0.92, 0.94, 0.97, 1, 0.94, 0.76, 0.7], height: 170, width: 120, legs: 3, legAt: 0.3 } },
+  twins: { label: 'Two necks', set: { pts: [0.84, 0.98, 1, 0.98, 0.96, 0.96, 1], height: 190, width: 110, necks: 2, neckAt: 0.55 } },
 }
 
 export const neutralShape: Omit<Shape, 'preset' | 'pts' | 'height' | 'width'> = {
   foot: 1, top: 1, belly: 0, bellyPos: 0.4, neck: 0, neckPos: 0.75, flare: 0, bulges: 0, bulgeDepth: 0.12,
   sides: 0, soft: 0.3, lobes: 0, lobeDepth: 0.12, oval: 0, twist: 0, lean: 0, bend: 0, sway: 0,
+  lobeSharp: 0, lobeFade: 0, ribs: 0, ribDepth: 1.5, ribTurn: 0, swing: 0, swingCount: 2,
   organic: 0, asym: 0, seed: 7,
   necks: 1, neckAt: 0.65, neckSpread: 0, neckThick: 0.7, legs: 1, legAt: 0.3, legSpread: 0, legThick: 0.7,
 }
@@ -73,8 +102,8 @@ export const defaultDesign = (): Design => ({
   v: 1,
   name: 'Sage scatter',
   shape: presetShape('cylinder'),
-  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6 },
-  pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null },
+  stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, lift: 0, liftCount: 6, wavyRim: false, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false },
+  pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut' },
   color: {
     mode: 'duet', palette: ['#5f8f7b', '#f3ead2', '#c9472f', '#a89a3c'], a: 0, b: 1,
     stripes: [{ slot: 1, h: 40 }, { slot: 2, h: 8 }, { slot: 3, h: 6 }, { slot: 0, h: 10 }],
@@ -83,6 +112,7 @@ export const defaultDesign = (): Design => ({
   print: {
     printer: 'u1', material: 'PLA', lh: 0.3, lw: 0.6, speed: 45, floor: 4,
     liner: false, brim: 0, tower: true, nozzle: 220, bed: 65,
+    tip: 0.4, wide: 2, flow: 12, machines: {},
   },
 })
 
@@ -97,8 +127,12 @@ export function hash(x: number, y: number, seed: number) {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296
 }
 
-export const STITCHES: [StitchType, string][] = [['bead', 'Bead'], ['wave', 'Wave'], ['zigzag', 'Zigzag'], ['loop', 'Loop'], ['plain', 'Plain']]
+export const STITCHES: [StitchType, string][] = [['bead', 'Bead'], ['wave', 'Wave'], ['zigzag', 'Zigzag'], ['loop', 'Loop'], ['plain', 'Plain'], ['block', 'Block'], ['spike', 'Spike'], ['shell', 'Shell'], ['twin', 'Twin'], ['arch', 'Arch']]
+/** Layers take turns between a stitch colour and a background colour. */
+export const takesTurns = (m: ColorMode) => m === 'duet' || m === 'mosaic'
 export const PATTERNS: [PatternType, string][] = [
   ['all', 'All over'], ['scatter', 'Scatter'], ['blocks', 'Blocks'], ['streaks', 'Streaks'], ['bands', 'Bands'],
-  ['diamonds', 'Diamonds'], ['ripples', 'Ripples'], ['fade', 'Fade'], ['image', 'Picture'],
+  ['diamonds', 'Diamonds'], ['ripples', 'Ripples'], ['image', 'Picture'], ['fade', 'Fade'],
+  ['checks', 'Checks'], ['dots', 'Dots'], ['spiral', 'Spiral'], ['chevron', 'Chevron'], ['honeycomb', 'Honeycomb'], ['bricks', 'Bricks'], ['hearts', 'Hearts'],
+  ['leaves', 'Leaves'], ['scales', 'Scales'], ['peaks', 'Peaks'], ['plaid', 'Plaid'], ['basket', 'Basket'], ['marble', 'Marble'],
 ]

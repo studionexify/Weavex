@@ -15,6 +15,9 @@ const frac = (x: number) => x - Math.floor(x)
 /** Marks a point whose following segment is a travel move, not plastic. */
 export const TRAVEL = 255
 
+/** Longest straight line along the wall within a stitch, mm. */
+const STRIDE = 1.6
+
 export interface Toolpath {
   /** x,y,z per point, mm, piece centred on 0,0. */
   pos: Float32Array
@@ -82,6 +85,19 @@ export function stitchPoints(type: StitchType, width: number): [number, number][
     case 'pulse': return n(18, t => [t, Math.sin(3 * Math.PI * t) ** 2 * Math.sin(Math.PI * t) ** (2 - 1.7 * clamp(width, 0.1, 1))])
     case 'loop': return n(14, t => [t + ((1.2 + width * 2.4) / TAU) * Math.sin(TAU * t), 0.5 - 0.5 * Math.cos(TAU * t)])
   }
+}
+
+const counted = new Map<string, number>()
+/** How many lines stand side by side in one stitch, against the two of a plain wave. */
+function legsOf(type: StitchType, width: number) {
+  const key = type + width; let n = type === 'line' ? 1 : counted.get(key)
+  if (!n) {
+    const unit = stitchPoints(type, width), over = (i: number, y: number) => (unit[i] ?? unit[0])[1] > y / 10 - 1e-3
+    n = 0; for (let y = 1; y < 10; y++) for (let i = 0; i < unit.length; i++) if (over(i, y) !== over(i + 1, y)) n++
+    if (counted.size > 200) counted.clear()
+    counted.set(key, n = Math.max(1, n / 18))
+  }
+  return n
 }
 
 /** Colour slot of every layer, before band overrides. */
@@ -240,12 +256,19 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   // Every ring fades in on top of the last layer and fades out over its own start, and the next one begins where it ended.
   // So the nozzle never stops on the wall, which would leave a pit there. The places wander, so they never line up either.
   const lap = Math.min(0.2, (12 * Math.max(S.necks, S.legs)) / (Math.PI * S.width)), begins = (j: number) => (j * P.loops + 0.8 * hash(j, 3, 7)) * lap
+  // a line pushed out beyond this from one layer to the next has nothing under it
+  const hold = 0.65 * lw, slowly = (size: number) => clamp(size / (0.4 * lw), 5, (L - floor) / 3)
+  // where stitches stand in straight columns, each one may only grow and shrink as fast as the layer below can carry it
+  const straightUp = every === 1 && !turns && skip === 1 && T.drift % 1 === 0 && T.type !== 'line' && (T.bunch > 0 || T.tie > 0 || d.pattern.type !== 'all'), grown = new Map<string, Float32Array>()
   for (let j = from; j < to; j++) {
     layerStart[j] = p.n
     let z1 = top[j]
     if (skip > 1 && j >= floor) { const i = (j - floor) % (block * skip); if (i >= block) continue; z1 = top[Math.min(L - 1, j - i + i * skip + skip - 1)] }
     const t = mid(j), here = layers.at(t), z0 = top[j - 1] ?? 0, high = top[j] - z0, slot = slots[j], band = bandAt(j), V = Math.min(65534, Math.round(t * 65534))
-    const type = band?.type ?? T.type, size = T.out * (band?.size ?? 1), unit = stitchPoints(type, T.width)
+    const type = band?.type ?? T.type, ledge = Math.max(0.1 * lw, hold - layers.shift(j)), wide = T.out * (band?.size ?? 1)
+    const size = type === 'line' ? Math.min(wide, ledge) : wide, unit = stitchPoints(type, T.width), loopy = unit.some((q, i) => i > 0 && q[0] < unit[i - 1][0] - 1e-6)
+    // more lines side by side need more room
+    const legs = loopy ? 1 : legsOf(type, T.width)
     // stitches are spaced along the wall without its raised forms, so ribs run straight over them
     // a spiral starts each turn on the layer below and ends it on its own outline
     const climbing = spiral && j >= floor, under = climbing ? mid(j - 1) : t
@@ -334,7 +357,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       minPitch = Math.min(minPitch, pitch)
       const wall = j - floor
       // stitches grow in from the floor, and shrink where they would touch each other or a neighbouring neck
-      const room = clamp((pitch - lw) / (lw * 0.9), 0, 1) * clamp(wall / 5, 0, 1) * (j >= L - 2 ? 0.5 : 1)
+      const room = clamp((pitch / legs - lw) / (lw * 0.9), 0, 1) * clamp(wall / slowly(size), 0, 1) * lerp(spiral ? 0 : 0.5, 1, clamp((L - 1 - j) / slowly(size), 0, 1))
       const out = size * room * Math.max(0, 1 + T.grow * (2 * t - 1)) * (1 - T.swell * (0.5 + 0.5 * Math.cos(TAU * T.swellCount * t)))
       const slant = T.flip && row % 2 ? -T.slant : T.slant
       for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92, begin - i * lap)
@@ -352,12 +375,37 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       }
       const comb = part ? (s: number) => s + part * Math.sin(TAU * K * s + phase) : (s: number) => s
       // where stitches stand so close that their lines would overlap, the lines get thinner, or the plastic piles up
-      const crowded = type !== 'line' && pitch < 4 * lw, slimmer: number[] = []
+      const crowded = type !== 'line' && pitch < (loopy ? 6 : 4 * legs) * lw, slimmer: number[] = []
+      // a loop shorter than a few lines has no room for a hole, so it opens up as it grows
+      const holeAt = (push: number) => clamp(push / (0.6 * lw) - 3, 0, 1)
       const slimBy = (shape: [number, number][], push: number) => {
         let long = 0
         for (let i = 0; i < shape.length; i++) { const [x, y] = shape[i], [X, Y] = shape[i + 1] ?? [1, 0]; long += Math.hypot((X - x) * pitch, (Y - y) * push) }
         return clamp((pitch * (push + lw)) / (long * lw), thinnest, 1)
       }
+      /** How much of its full length stitch `col` wants in layer i, 0..1. The same whichever share asks. */
+      const wants = (i: number, col: number) => {
+        let all = grown.get(`${i} ${k} ${N}`)
+        if (!all) { all = new Float32Array(N).fill(-1); grown.set(`${i} ${k} ${N}`, all); if (grown.size > 400) grown.clear() }
+        if (all[col] < 0) {
+          const t = mid(i), row = Math.floor(i / tall), raw = (frac(row * T.drift) + col + 0.5) / N + (T.sway * swayAt(T, t) + (row % 2 ? 1 : -1) * T.cross * t) / fine
+          const u = placeAround(k, frac(T.stream ? raw + partAt(i, cords) * Math.sin(TAU * K * raw + turn * t) : raw), loops.length)
+          all[col] = patternAt(pattern, u, t, Math.floor(u * cols), row, cols, rows, aspect) * bunchAt(T, u, t) * (T.tie ? 1 - T.tie * (0.5 - 0.5 * waveAt(T, u, t)) : 1)
+        }
+        return all[col]
+      }
+      /** The part of that it may have, so that it rests on the stitch below. */
+      const carried = (col: number) => {
+        const now = wants(j, col), step = hold / out; let most = now
+        for (let i = 1; i * step < most; i++) most = Math.min(most, wants(Math.max(floor, j - i), col) + i * step, wants(Math.min(L - 1, j + i), col) + i * step)
+        return now ? most / now : 1
+      }
+      /** Long stretches get points in between, so the line follows the wall instead of cutting its curves. */
+      const follow = (shape: [number, number][]) => loopy || pitch > 2 * STRIDE ? shape.flatMap(([x, y], i): [number, number][] => {
+        const [X, Y] = shape[i + 1] ?? [1, shape[0][1]], n = Math.ceil((Math.abs(X - x) * pitch) / STRIDE - 0.01)
+        return n > 1 ? Array.from({ length: n }, (_, q) => [lerp(x, X, q / n), lerp(y, Y, q / n)]) : [[x, y]]
+      }) : shape
+      const whole = follow(unit), bare = follow([[0, 0], [0.5, 0]])
       stitching: for (let c = 0; c < (spiral ? N : N * (1 + over) + 3); c++) {
         const col = (((first + c) % N) + N) % N, raw = shift + (col + 0.5) / N, centred = comb(raw), su = frac(centred)
         const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(pattern, u, spiral ? lerp(under, t, (c + 0.5) / N) : t, Math.floor(u * cols), row, cols, rows, aspect)
@@ -373,16 +421,21 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         const both = T.both || type === 'line' || even, push = second ? (even ? strength : (both ? 1 : 0.5) * (1 - strength)) : on ? strength : 0
         // creases are drawn darker
         const deep = puffs && S.necks < 2 && S.legs < 2 ? 0.3 + 0.7 * clamp(relief(S, (corner(centred) / m) * TAU, here) / (S.puffOut * 0.8), 0, 1) : 1
-        let most = Math.min(reachOut, free)
+        let most = Math.min(reachOut * (straightUp && push && out > hold ? carried(col) : 1), free)
         if (push && (loops.length > 1 || S.necks > 1 || S.legs > 1)) { const [x, y] = at(centred, 0, 0); most *= splitRoom(x, y, push * most, loops, k) }
-        const shape: [number, number][] = type !== 'line' && ((second ? !both : !on) || push === 0) ? [[0, 0], [0.5, 0]] : unit
+        // a stitch shorter than a line is wide holds on to nothing by its ends, so it lies on the layer below instead
+        const far = push * most
+        if (turns && type !== 'line' && far > ledge && far < lw) most *= lerp(ledge, far, (far - ledge) / (lw - ledge)) / far
+        const straight = type !== 'line' && ((second ? !both : !on) || push === 0), wideOpen = loopy ? holeAt(push * most) : 1
+        const shape: [number, number][] = straight ? [[0, 0], [0.5, 0]] : wideOpen < 1 ? unit.map(([x, y], i) => [lerp(i / unit.length, x, wideOpen), y]) : unit
         const share = push && crowded ? (slimmer[Math.round(push * most * 20)] ??= slimBy(shape, push * most)) : 1
-        for (const [x, y] of shape) {
+        const path = shape === unit ? whole : straight ? bare : follow(shape)
+        for (const [x, y] of path) {
           const raw = shift + (spiral ? col + x : first + c + x) / N, s = comb(raw), w = second && !both ? push : push * y, q = (c + x + first) / N + shift - r0
           const edge = !spiral && (q < over || q > 1)
           const ramp = spiral ? clamp(s, 0, 1) : 1
           rise = ramp
-          const off = w * most, [px, py] = at(s, off, off * slant)
+          const off = second && !both ? Math.min(w * most, ledge) : w * most, [px, py] = at(s, off, off * slant)
           const [h, more] = level(s, raw), z = (spiral ? (skip > 1 ? z1 - high : z0) + high * ramp : edge ? z1 - dip(q, over) : z1) + h
           // a spiral thins out bit by bit on its way round
           if (spiral) p.scale = plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, ramp))
@@ -521,6 +574,8 @@ function judge(d: Design, m: Facts, { seconds, drawn, aside, primed, grams }: Su
   if (m.lift > 2) care('Waves this high can touch the fan duct around the nozzle. Check the space on your printer first.')
   if (m.minPitch < P.lw * 1.35 && d.stitch.type !== 'plain') care('The stitches are crowded at the narrowest part, so they flatten there. Use fewer around.')
   if (d.stitch.type === 'line' && takesTurns(d.color.mode) && d.stitch.out > P.lw * 0.75) care(`The smooth line moves ${d.stitch.out.toFixed(1)} mm between layers, so a ${P.lw.toFixed(2)} mm line barely rests on the one below. Keep "How far out" under ${(P.lw * 0.75).toFixed(1)} mm.`)
+  const across = (Math.PI * S.width * 2 ** Math.abs(d.stitch.fork)) / d.stitch.count
+  if (across > 14 && d.stitch.out > P.lw && !['plain', 'line'].includes(d.stitch.type) && (takesTurns(d.color.mode) || d.stitch.drift % 1 || d.stitch.every > 1)) care(`Some stitches are ${Math.round(across)} mm wide and hang between their two ends. Use more around${d.stitch.fork ? ', or fewer splits' : ''}, so they do not droop.`)
   if (d.stitch.out > 5 && d.stitch.type !== 'plain') care('Stitches this long will droop. That can look good, but test a short piece first.')
   if (S.legs > 1 && !P.brim) care('Separate legs hold the bed better with a brim.')
   return { layers: m.L, speed, seconds, changes: m.changes, tower: primed, flush: (m.flush * mat.density) / 1000, grams, spiral: m.spiral, box: m.box, reach: m.reach, top: m.top, thinnest: m.thinnest, lean: angle, needs, logo: m.logo, widen: m.widen, glass: m.glass?.width ?? null, warnings }

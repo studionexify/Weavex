@@ -76,7 +76,9 @@ export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
   }
   if (n === 1 || gap <= 0) {
     const count = n > 1 ? detail * 2 : detail, out = new Float32Array(count * 2)
-    const v = n > 1 ? clamp(-gap / o, 0, 1) ** n : 1 // radii are relative to o, so powers stay tame
+    // between legs and necks the body must be whole by the middle, where one kind of crease gives way to the other
+    const whole = s.legs > 1 && s.necks > 1 ? Math.min(o, Math.max(1, ((neckZ - legZ) / 2) * SPLIT_SLOPE)) : o
+    const v = n > 1 ? clamp(-gap / whole, 0, 1) ** n : 1 // radii are relative to o, so powers stay tame
     const an = (1 - v) / 2, bn = (1 + v) / 2
     for (let i = 0; i < count; i++) {
       const a = n > 1 ? crowd((i / count) * TAU * n) / n : (i / count) * TAU

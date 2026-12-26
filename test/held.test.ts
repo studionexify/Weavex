@@ -1,0 +1,36 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { type Design, defaultDesign, takesTurns } from '../src/engine/design.ts'
+import { TRAVEL, makePath } from '../src/engine/path.ts'
+import { surprise } from '../src/engine/surprise.ts'
+import { LOOK_GROUPS, openLook } from '../src/ui/looks.ts'
+
+/** Lays a path down on a grid, layer by layer, and measures the longest piece of line, mm, with nothing under it. */
+function hanging(d: Design) {
+  const { pos, meta, flow, layerStart, stats } = makePath(d), cell = 0.2, half = stats.reach + 4, W = Math.ceil((2 * half) / cell), at = (x: number) => Math.round((x + half) / cell)
+  const laid = new Int32Array(W * W).fill(-9), r = 0.8 * d.print.lw, R = Math.ceil(r / cell); let worst = 0, where = 0
+  for (const v of pos) assert.ok(Number.isFinite(v)); for (const v of flow) assert.ok(v > 0)
+  for (let j = 0; j < stats.layers - 1; j++) for (const lay of [false, true]) {
+    let run = 0
+    for (let i = layerStart[j]; i < layerStart[j + 1] - 1; i++) {
+      if (meta[4 * i + 2] === TRAVEL || meta[4 * i + 1] === 65535) { run = 0; continue }
+      const x = pos[3 * i], y = pos[3 * i + 1], X = pos[3 * i + 3] - x, Y = pos[3 * i + 4] - y, l = Math.hypot(X, Y), n = Math.max(1, Math.ceil(l / 0.2))
+      for (let q = 0; q < n; q++) {
+        const a = at(x + (X * (q + 0.5)) / n), b = at(y + (Y * (q + 0.5)) / n)
+        if (lay) { for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) if ((u * u + v * v) * cell * cell <= r * r) laid[(b + v) * W + a + u] = j } else if (j > 3 && laid[b * W + a] < j - 1) { run += l / n; if (run > worst) { worst = run; where = j } } else run = 0
+      }
+    }
+  }
+  return { worst, where, blocked: stats.warnings.some(w => w.level === 'stop') }
+}
+
+const ready = LOOK_GROUPS.flatMap(g => g.items), short = (d: Design) => { d.shape.height = Math.min(60, d.shape.height); return d }
+// one in ten of them, and the ones that failed before
+const chosen = ready.filter((l, i) => i % 10 === 0 || ['Starry night', 'Terrazzo', 'Leopard', 'Vines', 'Sage scatter', 'Smoke', 'Dunes', 'Moss', 'Owl eyes'].includes(l.label))
+
+test('ready designs: every line rests on the layer below, or is a short loop held at its ends', () => {
+  for (const l of chosen) { const { worst, where, blocked } = hanging(short(openLook({ ...l, cast: undefined } as typeof l, defaultDesign()))); assert.ok(blocked || worst < 14, `${l.label}: ${worst.toFixed(1)} mm in the air at layer ${where}`) }
+})
+test('surprise designs: the same', () => {
+  for (const n of [5, 15, 34, 38, 72, 108, 149, 192, 193, 237, 245, 288, 305, 338, 395]) { const d = short(surprise(n, defaultDesign())), { worst, where, blocked } = hanging(d); assert.ok(blocked || worst < 16, `${n}: ${worst.toFixed(1)} mm in the air at layer ${where}`); assert.ok(!(takesTurns(d.color.mode) && d.stitch.fork)) }
+})

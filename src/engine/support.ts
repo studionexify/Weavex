@@ -17,6 +17,8 @@ export interface Plan {
   mid: (j: number) => number
   /** Which cross-section of the shape stands at height t. Differs from t only where a wall had to be spread out. */
   at: (t: number) => number
+  /** How far layer j reaches sideways past the one below, mm. */
+  shift: (j: number) => number
   /** Steepest lean as printed, degrees, and where, mm. */
   angle: number; where: number
   /** Where the wall was too steep and is spread over more height, mm. */
@@ -70,7 +72,7 @@ export function plan({ shape: S, print: P }: Pick<Design, 'shape' | 'print'>, ro
   if (spread) {
     let lo = 0, hi = 1
     for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (need.reduce((a, x) => a + Math.max(x, m * step), 0) > S.height) hi = m; else lo = m }
-    high = need.map(x => Math.max(x, lo * step))
+    high = need.map(x => Math.max(x, lo * step, 1e-6))
   }
   const z = new Float32Array(n + 1); for (let i = 0; i < n; i++) z[i + 1] = z[i] + high[i]
   const find = (h: number) => { let a = 0, b = n - 1; while (a < b) { const c = (a + b + 1) >> 1; if (z[c] <= h) a = c; else b = c - 1 } return a }
@@ -88,9 +90,9 @@ export function plan({ shape: S, print: P }: Pick<Design, 'shape' | 'print'>, ro
     const fit = (S.height - base) / (h - base)
     L = tops.length; top = Float32Array.from(tops, (x, j) => (j < 2 ? x : base + (x - base) * fit))
   }
-  const H = top[L - 1], lean = slope.reduce((b, x, i) => (x > slope[b] ? i : b), 0)
+  const H = top[L - 1], steepest = slope.map((_, i) => near(slope, i, 1, Math.max)), lean = slope.reduce((b, x, i) => (x > slope[b] ? i : b), 0)
   const p: Plan = {
-    L, top, H, at, mid: j => ((top[j - 1] ?? 0) + (top[j] ?? H)) / 2 / H, angle: (Math.atan(slope[lean]) * 180) / Math.PI, where: z[lean],
+    L, top, H, at, mid: j => ((top[j - 1] ?? 0) + (top[j] ?? H)) / 2 / H, shift: j => steepest[find(top[j])] * (top[j] - (top[j - 1] ?? 0)), angle: (Math.atan(slope[lean]) * 180) / Math.PI, where: z[lean],
     eased: spread && z.some((h, i) => Math.abs(h - i * step) > 1) ? z[steep] : null, // under a millimetre nobody can see
     needs: spread && all > S.height ? Math.ceil(all * 1.03) : 0,
   }

@@ -1,4 +1,4 @@
-import { type Design, type PatternType, type PuffType, type StitchType, PATTERNS, PATTERN_GROUPS, MOTIONS, PUFFS, RISES, SHAPES, defaultDesign, hash, presetShape } from './design.ts'
+import { type Design, type PatternType, type PuffType, type StitchType, PATTERNS, PATTERN_GROUPS, MOTIONS, PUFFS, RISES, SHAPES, defaultDesign, hash, presetShape, takesTurns } from './design.ts'
 import { logoSpot } from './path.ts'
 import { steepest } from './shape.ts'
 
@@ -55,5 +55,6 @@ export function surprise(seed: number, now: Design): Design {
   d.color.palette = [...pick(PALETTES)]
   d.color.mode = d.pattern.type === 'all' ? pick(['stripes', 'solid', 'blend', 'sunset'] as const) : pick(['duet', 'duet', 'mosaic'] as const)
   d.color.stripes = Array.from({ length: Math.floor(between(3, 6)) }, () => ({ slot: Math.floor(r() * 4), h: Math.round(between(3, 30)) }))
+  if (takesTurns(d.color.mode) || d.stitch.drift % 1) d.stitch.fork = 0 // wide cords only hold where each stands on itself
   return d
 }

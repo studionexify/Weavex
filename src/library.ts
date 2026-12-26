@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import type { Design } from './engine/design.ts'
+import { type Design, type PrinterId, MATERIALS } from './engine/design.ts'
+import { PRINTERS, type Spool, match } from './engine/printers.ts'
 import { freeName, fromJSON, toJSON } from './engine/project.ts'
 
 /** One saved design. design is the project file as text. */
@@ -12,11 +13,27 @@ const good = (x: any): x is Kept => typeof x?.id === 'string' && typeof x.name =
 const fromBrowser = (): Kept[] => { try { const a = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(a) ? a.filter(good) : [] } catch { return [] } }
 const toBrowser = (list: Kept[]) => localStorage.setItem(KEY, JSON.stringify(list))
 
-let shelf: any = null, online: Kept[] = [], state: { items: Kept[]; place: Place } = { items: fromBrowser().sort((a, b) => b.at - a.at), place: claude?.use ? 'looking' : 'browser' }
+/** The filaments loaded in each printer. It sits beside the designs, and is not one of them. */
+interface Loaded { at: number; auto: boolean; by: Partial<Record<PrinterId, Spool[]>> }
+const LOADED = 'filaments'
+function read(text: unknown): Loaded {
+  const out: Loaded = { at: 0, auto: true, by: {} }
+  try {
+    const x = JSON.parse(String(text)); out.at = Number(x.at) || 0; out.auto = x.auto !== false
+    for (const id of Object.keys(PRINTERS) as PrinterId[]) {
+      const l = x.by?.[id]
+      if (Array.isArray(l) && l.length === 4 && l.every(s => /^#[0-9a-f]{6}$/.test(s?.color) && Object.hasOwn(MATERIALS, s.type))) out.by[id] = l.map(({ color, type }) => ({ color, type }))
+    }
+  } catch { /* nothing kept yet */ }
+  return out
+}
+const loadedHere = () => { try { return localStorage.getItem(`weavex.${LOADED}`) } catch { return null } }
+
+let shelf: any = null, online: Kept[] = [], state: { items: Kept[]; place: Place; loaded: Loaded } = { loaded: read(loadedHere()), items: fromBrowser().sort((a, b) => b.at - a.at), place: claude?.use ? 'looking' : 'browser' }
 const listeners = new Set<() => void>()
 function tell(place = state.place) {
   const here = fromBrowser(), ids = new Set(online.map(x => x.id))
-  state = { place, items: [...online, ...here.filter(x => !ids.has(x.id))].sort((a, b) => b.at - a.at) }
+  state = { ...state, place, items: [...online, ...here.filter(x => !ids.has(x.id))].sort((a, b) => b.at - a.at) }
   listeners.forEach(f => f())
 }
 export const useLibrary = () => useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f) } }, () => state)
@@ -28,11 +45,13 @@ async function connect() {
     if (!db || !id) return off()
     const mine = db.collection(`data/users/${id}`) // private to this person, even from the owner of the page
     mine.onSnapshot((s: any) => {
+      const theirs = read(s.docs.find((x: any) => x.id === LOADED)?.data().text)
+      if (theirs.at > state.loaded.at) state = { ...state, loaded: theirs }
       online = s.docs.map((x: any) => ({ ...x.data(), id: x.id })).filter(good)
       if (s.metadata.fromCache) return tell()
       clearTimeout(slow)
       const first = !shelf; shelf = mine; tell('account')
-      if (first) moveUp()
+      if (first) { moveUp(); if (state.loaded.at > theirs.at) shelf.doc(LOADED).set({ text: JSON.stringify(state.loaded) }).catch(() => {}) }
     }, off)
   } catch { off() }
 }
@@ -41,6 +60,21 @@ async function moveUp() {
   for (const { id, ...x } of fromBrowser()) try { await shelf.doc(id).set({ ...x, name: freeName(x.name, online.filter(y => y.id !== id).map(y => y.name)) }); toBrowser(fromBrowser().filter(y => y.id !== id)) } catch { return }
 }
 if (claude?.use) connect()
+
+/** Remembers filaments, or whether new designs use them. Kept with the account where there is one, and always on this device. */
+export async function setLoaded(set: Partial<Pick<Loaded, 'auto' | 'by'>>) {
+  const now = { ...state.loaded, ...set, by: { ...state.loaded.by, ...set.by }, at: Date.now() }, text = JSON.stringify(now)
+  state = { ...state, loaded: now }; tell()
+  let safe = false
+  try { localStorage.setItem(`weavex.${LOADED}`, text); safe = true } catch { /* storage off: the account may still take it */ }
+  if (shelf) try { await shelf.doc(LOADED).set({ text }); safe = true } catch { /* it goes up when the page is next opened */ }
+  if (!safe) throw new Error('Your filaments could not be saved here, so they last only until you close the page.')
+}
+/** A new design, in the filaments loaded in its printer if they are known. */
+export function inLoaded(d: Design): Design {
+  const l = state.loaded.by[d.print.printer]
+  return l && state.loaded.auto && PRINTERS[d.print.printer].multi ? match(d, l) : d
+}
 
 const FULL = 'Your library is full. Remove a design you no longer need, then try again.'
 /** Keeps a copy and gives back the name it got, which no other design in the library has. */

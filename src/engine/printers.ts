@@ -1,4 +1,4 @@
-import { type Material, type Print, type PrinterId, MATERIALS } from './design.ts'
+import { type Design, type Material, type Print, type PrinterId, MATERIALS } from './design.ts'
 
 export interface Printer {
   name: string; note: string
@@ -42,4 +42,34 @@ export const PRINTERS: Record<PrinterId, Printer> = {
   a1: { name: 'Bambu A1', note: 'Good for stripes. Each change flushes filament.', bed: [256, 256, 256], origin: [0, 0], slots: 4, multi: true, changeSeconds: 90, flavor: 'bambu', modelId: 'N2S', retract: 0.8, toolRetract: 2, flush: 92, towerBrim: 3, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 65, 12], PETG: [255, 80, 8] } },
   p1s: { name: 'Bambu P1S', note: 'Good for stripes. Each change flushes filament.', bed: [256, 256, 250], origin: [0, 0], slots: 4, multi: true, changeSeconds: 100, flavor: 'bambu', modelId: 'C12', retract: 0.8, toolRetract: 2, flush: 107, towerBrim: 3, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 55, 12], PETG: [255, 70, 12] } },
   n4m: { name: 'Neptune 4 Max', note: 'Big single-colour pieces, up to 476 mm tall.', bed: [420, 420, 480], origin: [0, 0], slots: 4, multi: false, changeSeconds: 180, flavor: 'klipper', modelId: 'Elegoo Neptune 4 Max', retract: 0.7, toolRetract: 0.7, flush: 0, towerBrim: 0, bedType: 'High Temp Plate', accel: 2000, heat: { PLA: [210, 60, 15] } },
+}
+
+/** Sets the filament of every colour. The heat settings are for `material`, so it stays one that is really printed. */
+export function fill(p: Print, types: Material[], used: number[]): Partial<Print> {
+  const now = used.map(i => types[i]), main = !now.length || now.includes(p.material) ? p.material : now[0]
+  return { ...(main !== p.material && setup(p, p.printer, main)), types: types.map(t => (t === main ? null : t)) }
+}
+
+/** A filament loaded in the printer. */
+export interface Spool { color: string; type: Material }
+/** What sits in each place of the printer, going by the design. */
+export const places = (d: Design): Spool[] => [0, 1, 2, 3].map(at => { const i = d.print.at.indexOf(at); return { color: d.color.palette[i].toLowerCase(), type: spool(d.print, i).type } })
+
+/** OKLab, where equal steps look equally different. */
+function lab(hex: string) {
+  const [r, g, b] = [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 })
+  const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0815 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b)
+  return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s]
+}
+/** The design in the loaded filaments: each colour goes to the place whose filament looks most like it, no place twice. */
+export function match(d: Design, loaded: Spool[]): Design {
+  const c = d.color, used = new Set([...(c.mode === 'sunset' ? [0, 1, 2, 3] : c.mode === 'solid' ? [c.a] : c.mode === 'stripes' ? [] : c.mode === 'mosaic' ? [c.b] : [c.a, c.b]), ...(c.mode === 'stripes' || c.mode === 'mosaic' ? c.stripes.map(s => s.slot) : []), ...d.bands.flatMap(b => b.slot ?? [])])
+  const want = c.palette.map(lab), have = loaded.map(s => lab(s.color))
+  const off = want.map((w, i) => have.map(h => w.reduce((t, x, k) => t + (x - h[k]) ** 2, 0) * (used.has(i) ? 1 : 0.001)))
+  let at = d.print.at, least = Infinity
+  for (let n = 0; n < 256; n++) {
+    const q = [n & 3, (n >> 2) & 3, (n >> 4) & 3, n >> 6]; if (new Set(q).size < 4) continue
+    const sum = q.reduce((t, place, i) => t + off[i][place], 0); if (sum < least) { least = sum; at = q }
+  }
+  return { ...d, color: { ...c, palette: at.map(p => loaded[p].color) }, print: { ...d.print, ...fill(d.print, at.map(p => loaded[p].type), [...used]), at } }
 }

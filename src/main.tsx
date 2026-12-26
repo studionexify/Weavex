@@ -10,7 +10,7 @@ import { liner } from './engine/glass.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
 import { boxed, save3mf, saveGcode, savePicture, saveProject } from './export.ts'
-import { keepDesign } from './library.ts'
+import { inLoaded, keepDesign } from './library.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign } from './store.ts'
 import { type Brush, ColorStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, clock, freshPrint } from './ui/steps.tsx'
@@ -188,7 +188,7 @@ function App() {
     }[step!])
     setBrush({ ...brush, on: false }); setBand(null); setResets(resets + 1); say(`${tab![1]} is reset. Undo brings your settings back.`)
   }
-  const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(surprise(n, current())); setBand(null); setUpto(1) }
+  const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(inLoaded(surprise(n, current()))); setBand(null); setUpto(1) }
   useKeys(e => {
     if (photo && busy) return // the picture being saved must not change
     if ((e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox])')) return
@@ -238,7 +238,7 @@ function App() {
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
       {step === 'colour' && <ColorStep d={d} />}
       {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
-      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} />}
+      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} say={say} />}
     </aside>}
 
     {!photo && <div className="rail">

@@ -7,7 +7,7 @@ import { distance, outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
 import { beadArea, join, logoSpot, makePart, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
-import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
+import { PRINTERS, heat, line, match, places, setup } from '../src/engine/printers.ts'
 import { fitGlass, liner, tube } from '../src/engine/glass.ts'
 import { steadied, swayAt } from '../src/engine/motion.ts'
 import { isTile, mended, patternAt } from '../src/engine/pattern.ts'
@@ -614,4 +614,17 @@ test('each colour comes from the place it is loaded in, with the heat of its own
     assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).print, d.print)
   }
   assert.deepEqual(fromJSON({ ...toJSON(defaultDesign()), print: { ...defaultDesign().print, at: [0, 0, 1, 9], types: 'x' } }).print, defaultDesign().print)
+})
+
+test('a design takes on the loaded filaments, each colour the one most like it', () => {
+  const loaded = [{ color: '#ffffff', type: 'PLA' }, { color: '#cc2222', type: 'PETG' }, { color: '#1f5a3a', type: 'PETG' }, { color: '#111111', type: 'PLA' }] as const
+  const d = defaultDesign(); Object.assign(d.color, { mode: 'duet', a: 0, b: 2, palette: ['#c0392b', '#000000', '#4d8a5c', '#eeeeee'] })
+  const m = match(d, [...loaded])
+  assert.deepEqual([m.color.palette, m.print.at], [['#cc2222', '#111111', '#1f5a3a', '#ffffff'], [1, 3, 2, 0]])
+  assert.deepEqual(places(m), loaded)
+  assert.deepEqual([m.print.material, m.print.nozzle], ['PETG', heat('u1', 'PETG').nozzle]) // both printed colours are PETG
+  // two shades of one colour still go to two places, and the printed ones choose first
+  Object.assign(d.color, { palette: ['#d02020', '#c82424', '#c02828', '#cc2222'] })
+  const q = match(d, [...loaded]); assert.equal(new Set(q.print.at).size, 4); assert.ok([q.print.at[0], q.print.at[2]].includes(1))
+  assert.deepEqual(match(q, [...loaded]), q)
 })

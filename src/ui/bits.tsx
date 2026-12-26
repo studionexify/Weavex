@@ -1,4 +1,4 @@
-import { type ReactNode, memo, useEffect, useId, useRef, useState } from 'react'
+import { type PointerEvent, type ReactNode, memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { type Design, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type StitchType, MOTIONS, PATTERNS, PUFFS, clamp, defaultDesign, presetShape } from '../engine/design.ts'
 import { bunchAt, forkAt, swayAt } from '../engine/motion.ts'
 import { isTile, patternAt } from '../engine/pattern.ts'
@@ -29,6 +29,34 @@ export function Pick<T extends string>({ label, value, options, onPick, bare }: 
   const id = useId()
   return <div className="pick"><label htmlFor={id} className={bare ? 'unseen' : ''}>{label}</label>
     <span><select id={id} value={value} onChange={e => onPick(e.target.value as T)}>{options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select><Icon name="down" /></span></div>
+}
+
+const hsv = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), v = Math.max(r, g, b), d = v - Math.min(r, g, b)
+  return { h: 60 * (!d ? 0 : v === r ? ((g - b) / d + 6) % 6 : v === g ? (b - r) / d + 2 : (r - g) / d + 4), s: v ? d / v : 0, v }
+}
+const hexOf = ({ h, s, v }: { h: number; s: number; v: number }) => '#' + [5, 3, 1].map(n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * clamp(Math.min(k, 4 - k), 0, 1))).toString(16).padStart(2, '0') }).join('')
+
+/** A colour and the box to change it. Browsers open their own box on RGB and pages cannot change that, so this one leads with HEX. */
+export function Dye({ label, value, onChange, className = 'dye', children }: { label: string; value: string; onChange: (hex: string) => void; className?: string; children?: ReactNode }) {
+  const id = useId(), box = useRef<HTMLDivElement>(null), from = useRef<HTMLButtonElement>(null), [text, setText] = useState<string | null>(null), [open, setOpen] = useState(false)
+  const last = useRef(hsv(value)); if (hexOf(last.current) !== value.toLowerCase()) last.current = hsv(value) // black and grey keep the hue they came from
+  const c = last.current, pick = (x: Partial<typeof c>) => { last.current = { ...c, ...x }; setText(null); onChange(hexOf(last.current)) }
+  const type = (t: string) => { setText(t); const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(t.trim()); if (m) onChange('#' + (m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]).toLowerCase()) }
+  const point = (e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); pick({ s: clamp((e.clientX - r.left) / r.width, 0, 1), v: 1 - clamp((e.clientY - r.top) / r.height, 0, 1) }) }
+  useLayoutEffect(() => { // under the button, or above it where there is no room
+    if (!open) return
+    const a = from.current!.getBoundingClientRect(), b = box.current!, w = b.offsetWidth, h = b.offsetHeight
+    b.style.left = `${clamp(a.left, 8, Math.max(8, innerWidth - w - 8))}px`; b.style.top = `${a.bottom + 6 + h < innerHeight ? a.bottom + 6 : Math.max(8, a.top - h - 6)}px`
+  }, [open])
+  const Dropper = (window as any).EyeDropper
+  return <><button ref={from} type="button" className={className} style={{ '--c': value } as any} aria-label={label} title={value.toUpperCase()} popoverTarget={id}>{children}</button>
+    <div ref={box} id={id} popover="auto" role="dialog" aria-label={label} className="dyebox" onToggle={e => { setOpen(e.newState === 'open'); setText(null) }}>{open && <>
+      <label>HEX<input type="text" spellCheck={false} autoComplete="off" maxLength={7} value={text ?? value.toUpperCase()} onFocus={e => e.target.select()} onChange={e => type(e.target.value)} onBlur={() => setText(null)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); box.current!.hidePopover() } }} /></label>
+      {Dropper && <button type="button" className="soft" onClick={() => new Dropper().open().then((r: any) => onChange(r.sRGBHex.toLowerCase()), () => {})}>Pick from screen</button>}
+      <div className="shade" style={{ '--h': c.h, '--x': c.s, '--y': 1 - c.v } as any} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); point(e) }} onPointerMove={e => { if (e.buttons) point(e) }}><i /></div>
+      <input type="range" aria-label="Hue" min={0} max={359} value={Math.round(c.h)} onChange={e => pick({ h: +e.target.value })} />
+    </>}</div></>
 }
 
 const round = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(4))

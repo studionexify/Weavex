@@ -1,5 +1,5 @@
 import { BACKDROPS, FINISHES, FRAMES, LIGHTS, type Look, SIZES, TABLES } from '../studio.ts'
-import { Choice, Icon, More, Pick, Slider, Title, Toggle } from './bits.tsx'
+import { Choice, Icon, More, Pick, Slider, Title, Toggle, Dye } from './bits.tsx'
 
 const list = <T extends string>(all: Record<T, { label: string }>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id].label }))
 
@@ -20,7 +20,7 @@ export function RenderStep({ look, set, view, busy, done, onShoot, onStop, ready
     <Title icon="picture">Background</Title>
     <div className="backs" role="group" aria-label="Background colour">
       {BACKDROPS.map((c, i) => <button key={c} style={{ '--c': c } as any} aria-label={`Background ${i + 1}`} aria-pressed={look.backdrop === c} onClick={() => set({ backdrop: c })} />)}
-      <label className={BACKDROPS.includes(look.backdrop) ? '' : 'on'} title="Your own colour"><input type="color" aria-label="Your own background colour" value={look.backdrop} onChange={e => set({ backdrop: e.target.value })} /></label>
+      <Dye label="Your own background colour" className={`own ${BACKDROPS.includes(look.backdrop) ? '' : 'on'}`} value={look.backdrop} onChange={backdrop => set({ backdrop })} />
     </div>
     <Title icon="eye">Angle</Title>
     <div className="choice" role="group" aria-label="Angle">{([['home', 'Hero'], ['side', 'Side'], ['top', 'Top'], ['close', 'Close-up']] as const).map(([id, label]) => <button key={id} onClick={() => view(id)}>{label}</button>)}</div>

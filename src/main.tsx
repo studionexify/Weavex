@@ -74,11 +74,15 @@ function useEngine(design: Design) {
   const gcode = (d: Design) => new Promise<Extract<Answer, { kind: 'gcode' }>>((ok, no) => {
     const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current[0].postMessage({ kind: 'gcode', id: s.id, design: d, machine: machine(d.print.printer) } satisfies Ask)
   })
-  return { path, error, gcode }
+  /** The path as the plastic really settles, for pictures. */
+  const settled = useCallback((p: Shown, d: Design) => new Promise<Extract<Answer, { kind: 'real' }>>((ok, no) => {
+    const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current[w.current.length - 1].postMessage({ kind: 'real', id: s.id, path: p, print: d.print, most: TOUCH ? 300_000 : 700_000 } satisfies Ask)
+  }), [])
+  return { path, error, gcode, settled }
 }
 
 function App() {
-  const d = useDesign(), { path, error, gcode } = useEngine(d)
+  const d = useDesign(), { path, error, gcode, settled } = useEngine(d)
   const [step, setStep] = useState<Step | null>('shape'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
   const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
@@ -109,6 +113,12 @@ function App() {
   useEffect(() => { try { view.current?.setStudio(photo ? look : null) } catch (e) { setPhoto(false); say((e as Error).message) } }, [photo, look, life])
   const shown = useRef(d); shown.current = d
   useEffect(() => { if (path) view.current?.setPath(path, shown.current) }, [path, life])
+  useEffect(() => {
+    if (!photo || !path || path.skip > 1) return
+    let on = true
+    settled(path, shown.current).then(r => { if (on) view.current?.setReal(path, r) }, e => { if (on) { view.current?.setReal(path, null); say(e.message) } })
+    return () => { on = false }
+  }, [photo, path, life, settled])
   useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette, life])
   useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting, life])
   useEffect(() => { view.current?.show(upto) }, [upto, path, life])

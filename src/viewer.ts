@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { type Design, type Glass, PAINT } from './engine/design.ts'
 import { tube } from './engine/glass.ts'
 import { outlines } from './engine/shape.ts'
+import { type Lines } from './engine/settle.ts'
 import { type Shown, fewer } from './engine/thin.ts'
 import { FRAMES, type Look, Studio } from './studio.ts'
 
@@ -85,17 +86,18 @@ class Strand {
   load(path: Shown, most: number) {
     if (this.of === path && this.most === most) return
     const got = fewer(path, most, n => {
-      if (3 * n > this.pos.array.length) {
-        const cap = Math.ceil(n * 1.25), g = this.geo; g.dispose()
+      if (3 * n + 6 > this.pos.array.length) {
+        const cap = Math.ceil(n * 1.25) + 2, g = this.geo; g.dispose()
         this.pos = new THREE.InstancedInterleavedBuffer(new Float32Array(3 * cap), 3); this.meta = new THREE.InstancedInterleavedBuffer(new Uint16Array(4 * cap), 4)
         for (const b of [this.pos, this.meta]) b.setUsage(THREE.DynamicDrawUsage)
         g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
-        g.setAttribute('a', new THREE.InterleavedBufferAttribute(this.pos, 3, 0)); g.setAttribute('b', new THREE.InterleavedBufferAttribute(this.pos, 3, 3))
-        g.setAttribute('ma', new THREE.InterleavedBufferAttribute(this.meta, 4, 0)); g.setAttribute('mb', new THREE.InterleavedBufferAttribute(this.meta, 4, 4))
+        // a line knows its neighbours, so that a thread can bend smoothly from one to the next
+        ;['before', 'a', 'b', 'after'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.pos, 3, 3 * i)));['ma', 'mb'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.meta, 4, 4 * i + 4)))
       }
-      for (const b of [this.pos, this.meta]) { b.clearUpdateRanges(); b.addUpdateRange(0, n * b.stride); b.needsUpdate = true }
-      return { pos: this.pos.array as Float32Array, meta: this.meta.array as Uint16Array }
+      for (const b of [this.pos, this.meta]) { b.clearUpdateRanges(); b.addUpdateRange(0, (n + 2) * b.stride); b.needsUpdate = true }
+      return { pos: (this.pos.array as Float32Array).subarray(3), meta: (this.meta.array as Uint16Array).subarray(4) }
     })
+    const p = this.pos.array as Float32Array, end = 3 * got.count; p.copyWithin(0, 3, 6); p.copyWithin(end + 3, end, end + 3)
     this.of = path; this.most = most; this.skip = got.skip; this.start = got.layerStart
   }
   /** Shows this many layers. */
@@ -118,6 +120,7 @@ export class Viewer {
   private dirty = true; private frame = 0; private height = 0; private radius = 0
   private goal: THREE.Vector3 | null = null
   private path?: Shown
+  private real: { of: Shown; fine: Shown; draft: Shown } | null = null; private plain?: Shown
   private upto = 1
   private ro: ResizeObserver
   private studio?: Studio; private frameShape = 0
@@ -198,8 +201,8 @@ export class Viewer {
     }
     this.gl.render(this.scene, this.cam)
   }
-  private use(s: Strand, most: number) {
-    s.load(this.path!, most); s.upto(Math.max(1, Math.round(this.upto * this.path!.stats.layers)))
+  private use(s: Strand, most: number, path = this.path!) {
+    s.load(path, most); s.upto(Math.max(1, Math.round(this.upto * this.path!.stats.layers)))
     this.mesh.geometry = s.geo; this.mesh.visible = true; this.mat.uniforms.size.value.y = this.lh * s.skip
   }
   private lost = (e: Event) => { e.preventDefault(); cancelAnimationFrame(this.frame); this.gl.domElement.style.visibility = 'hidden'; if (step < STEPS.length - 1) step++; this.onLost() }
@@ -211,16 +214,22 @@ export class Viewer {
       if (!this.studio) { try { this.studio = new Studio(this.gl, this.mat.uniforms, this.glass.children as THREE.Mesh[]) } catch (e) { this.frameShape = 0; throw e } }
       if (!was) this.stage()
       this.studio.set(look)
-    } else if (was) this.studio!.rest()
+    } else if (was) { this.studio!.rest(); this.real = null }
     if (was !== this.frameShape) { this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); this.view(was && look ? 'keep' : 'home') }
     this.dirty = true
   }
   /** Hands the piece to the studio: lighter for setting the scene, whole for the picture. */
   private stage(whole = false) {
     if (!this.frameShape || !this.path) return
-    const s = whole ? this.still : this.quick; this.use(s, whole ? STILL : STEPS[Math.min(step + 1, STEPS.length - 1)][0]); this.studio?.setPath(s.geo, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y)
+    const s = whole ? this.still : this.quick, real = this.real?.of === this.path ? this.real : null
+    this.use(s, whole ? STILL : STEPS[Math.min(step + 1, STEPS.length - 1)][0], real ? (whole ? real.fine : real.draft) : this.path); this.studio?.setPath(s.geo, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y, !!real)
   }
-  async shoot(long: number, solid: boolean) { while (this.path!.skip > 1) await new Promise(ok => setTimeout(ok, 50)); this.stage(true); try { return await this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) } finally { this.stage() } }
+  /** The path as the plastic settles, or null if that cannot be told: then the picture shows the plain one. */
+  setReal(of: Shown, r: { fine: Lines; draft: Lines } | null) {
+    if (of !== this.path) return
+    this.real = r && { of, fine: { ...of, ...r.fine }, draft: { ...of, ...r.draft } }; this.plain = r ? undefined : of; this.stage(); this.dirty = true
+  }
+  async shoot(long: number, solid: boolean) { while (this.path!.skip > 1 || (this.real?.of !== this.path && this.plain !== this.path)) await new Promise(ok => setTimeout(ok, 50)); this.stage(true); try { return await this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) } finally { this.stage() } }
   stopShoot() { this.studio?.stop() }
 
   setTheme(top: string, side: string) {

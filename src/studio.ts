@@ -66,8 +66,8 @@ float wave(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
 `
 const vert = /* glsl */ `${noise}
 uniform vec2 size; uniform float extra; uniform float flaws;
-in vec3 a; in vec3 b; in vec4 ma; in vec4 mb;
-flat out vec3 vDir; flat out int slot; flat out float thread; out vec3 mid; out vec3 spot; out vec2 half_;
+uniform bool real; in vec3 before; in vec3 a; in vec3 b; in vec3 after; in vec4 ma; in vec4 mb;
+out vec3 vDir; flat out int slot; flat out float thread; out vec3 mid; out vec3 spot; out vec2 half_;
 // no layer lands exactly on the last: the frame shakes a little, and each layer sits a hair to one side
 vec3 shaken(vec3 p) { float z = p.z / size.y; vec3 q = vec3(p.xy * .05, z * .93), s = vec3(p.xy * .42, z);
   return p + flaws * vec3(vec2(wave(q), wave(q + 71.)) * .08 + vec2(wave(s), wave(s + 37.)) * .035, 0.); }
@@ -80,15 +80,20 @@ void main() {
     if (len < 3. || len > 70. || mb.y > 65534.5 || abs(a.z - b.z) > 1. || hash(a * 9.) > flaws * .4) { gl_Position = vec4(2., 2., 2., 1.); return; }
     slot = int(mb.z + .5) % 4; thread = 1.;
   }
-  vec3 dir = len > 1e-5 ? (B - A) / len : vec3(1., 0., 0.); vDir = dir; mid = mix(A, B, position.y);
+  vec3 dir = len > 1e-5 ? (B - A) / len : vec3(1., 0., 0.); mid = mix(A, B, position.y);
+  // both lines that meet at a point end across the same line there, so a bend has no corners
+  vec3 other = position.y < .5 ? a - before : after - b; float ol = length(other); bool bent = real && ol > 1e-5 && dot(other, dir) > .2 * ol && ol < 9.;
+  if (bent) dir = normalize(dir + other / ol); vDir = dir;
+  // the simulation says how thick the thread is here
+  vec2 fat = real && thread < .5 ? mix(vec2(floor(ma.x / 256.), mod(ma.x, 256.)), vec2(floor(mb.x / 256.), mod(mb.x, 256.)), position.y) / 64. : vec2(1.);
   float wide = 1. + extra * mix(ma.w, mb.w, position.y) / 65535.;
 #ifndef SHADE
   wide *= swell(mid); mid = shaken(mid); // too small to change a shadow
 #endif
-  half_ = thread > .5 ? vec2(.028) : size * .5 * vec2(wide, 1.3); // each layer melts a little into the last
+  half_ = thread > .5 ? vec2(.028) : size * .5 * vec2(wide, 1.3) * fat; // each layer melts a little into the last
   vec3 view = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - mid);
   vec3 e = cross(dir, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
-  mid += dir * (position.y * 2. - 1.) * half_.y * .7;
+  mid += dir * (position.y * 2. - 1.) * half_.y * (bent ? .04 : .7);
   spot = mid + e * position.x * length(vec2(length(e.xy) * half_.x, e.z * half_.y)) * 1.02;
   gl_Position = projectionMatrix * viewMatrix * vec4(spot, 1.);
 }`
@@ -100,11 +105,12 @@ float behind(vec3 p, vec2 off) { vec4 q = toLamp * vec4(p, 1.); vec2 uv = q.xy *
 const frag = /* glsl */ `
 precision highp float; precision highp int;${noise}${light}
 uniform mat4 projectionMatrix; uniform vec3 colors[4]; uniform float flaws, rough, tint, gleam, clear, sparkle, fill; uniform vec2 size;
-flat in vec3 vDir; flat in int slot; flat in float thread; in vec3 mid; in vec3 spot; in vec2 half_;
+in vec3 vDir; flat in int slot; flat in float thread; in vec3 mid; in vec3 spot; in vec2 half_;
 out vec4 color;
 void main() {
   // where this ray meets the rounded bead
-  vec3 V = normalize(cameraPosition - spot), H = cross(vec3(0., 0., 1.), vDir); float hl = length(H); H = hl > 1e-3 ? H / hl : vec3(1., 0., 0.); vec3 U = cross(vDir, H);
+  vec3 along = normalize(vDir);
+  vec3 V = normalize(cameraPosition - spot), H = cross(vec3(0., 0., 1.), along); float hl = length(H); H = hl > 1e-3 ? H / hl : vec3(1., 0., 0.); vec3 U = cross(along, H);
   vec3 o = spot - mid; vec2 O = vec2(dot(o, H), dot(o, U)) / half_, D = vec2(dot(V, H), dot(V, U)) / half_;
   float A = dot(D, D), B = dot(O, D), C = dot(O, O) - 1., t = (-B + sqrt(max(B * B - A * C, 0.))) / max(A, 1e-6);
   vec2 q = O + D * t; vec3 hit = spot + V * clamp(t, -2., 2.), n = normalize(H * q.x / half_.x + U * q.y / half_.y);
@@ -113,7 +119,7 @@ void main() {
   // the nozzle drags fine lines along the bead, and cooling leaves some stretches duller than others
   float round_ = atan(q.y, q.x), layer = hit.z / size.y;
   float drag = wave(vec3(round_ * 5.5, dot(hit.xy, vec2(.13, .11)) , layer * .7)), grain = wave(hit * 14.), patch_ = wave(vec3(hit.xy * .09, layer * .8));
-  n = normalize(n + flaws * (U * drag * .16 + H * grain * .05 + vDir * wave(hit * vec3(3.1, 3.1, 5.)) * .07));
+  n = normalize(n + flaws * (U * drag * .16 + H * grain * .05 + along * wave(hit * vec3(3.1, 3.1, 5.)) * .07));
   float rg = clamp(rough * (1. + flaws * (.45 * patch_ + .2 * grain)), .12, 1.);
   vec3 c = colors[slot] * (1. + flaws * .05 * patch_), deep = pow(c, vec3(1.35)); if (thread > .5) c = mix(c, vec3(.8), .25);
 
@@ -209,10 +215,10 @@ export class Studio {
     const side = this.side = matchMedia('(pointer:coarse)').matches ? 2048 : 4096
     this.dark = new THREE.WebGLRenderTarget(side, side, { depthTexture: new THREE.DepthTexture(side, side, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
     const v = (value: any) => ({ value }), lamp = { dark: v(this.dark.depthTexture), toLamp: v(new THREE.Matrix4()), depth: v(1), lamp: v(new THREE.Vector3()), power: v(new THREE.Vector3()), bulb: v(new THREE.Vector4()), slack: v(0.12), veil: v(1) }
-    const { size, extra, colors } = shared, mat = (vertexShader: string, fragmentShader: string, uniforms: any, more: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms, side: THREE.DoubleSide, ...more })
+    const { size, extra, colors } = shared, real = v(false), mat = (vertexShader: string, fragmentShader: string, uniforms: any, more: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms, side: THREE.DoubleSide, ...more })
     const flaws = v(0.5)
-    this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0) })
-    this.cast = mat(vert, 'precision highp float; out vec4 color; void main() { color = vec4(1.); }', { size, extra, flaws }, { defines: { SHADE: 1 } })
+    this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, real, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0) })
+    this.cast = mat(vert, 'precision highp float; out vec4 color; void main() { color = vec4(1.); }', { size, extra, flaws, real }, { defines: { SHADE: 1 } })
     this.floor = mat(plane, ground, { ...lamp, even: v(1), reach: v(60), seed: v(0), table: v(0), back: v(new THREE.Color()), shadow: v(true) })
     const over = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false }
     this.glass = mat(plane, pane, { power: lamp.power, lamp: lamp.lamp, sky: v(new THREE.Vector3()) }, over)
@@ -224,7 +230,8 @@ export class Studio {
     this.scene.matrixWorldAutoUpdate = true; this.set(this.look)
   }
 
-  setPath(g: THREE.BufferGeometry, height: number, reach: number, lh: number) {
+  setPath(g: THREE.BufferGeometry, height: number, reach: number, lh: number, real: boolean) {
+    this.bead.uniforms.real.value = real
     if (this.lines) { this.scene.remove(this.lines); this.shade.remove(this.caster!) }
     this.lines = new THREE.Mesh(g, this.bead); this.caster = new THREE.Mesh(g, this.cast); this.lines.frustumCulled = this.caster.frustumCulled = false
     this.scene.add(this.lines); this.shade.add(this.caster)

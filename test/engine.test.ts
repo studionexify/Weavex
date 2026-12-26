@@ -14,6 +14,7 @@ import { isTile, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fileName, freeName, fromJSON, toJSON } from '../src/engine/project.ts'
 import { fewer, gather, thin } from '../src/engine/thin.ts'
+import { settle } from '../src/engine/settle.ts'
 import { plan } from '../src/engine/support.ts'
 import { PRIME, flushed } from '../src/engine/purge.ts'
 import { surprise } from '../src/engine/surprise.ts'
@@ -504,4 +505,21 @@ test('what is drawn: a lighter copy that keeps the shape, the colours and the nu
     const slots = (m: Uint16Array) => new Set(m.filter((_, i) => i % 4 === 2)), top = (p: Float32Array) => p.reduce((a, z, i) => (i % 3 === 2 && z > a ? z : a), 0)
     assert.ok(got.skip === 3 && got.count < s.count * 0.6 && pos.length === 3 * got.count); assert.deepEqual(slots(meta), slots(s.meta)); assert.ok(Math.abs(top(pos) - top(s.pos)) < 3 * d.print.lh + 0.01)
   }
+})
+
+test('real plastic: corners turn into curves, long loops hang, short ones barely, and the wall stays up', () => {
+  const run = (out: number, material: 'PLA' | 'PETG' = 'PLA') => {
+    const d = small(d => { d.shape = { ...presetShape('cylinder'), height: 30, width: 50 }; d.color.mode = 'solid'; d.pattern.type = 'all'; d.stitch.type = 'zigzag'; d.stitch.out = out; d.stitch.count = 30; d.print.material = material })
+    const s = gather(d, [thin(makePart(d), 0.02)]), r = settle(s, d.print), top = s.layerTop; let drop = 0, wall = 0, sharp = 0
+    for (let j = s.floor; j < top.length; j++) for (let i = r.layerStart[j] + 1; i < r.layerStart[j + 1] - 1; i++) {
+      const fell = top[j] - r.pos[3 * i + 2]; drop = Math.max(drop, fell); if (r.meta[4 * i + 3] < 6000) wall = Math.max(wall, fell)
+      const [a, b] = [0, 1].map(k => [0, 1].map(c => r.pos[3 * (i + k) + c] - r.pos[3 * (i + k - 1) + c])), turn = Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]))
+      if (Math.hypot(...a) > 0.1 && Math.hypot(...b) > 0.1) sharp = Math.max(sharp, turn)
+    }
+    assert.ok(r.pos.slice(0, 3 * r.count).every(Number.isFinite) && r.layerStart[top.length] === r.count)
+    return { drop, wall, sharp }
+  }
+  const short = run(1), long = run(6), soft = run(6, 'PETG')
+  assert.ok(short.drop < 0.6 && long.drop > 1 && long.drop < 3 && soft.drop > long.drop, JSON.stringify({ short, long, soft }))
+  assert.ok(short.wall < 0.35 && long.wall < 0.35, JSON.stringify({ short, long })); assert.ok(long.sharp < 1.5, `${long.sharp}`)
 })

@@ -5,14 +5,14 @@ import { type Part, type Toolpath, stats } from './path.ts'
 export type Shown = Omit<Toolpath, 'flow'> & { floor: number; block: number }
 export type Piece = Omit<Part, 'pos' | 'meta' | 'flow'> & { pos: Float32Array; meta: Uint16Array }
 
-/** Leaves out points that lie within `tol` mm of the line without them. Ends of layers, colours and travels stay. */
-export function thin({ pos: P, meta: M, flow, ...part }: Part, tol: number): Piece {
-  const n = flow.length, pos = new Float32Array(3 * n), meta = new Uint16Array(4 * n), layerStart = part.layerStart.slice(), far = tol * tol
-  let k = 0, a = 0, j = part.from
+/** Leaves out points that lie within `tol` mm of the line without them. Ends of layers, colours and travels stay, and points that `apart` tells from the last one kept. */
+export function slim(P: Float32Array, M: Uint16Array, n: number, starts: Uint32Array, from: number, to: number, tol: number, apart: (i: number, last: number) => boolean) {
+  const pos = new Float32Array(3 * n), meta = new Uint16Array(4 * n), layerStart = starts.slice(), far = tol * tol
+  let k = 0, a = 0, j = from
   for (let i = 0; i < n; i++) {
     let keep = i === n - 1 || i - a >= 12
-    while (j <= part.to && part.layerStart[j] === i) { layerStart[j++] = k; keep = true }
-    if (i && (M[4 * i + 2] !== M[4 * i - 2] || (M[4 * i + 1] === 65535) !== (M[4 * i - 3] === 65535) || Math.abs(M[4 * i] - M[4 * i - 4]) > 32767)) keep = true
+    while (j <= to && starts[j] === i) { layerStart[j++] = k; keep = true }
+    if (i && (M[4 * i + 2] !== M[4 * i - 2] || (M[4 * i + 1] === 65535) !== (M[4 * i - 3] === 65535) || apart(i, a))) keep = true
     if (!keep) {
       const x = P[3 * a], y = P[3 * a + 1], z = P[3 * a + 2], bx = P[3 * i + 3] - x, by = P[3 * i + 4] - y, bz = P[3 * i + 5] - z, L = bx * bx + by * by + bz * bz || 1e-9
       for (let q = a + 1; q <= i && !keep; q++) {
@@ -25,8 +25,12 @@ export function thin({ pos: P, meta: M, flow, ...part }: Part, tol: number): Pie
     for (let c = 0; c < 4; c++) meta[4 * k + c] = M[4 * i + c]
     k++; a = i
   }
-  while (j <= part.to) layerStart[j++] = k
-  return { ...part, pos: pos.slice(0, 3 * k), meta: meta.slice(0, 4 * k), layerStart }
+  while (j <= to) layerStart[j++] = k
+  return { pos: pos.slice(0, 3 * k), meta: meta.slice(0, 4 * k), layerStart, count: k }
+}
+export function thin({ pos, meta, flow, ...part }: Part, tol: number): Piece {
+  const { count: _, ...lines } = slim(pos, meta, flow.length, part.layerStart, part.from, part.to, tol, i => Math.abs(meta[4 * i] - meta[4 * i - 4]) > 32767)
+  return { ...part, ...lines }
 }
 
 /** Puts the shares of a path to look at back together. */

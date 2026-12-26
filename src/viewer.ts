@@ -120,7 +120,7 @@ export class Viewer {
   private path?: Shown
   private upto = 1
   private ro: ResizeObserver
-  private studio?: Studio; private frameShape = 0; private told = -1
+  private studio?: Studio; private frameShape = 0
   /** Hears how far the realistic picture is, 0..1. */
   onProgress = (_: number) => {}
   /** Hears that the device took the graphics away. This view is of no use after that. */
@@ -179,8 +179,7 @@ export class Viewer {
     }
     this.orbit.update()
     if (this.frameShape) {
-      const f = this.studio!.frame(this.cam, this.dirty); this.dirty = false
-      if (f !== this.told) this.onProgress(this.told = f)
+      this.studio!.frame(this.cam, this.dirty); this.dirty = false
       return
     }
     const now = performance.now(), calm = now - this.moved > 180
@@ -216,11 +215,13 @@ export class Viewer {
     if (was !== this.frameShape) { this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); this.view(was && look ? 'keep' : 'home') }
     this.dirty = true
   }
-  private stage() {
+  /** Hands the piece to the studio: lighter for setting the scene, whole for the picture. */
+  private stage(whole = false) {
     if (!this.frameShape || !this.path) return
-    this.use(this.still, STILL); this.studio?.setPath(this.still.geo, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y)
+    const s = whole ? this.still : this.quick; this.use(s, whole ? STILL : STEPS[Math.min(step + 1, STEPS.length - 1)][0]); this.studio?.setPath(s.geo, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y)
   }
-  async shoot(long: number, solid: boolean) { while (this.path!.skip > 1) await new Promise(ok => setTimeout(ok, 50)); return this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) }
+  async shoot(long: number, solid: boolean) { while (this.path!.skip > 1) await new Promise(ok => setTimeout(ok, 50)); this.stage(true); try { return await this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) } finally { this.stage() } }
+  stopShoot() { this.studio?.stop() }
 
   setTheme(top: string, side: string) {
     const [s, t] = this.table.material as THREE.MeshBasicMaterial[]

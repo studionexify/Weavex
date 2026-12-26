@@ -31,6 +31,8 @@ export const freshLook = (material = 'PLA') => ({
 export type Look = ReturnType<typeof freshLook>
 
 export const SAMPLES = 96
+/** Light samples and longest side of the draft. */
+const DRAFT = 24, DRAFT_SIDE = 900
 const frac = (x: number) => x - Math.floor(x), GOLD = 0.618034
 /** The lamps and the sky as single rays, mixed so that any first few already look like the whole. Directions are turned to the camera later. */
 export function rays({ light, turn, backdrop }: Look) {
@@ -91,7 +93,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(spot, 1.);
 }`
 const light = /* glsl */ `
-uniform highp sampler2D dark; uniform mat4 toLamp; uniform float depth; uniform vec3 lamp; uniform vec3 power; uniform vec4 bulb;
+uniform highp sampler2D dark; uniform mat4 toLamp; uniform float depth; uniform vec3 lamp; uniform vec3 power; uniform vec4 bulb; uniform float slack, veil; // slack = what a coarse shadow map cannot tell apart, veil = how much of the light a shadow takes
 /** How many millimetres of the piece lie between here and the lamp. */
 float behind(vec3 p, vec2 off) { vec4 q = toLamp * vec4(p, 1.); vec2 uv = q.xy * .5 + .5 + off; if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return -1.; float z = texture(dark, uv).r; return z > .99999 ? -1. : (q.z * .5 + .5 - z) * depth; }
 `
@@ -115,16 +117,16 @@ void main() {
   float rg = clamp(rough * (1. + flaws * (.45 * patch_ + .2 * grain)), .12, 1.);
   vec3 c = colors[slot] * (1. + flaws * .05 * patch_), deep = pow(c, vec3(1.35)); if (thread > .5) c = mix(c, vec3(.8), .25);
 
-  float nl = dot(n, lamp), d = behind(hit, vec2(0.)), open = d < .12 ? 1. : exp(-(d - .12) / clear) * .55;
+  float nl = dot(n, lamp), d = behind(hit, vec2(0.)), open = d < slack ? 1. : exp(-(d - slack) / clear) * .55;
   float wrap = max(0., (nl + .12) / 1.12); // light creeps a little way round inside the plastic
-  vec3 E = power * wrap * open, lit = mix(c, deep, d < .12 ? 0. : 1.) * E * (1. - tint * .55);
+  vec3 E = power * wrap * open, lit = mix(c, deep, d < slack ? 0. : 1.) * E * (1. - tint * .55);
   lit += deep * power * max(-nl, 0.) * exp(-max(d, half_.y * 1.6) / clear) * .8; // and through a thin wall from behind
   vec3 h = normalize(lamp + V); float nh = max(dot(n, h), 0.), nv = max(dot(n, V), .02), a2 = rg * rg; a2 *= a2;
   float den = nh * nh * (a2 - 1.) + 1., ggx = a2 / (3.1416 * den * den), l0 = max(nl, 0.), k = rg * rg * .5, vis = .25 / ((nv * (1. - k) + k) * (l0 * (1. - k) + k));
   vec3 f0 = mix(vec3(.045), c * .9 + .06, tint), F = f0 + (1. - f0) * pow(1. - max(dot(h, V), 0.), 5.);
   vec3 shine = F * min(ggx * vis, 14.) * l0 * gleam * 3.1416;
   if (sparkle > 0.) { vec3 g = floor(hit * 5.); float s = hash(g); if (s > .86) { vec3 m = normalize(n + (vec3(hash(g + 7.), hash(g + 19.), hash(g + 43.)) - .5) * 1.7); shine += (colors[slot] * .5 + .5) * pow(max(dot(m, h), 0.), 60.) * 5.; } }
-  lit += shine * power * (d < .12 ? 1. : 0.);
+  lit += shine * power * (d < slack ? 1. : 0.);
   lit += c * (.35 + .65 * c) * fill * (.75 + .25 * n.z); // light that has bounced around between the walls
   if (bulb.w > 0.) { // a bulb inside: lines glow where they are thin, and brightest in the grooves between them
     vec3 to = bulb.xyz - hit; float far = length(to), near = dot(n, normalize(to)); vec3 warm = vec3(1., .72, .42) * bulb.w * 235. / (far + 45.);
@@ -145,7 +147,7 @@ void main() {
     float ring = wave(vec3(x * .006, y * .3, board)), fine = wave(vec3(x * .05, y * 2.4, board)); vec3 k = mix(vec3(.42, .24, .12), vec3(.56, .35, .19), smoothstep(-.8, .8, ring + .3 * wave(vec3(x * .01, y * .4, 5.))));
     float gap = abs(fract(at.y / 95. + .4) - .5); c = k * (.9 + .13 * fine + .1 * (hash(vec3(board, 1., 1.)) - .5)) * mix(.3, 1., smoothstep(0., .006, .5 - gap)); n = normalize(vec3(0., fine * .05, 1.)); shine = .5; }
   if (table == 3) { float g = wave(at * 2.6) * .6 + wave(at * 5.5) * .4; n = normalize(vec3(g * .32, wave(at.yxz * 2.6 + 5.) * .32, 1.)); vec2 l = abs(fract(at.xy / 25. + .5) - .5) * 25.; c = mix(vec3(.1, .083, .058), vec3(.26, .2, .125), .5 + .5 * g); c = mix(c, vec3(.5, .45, .36), .3 * (1. - smoothstep(.12, .3, min(l.x, l.y)))); shine = 1.; }
-  float d = behind(at, vec2(cos(w), sin(w)) * s), open = d < .05 ? 1. : 0., lift = max(lamp.z, 0.) * even; // even = how much one sample counts
+  float d = behind(at, vec2(cos(w), sin(w)) * s), open = d < slack - .07 ? 1. : 1. - veil, lift = max(lamp.z, 0.) * even; // even = how much one sample counts
   float seen = dot(power, vec3(.3, .6, .1)) * lift * open, fade = table == 0 ? 0. : 1. - smoothstep(1.5, 4.2, r);
   vec3 lit = c * power * max(dot(n, lamp), 0.) * step(0., lamp.z) * even * open;
   if (shine > 0. && lamp.z > 0.) lit += power * even * open * shine * .05 * pow(max(dot(n, normalize(lamp + normalize(cameraPosition - at))), 0.), 24.) * 4.;
@@ -194,7 +196,7 @@ export class Studio {
   private bead: THREE.ShaderMaterial; private cast: THREE.ShaderMaterial; private floor: THREE.ShaderMaterial; private glass: THREE.ShaderMaterial; private add: THREE.ShaderMaterial; private out: THREE.ShaderMaterial
   private table: THREE.Mesh; private page: THREE.Mesh; private lines?: THREE.Mesh; private caster?: THREE.Mesh; private panes: THREE.Mesh[]
   private samples = rays(this.look); private weigh: number[] = []; private box = { height: 100, reach: 60, z: 0 }
-  private pace = 2; private sent = 0; private fence: WebGLSync | null = null; private busy = false
+  private side: number; private drafted = 0; private detail = 1; private sent = 0; private fence: WebGLSync | null = null; private busy = false; private halt = false
   /** Marks the work sent so far, and tells whether the graphics card has finished it. */
   private mark() { const g = this.gl.getContext() as WebGL2RenderingContext; const f = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0); g.flush(); return f }
   private ready(f: WebGLSync | null) { const g = this.gl.getContext() as WebGL2RenderingContext; if (f && g.clientWaitSync(f, 0, 0) === g.TIMEOUT_EXPIRED) return false; if (f) g.deleteSync(f); return true }
@@ -204,9 +206,9 @@ export class Studio {
   constructor(gl: THREE.WebGLRenderer, shared: Record<string, THREE.IUniform>, glass: THREE.Mesh[]) {
     this.gl = gl; this.source = glass
     if (!gl.extensions.has('EXT_color_buffer_float') && !gl.extensions.has('EXT_color_buffer_half_float')) throw new Error('This browser cannot make realistic pictures. Try a newer one.')
-    const side = matchMedia('(pointer:coarse)').matches ? 2048 : 4096
+    const side = this.side = matchMedia('(pointer:coarse)').matches ? 2048 : 4096
     this.dark = new THREE.WebGLRenderTarget(side, side, { depthTexture: new THREE.DepthTexture(side, side, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
-    const v = (value: any) => ({ value }), lamp = { dark: v(this.dark.depthTexture), toLamp: v(new THREE.Matrix4()), depth: v(1), lamp: v(new THREE.Vector3()), power: v(new THREE.Vector3()), bulb: v(new THREE.Vector4()) }
+    const v = (value: any) => ({ value }), lamp = { dark: v(this.dark.depthTexture), toLamp: v(new THREE.Matrix4()), depth: v(1), lamp: v(new THREE.Vector3()), power: v(new THREE.Vector3()), bulb: v(new THREE.Vector4()), slack: v(0.12), veil: v(1) }
     const { size, extra, colors } = shared, mat = (vertexShader: string, fragmentShader: string, uniforms: any, more: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms, side: THREE.DoubleSide, ...more })
     const flaws = v(0.5)
     this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0) })
@@ -239,19 +241,30 @@ export class Studio {
     // the first few samples are weighed against the whole, so the picture never flickers while it settles
     let sum = 0; this.weigh = this.samples.map(s => sum += (0.3 * s.color.x + 0.6 * s.color.y + 0.1 * s.color.z) * (0.25 + Math.max(0, s.dir.z)))
     b.fill.value = 0.16 * (L.sky[1] * 0.8 + L.lamps.reduce((a, l) => a + l.power, 0) * 0.3)
-    this.film.n = 0
+    this.drafted = 0
   }
 
-  private sample(cam: THREE.PerspectiveCamera, film: Film, solid: boolean) {
-    const { gl, eye, sun, box } = this, i = film.n, s = this.samples[i], target = new THREE.Vector3(0, 0, box.height / 2), far = cam.position.distanceTo(target)
+  /** All the light in one go, for a scene that is moving: the main lamp with its shadow, and the rest as an even glow. */
+  private draft(cam: THREE.PerspectiveCamera) {
+    const { lamps: [key, ...more], sky } = LIGHTS[this.look.light], lum = (c: number[]) => c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1, own = lum(key.color) * key.power
+    const t = ((key.from[0] + this.look.turn - 90) * Math.PI) / 180, e = (key.from[1] * Math.PI) / 180, dir = new THREE.Vector3(Math.cos(t) * Math.cos(e), Math.sin(t) * Math.cos(e), Math.sin(e))
+    const soft = lum(sky) + more.reduce((a, l) => a + lum(l.color) * l.power * 0.35, 0), up = own * dir.z, { fill, veil } = { fill: this.bead.uniforms.fill, veil: this.floor.uniforms.veil }, was = fill.value
+    fill.value = was + soft; veil.value = (0.7 * up) / (up + soft)
+    this.film.n = 0; this.sample(cam, this.film, true, { dir, color: new THREE.Vector3(...key.color).multiplyScalar(key.power) }, 1 / up); this.film.n = 0
+    fill.value = was; veil.value = 1
+    this.develop(this.film, null, true, false, 1)
+  }
+  private sample(cam: THREE.PerspectiveCamera, film: Film, solid: boolean, s = this.samples[film.n], share = 0) {
+    const { gl, eye, sun, box } = this, i = film.n, target = new THREE.Vector3(0, 0, box.height / 2), far = cam.position.distanceTo(target)
     // light: turned with the camera, and its shadows drawn only as wide as the camera sees
     const spin = Math.atan2(cam.position.x, -cam.position.y), dir = s.dir.clone().applyAxisAngle(new THREE.Vector3(0, 0, 1), spin)
     const whole = Math.hypot(box.reach, box.height / 2) * 1.04, ahead = cam.getWorldDirection(new THREE.Vector3()), centre = cam.position.clone().addScaledVector(ahead, ahead.dot(target.clone().sub(cam.position)))
     const sees = far * Math.tan((cam.fov * Math.PI) / 360) * Math.max(1, cam.aspect) * 1.7, close = sees < whole * 0.7, r = close ? sees : whole, aim = close ? centre : target
     sun.left = sun.bottom = -r; sun.right = sun.top = r; sun.near = 0; sun.far = whole * 4; sun.position.copy(aim).addScaledVector(dir, whole * 2); sun.up.set(0, Math.abs(dir.z) > 0.95 ? 1 : 0, Math.abs(dir.z) > 0.95 ? 0 : 1); sun.lookAt(aim); sun.updateProjectionMatrix(); sun.updateMatrixWorld()
     const u = this.bead.uniforms; u.depth.value = sun.far; u.toLamp.value.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse); u.lamp.value.copy(dir); u.power.value.copy(s.color)
+    u.slack.value = Math.max(0.12, (r * 3) / this.dark.width)
     const L = LIGHTS[this.look.light]; u.bulb.value.set(0, 0, box.height * 0.45, L.glow)
-    const even = this.samples.reduce((a, q) => a + (0.3 * q.color.x + 0.6 * q.color.y + 0.1 * q.color.z) * Math.max(0, q.dir.z), 0); this.floor.uniforms.even.value = SAMPLES / even; this.floor.uniforms.seed.value = i
+    const even = this.samples.reduce((a, q) => a + (0.3 * q.color.x + 0.6 * q.color.y + 0.1 * q.color.z) * Math.max(0, q.dir.z), 0); this.floor.uniforms.even.value = share || SAMPLES / even; this.floor.uniforms.seed.value = i
     gl.setClearColor(0, 0); gl.setRenderTarget(this.dark); gl.clear(); gl.render(this.shade, sun)
     // camera: moved inside its lens for depth of field, and inside the pixel for smooth edges
     eye.copy(cam); eye.clearViewOffset(); eye.near = Math.max(1, far - whole * 2); eye.far = far + box.reach * 60; eye.updateProjectionMatrix()
@@ -264,41 +277,50 @@ export class Studio {
     this.page.material = this.add; this.add.uniforms.now.value = film.now.texture
     const auto = gl.autoClear; gl.autoClear = false; gl.setRenderTarget(film.sum); if (!i) gl.clear(); gl.render(this.sheet, this.flat); gl.autoClear = auto; film.n++
   }
-  private develop(film: Film, to: THREE.WebGLRenderTarget | null, solid: boolean, flip: boolean) {
+  private develop(film: Film, to: THREE.WebGLRenderTarget | null, solid: boolean, flip: boolean, scale = 0) {
     const o = this.out.uniforms, n = film.n, all = this.weigh[SAMPLES - 1]; o.sum.value = film.sum.texture; o.aspect.value = film.w / film.h; o.clear_.value = !solid; o.flip.value = flip
-    o.scale.value.setScalar(all / (this.weigh[n - 1] * SAMPLES))
+    o.scale.value.setScalar(scale || all / (this.weigh[n - 1] * SAMPLES))
     this.page.material = this.out; this.gl.setRenderTarget(to); this.gl.render(this.sheet, this.flat); this.gl.setRenderTarget(null)
   }
-  /** One screen frame. Takes as many samples as this computer manages without slowing down. Returns how far the picture is, 0..1. */
+  /** One screen frame of the scene being set up: a small, quick draft that never does more than one light sample at a time, and rests when it is good enough to judge. */
   frame(cam: THREE.PerspectiveCamera, moved: boolean) {
-    const el = this.gl.domElement; this.film.size(el.width, el.height)
-    if (this.busy || !this.lines) return 0
-    if (moved) this.film.n = 0
-    if (this.film.n >= SAMPLES) return 1
-    if (!this.ready(this.fence)) return this.film.n / SAMPLES // still busy with the last ones, so the page stays quick
-    this.fence = null; const took = performance.now() - this.sent; this.sent = performance.now()
-    this.pace = took < 22 ? Math.min(16, this.pace + 1) : took > 40 ? Math.max(1, this.pace >> 1) : this.pace
-    for (let k = 0; k < this.pace && this.film.n < SAMPLES; k++) this.sample(cam, this.film, true)
-    this.develop(this.film, null, true, false); this.fence = this.mark()
-    return this.film.n / SAMPLES
+    if (this.busy || !this.lines) return
+    if (moved) this.drafted = 0
+    if ((this.drafted && this.film.n >= DRAFT) || !this.ready(this.fence)) return // still busy with the last one, so the page stays quick
+    this.fence = null; const now = performance.now()
+    if (!this.drafted) {
+      // a device that takes long over a draft gets a coarser one
+      if (this.sent && now - this.sent > 45 && now - this.sent < 1000) this.detail = Math.max(0.5, this.detail * 0.85)
+      const el = this.gl.domElement, k = Math.min(1, (DRAFT_SIDE * this.detail) / Math.max(el.width, el.height)); this.film.size(Math.round(el.width * k), Math.round(el.height * k))
+      if (this.dark.width !== this.side / 2) this.dark.setSize(this.side / 2, this.side / 2)
+      this.draft(cam); this.drafted = this.sent = now
+    } else {
+      this.sent = 0; if (now - this.drafted < 200) return
+      this.sample(cam, this.film, true); if (this.film.n >= DRAFT / 2) this.develop(this.film, null, true, false)
+    }
+    this.fence = this.mark()
   }
+  /** Gives up the picture being made. */
+  stop() { this.halt = true }
   /** The finished picture as a PNG, its long side this many pixels, with or without its background. */
-  async shoot(cam: THREE.PerspectiveCamera, long: number, solid: boolean, tell: (f: number) => void): Promise<Blob> {
+  async shoot(cam: THREE.PerspectiveCamera, long: number, solid: boolean, tell: (f: number) => void): Promise<Blob | null> {
     const side = Math.min(long, this.gl.capabilities.maxTextureSize), w = Math.round(cam.aspect >= 1 ? side : side * cam.aspect), h = Math.round(cam.aspect >= 1 ? side / cam.aspect : side)
-    const film = new Film(w, h), out = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }), still = cam.clone(); this.busy = true
+    const film = new Film(w, h), out = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }), still = cam.clone(); this.busy = true; this.halt = false
+    this.film.size(1, 1); this.dark.setSize(this.side, this.side)
     try {
       let batch = 1
       while (film.n < SAMPLES) {
         const t = performance.now(); for (let k = 0; k < batch && film.n < SAMPLES; k++) this.sample(still, film, solid)
         this.gl.setRenderTarget(null); const f = this.mark(); do await new Promise(ok => setTimeout(ok)); while (!this.ready(f))
         if (this.gl.getContext().isContextLost()) throw new Error('The graphics ran out of memory, so the picture was not saved. Pick a smaller size.')
+        if (this.halt) return null
         tell(film.n / SAMPLES); batch = performance.now() - t < 50 ? Math.min(16, batch * 2) : Math.max(1, batch >> 1)
       }
       this.develop(film, out, solid, true)
       const data = new Uint8ClampedArray(w * h * 4); await this.gl.readRenderTargetPixelsAsync(out, 0, 0, w, h, data as any)
       const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d')!.putImageData(new ImageData(data, w, h), 0, 0)
       return await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('This picture is too large for this device. Pick a smaller size.'))), 'image/png'))
-    } finally { this.busy = false; this.film.n = 0; film.dispose(); out.dispose() }
+    } finally { this.busy = false; this.drafted = 0; film.dispose(); out.dispose() }
   }
   /** Gives the graphics memory back until the next picture, so the rest of the app keeps it. */
   rest() { this.film.dispose(); this.film = new Film(1, 1); this.dark.dispose() }

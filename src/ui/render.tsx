@@ -3,7 +3,13 @@ import { Choice, Icon, More, Pick, Slider, Title, Toggle } from './bits.tsx'
 
 const list = <T extends string>(all: Record<T, { label: string }>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id].label }))
 
-export function RenderStep({ look, set, view, busy, done, onShoot }: { look: Look; set: (x: Partial<Look>) => void; view: (v: 'home' | 'side' | 'top' | 'close') => void; busy: boolean; done: number; onShoot: (solid: boolean) => void }) {
+export function RenderStep({ look, set, view, busy, done, onShoot, onStop, ready, onSave, onBack }: { look: Look; set: (x: Partial<Look>) => void; view: (v: 'home' | 'side' | 'top' | 'close') => void; busy: boolean; done: number; onShoot: (solid: boolean) => void; onStop: () => void; /** A finished picture is on show. */ ready: boolean; onSave: () => void; onBack: () => void }) {
+  if (busy) return <div className="stack" role="status"><p>Rendering your picture. The scene stays as you set it.</p>
+    <progress aria-label="Rendering" value={done} max={1} /><p><b>{Math.round(done * 100)}%</b></p>
+    <button className="soft" onClick={onStop}><Icon name="close" />Stop</button></div>
+  if (ready) return <div className="stack"><p role="status">Your picture is ready.</p>
+    <button className="main" onClick={onSave}><Icon name="save" />Save image</button>
+    <button className="soft" onClick={onBack}><Icon name="undo" />Change the scene</button></div>
   return <>
     <Title icon="sun">Light</Title>
     <Choice label="Light" value={look.light} onPick={light => set({ light })} options={list(LIGHTS)} />
@@ -33,9 +39,9 @@ export function RenderStep({ look, set, view, busy, done, onShoot }: { look: Loo
         <Pick label="Longest side" value={String(look.size)} onPick={v => set({ size: Number(v) as Look['size'] })} options={Object.entries(SIZES).map(([id, label]) => ({ id, label: `${label}, ${id} pixels` }))} /></> },
     ]} />
     <div className="shots">
-      <progress aria-label="Picture detail" value={done} max={1} />
-      <button className="main" disabled={busy} onClick={() => onShoot(true)}><Icon name="save" />{busy ? `Rendering ${Math.round(done * 100)}%` : 'Save image'}</button>
-      <button className="soft" disabled={busy} onClick={() => onShoot(false)}><Icon name="cut" />No background</button>
+      <p>This is a quick draft. The final picture is much finer.</p>
+      <button className="main" onClick={() => onShoot(true)}><Icon name="camera" />Render picture</button>
+      <button className="soft" onClick={() => onShoot(false)}><Icon name="cut" />No background</button>
     </div>
   </>
 }

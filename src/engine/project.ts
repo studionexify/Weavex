@@ -36,14 +36,14 @@ export function fromJSON(raw: any): Design {
     if (typeof v === typeof was && was !== null && !Array.isArray(was) && (typeof v !== 'number' || Number.isFinite(v))) d[part][k] = v
   }
   if (typeof raw.name === 'string') d.name = raw.name.slice(0, 60)
-  if (Array.isArray(raw.shape.pts) && raw.shape.pts.length === 7 && raw.shape.pts.every(Number.isFinite)) d.shape.pts = raw.shape.pts.map((x: number) => clamp(x, 0.1, 1.6))
+  if (Array.isArray(raw.shape.pts) && raw.shape.pts.length > 3 && raw.shape.pts.length < 21 && raw.shape.pts.every(Number.isFinite)) d.shape.pts = raw.shape.pts.map((x: number) => clamp(x, 0.1, 1.6))
   const S = d.shape
   S.height = clamp(S.height, 20, 476); S.width = clamp(S.width, 20, 416)
   for (const k of ['necks', 'legs', 'bulges', 'sides', 'lobes']) S[k] = clamp(Math.round(S[k]), 0, 24)
   S.ribs = clamp(Math.round(S.ribs), 0, 60); S.ribDepth = clamp(S.ribDepth, 0, 6); S.swingCount = clamp(S.swingCount, 0.5, 6)
   S.necks = clamp(S.necks, 1, 6); S.legs = clamp(S.legs, 1, 6)
   if (!Object.hasOwn(PUFFS, S.puff)) S.puff = 'none'
-  S.puffOut = clamp(S.puffOut, 0, 20); S.puffAround = clamp(Math.round(S.puffAround), 1, 24); S.puffUp = clamp(S.puffUp, 1, 20); S.puffSize = clamp(S.puffSize, 0.4, 1.6)
+  S.puffOut = clamp(S.puffOut, 0, 20); S.puffAround = clamp(Math.round(S.puffAround), 1, 24); S.puffUp = clamp(S.puffUp, 1, 20); S.puffSize = clamp(S.puffSize, 0, 1.6)
   S.puffFull = clamp(S.puffFull, 0, 1); S.puffTurn = clamp(S.puffTurn, -2, 2); S.puffMix = clamp(S.puffMix, 0, 1); S.puffEdge = clamp(S.puffEdge, 0, 0.25); S.puffFade = clamp(S.puffFade, -1, 1); S.puffAt = clamp(S.puffAt, 0, 1)
   S.puffPic = picture(raw.shape.puffPic)
   d.stitch.count = clamp(Math.round(d.stitch.count), 6, 400); d.stitch.every = clamp(Math.round(d.stitch.every), 1, 12); d.stitch.tall = clamp(Math.round(d.stitch.tall), 1, 20)
@@ -83,7 +83,7 @@ export function fromJSON(raw: any): Design {
   const slot = (x: any) => clamp(Math.round(Number(x) || 0), 0, 3)
   d.color.a = slot(d.color.a); d.color.b = slot(d.color.b)
   if (Array.isArray(raw.color?.palette) && raw.color.palette.length === 4 && raw.color.palette.every((c: any) => /^#[0-9a-f]{6}$/i.test(c))) d.color.palette = [...raw.color.palette]
-  if (Array.isArray(raw.color?.stripes) && raw.color.stripes.length) d.color.stripes = raw.color.stripes.slice(0, 24).map((s: any) => ({ slot: slot(s?.slot), h: clamp(Number(s?.h) || 5, 0.5, 200) }))
+  if (Array.isArray(raw.color?.stripes) && raw.color.stripes.length) d.color.stripes = raw.color.stripes.slice(0, 99).map((s: any) => ({ slot: slot(s?.slot), h: clamp(Number(s?.h) || 5, 0.5, 200) }))
   if (Array.isArray(raw.bands)) d.bands = raw.bands.slice(0, 24).map((b: any, id: number) => ({
     id, from: clamp(Number(b?.from) || 0, 0, 1), to: clamp(Number(b?.to) || 0, 0, 1), size: clamp(Number(b?.size ?? 1) || 0, 0, 3),
     type: STITCHES.some(s => s[0] === b?.type) ? b.type : null, slot: b?.slot == null ? null : slot(b.slot),

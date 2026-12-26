@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { type Design, defaultDesign, takesTurns } from '../src/engine/design.ts'
 import { TRAVEL, makePath } from '../src/engine/path.ts'
+import { fromJSON, toJSON } from '../src/engine/project.ts'
 import { surprise } from '../src/engine/surprise.ts'
 import { LOOK_GROUPS, openLook } from '../src/ui/looks.ts'
 
@@ -26,11 +27,14 @@ function hanging(d: Design) {
 
 const ready = LOOK_GROUPS.flatMap(g => g.items), short = (d: Design) => { d.shape.height = Math.min(60, d.shape.height); return d }
 // one in ten of them, and the ones that failed before
-const chosen = ready.filter((l, i) => i % 10 === 0 || ['Starry night', 'Terrazzo', 'Leopard', 'Vines', 'Sage scatter', 'Smoke', 'Dunes', 'Moss', 'Owl eyes'].includes(l.label))
+const chosen = ready.filter((l, i) => i % 10 === 0 || ['Starry night', 'Terrazzo', 'Leopard', 'Vines', 'Sage scatter', 'Smoke', 'Dunes', 'Moss', 'Owl eyes', 'Kitchen lamp', 'Mitten lamp', 'Harbour lamp', 'Thistle vase'].includes(l.label))
 
 test('ready designs: every line rests on the layer below, or is a short loop held at its ends', () => {
   for (const l of chosen) { const { worst, where, blocked } = hanging(short(openLook({ ...l, cast: undefined } as typeof l, defaultDesign()))); assert.ok(blocked || worst < 14, `${l.label}: ${worst.toFixed(1)} mm in the air at layer ${where}`) }
 })
 test('surprise designs: the same', () => {
   for (const n of [5, 15, 34, 38, 72, 108, 149, 192, 193, 237, 245, 288, 305, 338, 395]) { const d = short(surprise(n, defaultDesign())), { worst, where, blocked } = hanging(d); assert.ok(blocked || worst < 16, `${n}: ${worst.toFixed(1)} mm in the air at layer ${where}`); assert.ok(!(takesTurns(d.color.mode) && d.stitch.fork)) }
+})
+test('a ready design comes back from a saved file just as it was', () => {
+  for (const l of ready) { const d = openLook({ ...l, cast: undefined } as typeof l, defaultDesign()); assert.deepEqual(fromJSON(toJSON(d)), d, l.label) }
 })

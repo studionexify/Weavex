@@ -4,7 +4,7 @@ import { type Motif, story } from './pictures.ts'
 
 /** The container a design opens with: its flat sides, and full for one with a narrower base that fills more of the piece. */
 interface Hold { sides?: 4 | 6; full?: true }
-interface Look { label: string; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold }
+interface Look { label: string; bands?: Design['bands']; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold }
 const on = (preset: string, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), ...more })
 const puffy = (preset: string, puff: PuffType, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), puff, ...PUFFS[puff].set, ...more })
 const pal = (a: string, b: string, c = '#2b2b30', d = '#e8b84a') => ({ palette: [a, b, c, d] })
@@ -12,6 +12,8 @@ const one = (c: string): Partial<Color> => ({ mode: 'solid', a: 0, ...pal(c, '#f
 const two = (a: string, b: string): Partial<Color> => ({ mode: 'duet', a: 0, b: 1, ...pal(a, b) })
 const melt = (...p: string[]): Partial<Color> => ({ mode: 'sunset', palette: p })
 const bars = (p: string[], h: number[]): Partial<Color> => ({ mode: 'stripes', palette: p, stripes: h.map((h, i) => ({ slot: i % 4, h })) })
+/** Stripes from the foot up, each as a colour and its height in mm. */
+const thin = (palette: string[], rows: string): Partial<Color> => ({ mode: 'stripes', palette, stripes: Array.from(rows.matchAll(/(\d) ([\d.]+)/g), m => ({ slot: +m[1], h: +m[2] })) })
 
 /** Fine upright ribs that follow every raised form. */
 const ribs = (label: string, shape: Shape, color: Partial<Color>, more: Partial<Stitch> = {}): Look => ({ label, shape, color, pattern: { type: 'all' }, stitch: { type: 'wave', count: Math.round(shape.width * 1.32), out: 1.4, width: 0.6, tall: 1, every: 1, drift: 0, ...more } })
@@ -28,6 +30,8 @@ const lamp = on('lantern', { height: 180, width: 112 }), tube = on('cylinder', {
 const cords = (label: string, shape: Shape, a: string, b: string, more: Partial<Stitch> = {}): Look => ({ label, shape, color: two(a, b), pattern: { type: 'all' }, stitch: { type: 'wave', count: Math.round(shape.width * 0.5), out: 1.8, width: 0.6, tall: 1, drift: 0, both: true, sides: 0.45, ...more } })
 /** One whole-wall stitch whose columns travel: crossing, combed, bunched. */
 const moves = (label: string, shape: Shape, color: Partial<Color>, stitch: Partial<Stitch>): Look => ({ label, shape, color, pattern: { type: 'all' }, stitch: { type: 'wave', width: 0.6, every: 1, tall: 1, drift: 0, ...stitch } })
+/** A whole table lamp in one piece, base and shade: its outline from foot to rim. */
+const table = (height: number, width: number, ...pts: number[]) => on('mushroom', { height, width, pts })
 const glass = (l: Look, how: Hold = {}): Look => ({ ...l, glass: how })
 /** Finished starting points. Each one opens as a normal design with every slider free. */
 export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
@@ -37,7 +41,15 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
     glass(moves('Square lantern', on('cylinder', { height: 170, width: 118, sides: 4, soft: 0.4 }), one('#e0a94a'), { count: 72, out: 2.4, cross: 12, climb: 1.2 }), { sides: 4 }), glass(moves('Twisted square', on('cylinder', { height: 200, width: 125, sides: 4, soft: 0.45, twist: 45 }), two('#22345e', '#d9a78a'), { count: 60, out: 2, both: true, sides: 0.45 })), glass(knit('Honeycomb hex', on('cylinder', { height: 180, width: 112, sides: 6, soft: 0.35 }), 'honeycomb', 9, '#e8a92e', '#4a3218'), { sides: 6 }),
     glass(lines('Smoked glass', on('cylinder', { height: 220, width: 100 }), 'smoke', 14, 0.8, '#2f3138', '#d9dfe2')), glass(lines('Zebra tumbler', on('planter', { height: 160, width: 115 }), 'zebra', 13, 0.8, '#1f1d20', '#f2ece0'), { full: true }), glass(knit('Celtic holder', on('cylinder', { height: 190, width: 108 }), 'celtic', 9, '#1f5f4a', '#ead9a8')),
     glass(moves('Tide pool', on('cylinder', { height: 180, width: 110, lobes: 6, lobeDepth: 0.06 }), melt('#0f3a5f', '#2f8fa8', '#a6dcd6', '#f7f5e8'), { count: 76, out: 2.4, lift: 2, liftCount: 6, liftTurn: 0.5, tie: 0.9 })), glass(moves('Candle well', on('cylinder', { height: 100, width: 110 }), one('#f0d3a8'), { type: 'keyhole', count: 52, out: 3.2, climb: 0.8 })), glass(moves('Bud vase sleeve', on('cylinder', { height: 230, width: 78, twist: 90, lobes: 5, lobeDepth: 0.06 }), one('#7a5fa0'), { count: 54, out: 1.6 })),
+    glass({ ...yarn('Thistle vase', { ...puffy('cylinder', 'drape', { height: 190, width: 150, pts: [0.72, 0.9, 1, 1, 1, 0.98, 0.84, 0.66, 0.74] }), puffAround: 9, puffUp: 1, puffOut: 8, puffEdge: 0, puffSize: 0 }, { type: 'bead', count: 108, out: 1.5, width: 0.85, tall: 2, drift: 0.5 },
+      thin(['#0f3b34', '#5fd13f', '#7db8ea', '#1c5a4c'], '0 3 1 .6 0 3 1 .6 0 2.4 1 .9 0 1.5 1 1.2 0 .9 1 9 2 1.2 1 3 2 1.2 1 1.8 2 14 0 .9 2 6 0 .9 1 1.2 0 .6 2 6 0 .9 2 6 0 .9 1 1.2 0 .6 2 6 0 .9 2 6 0 .9 1 1.2 0 .6 2 14 1 1.8 2 1.2 1 3 2 1.2 1 9 0 .9 1 1.2 0 1.5 1 .9 0 2.4 1 .6 0 3 1 .6 0 3 1 .6 0 80'), { type: 'panels', size: 12, density: 0.76 }), bands: [{ id: 0, from: 0.25, to: 0.49, type: 'wave', size: 1, slot: null }] }),
     glass(moves('Fluted chalice', on('planter', { height: 175, width: 125 }), two('#b8322a', '#f4e4cf'), { count: 64, out: 2, both: true, sides: 0.4, bunch: 0.7, bunchCount: 7, bunchTurn: 0.6, bunchBoth: true }), { full: true }), glass(yarn('Woolly cooler', on('cylinder', { height: 150, width: 115 }), { type: 'curl', count: 60, out: 3.6, tall: 2, drift: 0.5 }, one('#efe7d8'))), glass(moves('Herringbone jug', on('cylinder', { height: 200, width: 112, swing: 12, swingCount: 2 }), one('#5f7f6a'), { count: 88, out: 1.8, climb: 1.6, climbWide: 2, sway: 3, swayCount: 2 })) ] },
+  { label: 'Table lamps', items: [
+    yarn('Kitchen lamp', table(235, 200, 0.5, 0.57, 0.6, 0.57, 0.5, 0.64, 0.9, 1, 0.9, 0.7, 0.5), { type: 'wave', count: 104, out: 1.8, tall: 3, drift: 0.5 },
+      thin(['#a89a3c', '#f6f1ea', '#c2452d', '#ecabaa'], '0 9 1 3 2 3 3 2 0 18 2 17 3 3 0 11 1 18 3 3 0 5 1 48 2 9 3 3 0 4 2 3 3 3 1 63 2 60')),
+    yarn('Mitten lamp', table(235, 190, 0.5, 0.58, 0.6, 0.55, 0.5, 0.64, 0.88, 1, 0.92, 0.7, 0.46), { type: 'bead', count: 88, out: 2, width: 0.55, tall: 2, drift: 0.5 },
+      { mode: 'mosaic', a: 0, b: 1, palette: ['#c8452a', '#f8f4ee', '#ee5a55', '#8f3a22'], stripes: [[0, 13], [1, 12], [2, 11], [0, 13], [3, 8], [2, 12], [1, 11], [0, 15], [1, 200]].map(([slot, h]) => ({ slot, h })) }),
+    yarn('Harbour lamp', table(210, 220, 0.6, 0.58, 0.56, 0.53, 0.49, 0.46, 0.7, 1, 0.84, 0.6, 0.4), { type: 'wave', count: 92, out: 2.6, tall: 3, drift: 0.3 }, bars(['#a3242f', '#6aa6d6', '#f3ead2', '#2b2b30'], [105, 200])) ] },
   { label: 'Both ways at once', items: [
     moves('Ocean swell', tube, melt('#0f2f55', '#2370a0', '#7fc4d0', '#f3f7ee'), { count: 72, out: 2.2, lift: 3, liftCount: 5, liftTurn: 0.6, wavyRim: true, stream: 1.8, streamCount: 4 }), moves('Mountain rim', on('planter'), one('#6f6a78'), { count: 70, out: 2, lift: 4, liftCount: 6, liftForm: 'peaks', wavyRim: true }), moves('Colonnade', on('cylinder', { height: 170, width: 100 }), one('#ede3d0'), { count: 64, out: 2.2, lift: 3, liftCount: 8, liftForm: 'arches', wavyRim: true, bunch: 0.7, bunchCount: 8 }),
     moves('Storm glass', on('classic'), two('#2a3a55', '#c8d6dc'), { count: 60, out: 2, both: true, sides: 0.45, lift: 2, liftCount: 6, liftForm: 'leaning', liftTurn: -0.6, tie: 0.5, sway: 3 }), moves('Chevron climb', on('jar'), one('#a8643c'), { count: 92, out: 1.8, climb: 1.8, climbWide: 2 }), moves('Tweed', tube, two('#5a4a3a', '#cdbb9a'), { count: 96, out: 1.6, climb: 2.6, climbWide: 4, moire: 4 }),
@@ -149,7 +161,7 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
 /** Printer settings are kept. */
 export function openLook(l: Look, now: Design): Design {
   const d = defaultDesign()
-  const next: Design = { ...d, name: l.label, shape: l.shape, stitch: { ...d.stitch, ...l.stitch }, pattern: { ...d.pattern, fade: 0, ...l.pattern }, color: { ...d.color, ...l.color }, print: now.print, glass: { ...now.glass, on: false, foot: 1, sides: l.glass?.sides ?? 0 } }
+  const next: Design = { ...d, name: l.label, shape: l.shape, stitch: { ...d.stitch, ...l.stitch }, pattern: { ...d.pattern, fade: 0, ...l.pattern }, color: { ...d.color, ...l.color }, bands: l.bands ?? [], print: now.print, glass: { ...now.glass, on: false, foot: 1, sides: l.glass?.sides ?? 0 } }
   if (l.glass) next.glass = fitGlass(next, l.glass.full)
   if (l.cast) next.pattern.image = story(l.cast, next)
   // thick lines need wider gaps

@@ -242,7 +242,7 @@ export function ColorStep({ d }: { d: Design }) {
       {c.stripes.map((s, i) => <div key={i}><Spools d={d} label={`Stripe ${i + 1} colour`} value={s.slot} onPick={slot => stripe(i, { slot })} />
         <Slider label={`Stripe ${i + 1}`} value={s.h} min={1} max={80} step={0.5} unit=" mm" onChange={h => stripe(i, { h }, `h${i}`)} />
         {c.stripes.length > 1 && <button className="x" aria-label={`Remove stripe ${i + 1}`} onClick={() => patch('color', { stripes: c.stripes.filter((_, k) => k !== i) })}><Icon name="close" /></button>}</div>)}
-      <button className="soft" disabled={c.stripes.length >= 24} onClick={() => patch('color', { stripes: [...c.stripes, { slot: (c.stripes[c.stripes.length - 1].slot + 1) % 4, h: 8 }] })}><Icon name="plus" />Add a stripe</button>
+      <button className="soft" disabled={c.stripes.length >= 99} onClick={() => patch('color', { stripes: [...c.stripes, { slot: (c.stripes[c.stripes.length - 1].slot + 1) % 4, h: 8 }] })}><Icon name="plus" />Add a stripe</button>
     </div>
       {c.mode === 'mosaic' && <div className="pair"><span>Background</span><Spools d={d} label="Background colour" value={c.b} onPick={b => patch('color', { b })} /></div>}</> : <>
       <div className="pair"><span>{c.mode === 'solid' ? 'Colour' : c.mode === 'duet' ? 'Stitches' : 'Bottom'}</span><Spools d={d} label="First colour" value={c.a} onPick={a => patch('color', { a })} /></div>

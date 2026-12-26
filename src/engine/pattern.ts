@@ -138,6 +138,7 @@ function one(p: Pattern, type: Pattern['type'], u: number, v: number, col: numbe
       break
     }
     case 'peaks': k = Math.abs(frac(u * wide(2)) - 0.5) < (1 - frac(y / 2)) * many ? 1 : 0; break
+    case 'panels': k = Math.abs(frac(u * around + 0.5) - 0.5) < many / 2 ? 1 : 0; break // stitched, with plain strips between
     case 'plaid': k = (frac(u * wide(3)) < many ? 0.5 : 0) + (frac(y / 3) < many ? 0.5 : 0); break
     case 'basket': {
       const w = 2 * wide(4), x = u * w, h = y / 2

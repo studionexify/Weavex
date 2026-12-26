@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { type Band, type Design, type Material, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import type { Shown } from '../engine/thin.ts'
-import { PRINTERS, heat, line, setup, spool, fill, match, places } from '../engine/printers.ts'
+import { PRINTERS, heat, line, setup, spool, dyed, inStep, places, type Spool } from '../engine/printers.ts'
 import { fitGlass, liner, tube } from '../engine/glass.ts'
 import { outlines } from '../engine/shape.ts'
 import { isTile } from '../engine/pattern.ts'
 import { isSingle } from '../engine/relief.ts'
 import { PALETTES } from '../engine/surprise.ts'
-import { commit, patch } from '../store.ts'
-import { type Kept, dropDesign, inLoaded, openKept, setLoaded, useLibrary } from '../library.ts'
+import { commit, patch, inFilaments, load, spoolsOf, useLoaded } from '../store.ts'
+import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
 import { Choice, Gallery, Icon, More, Pick, MotionArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Tips, Title, Toggle, patternOption, Dye } from './bits.tsx'
 import { LOOK_GROUPS, openLook } from './looks.ts'
 import { MOTIFS, type Motif, fromFile, letters, story } from './pictures.ts'
@@ -85,14 +85,15 @@ function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | 
 }
 
 const KEPT_IN = { looking: 'Looking for the designs in your account…', account: 'Kept in your claude.ai account. Only you can see them.', browser: 'Kept in this browser only. Save as a file to be safe.' }
+const tintOf = (d: Design) => spoolsOf(d.print.printer).map(s => s.color).join()
 function MyDesigns({ d, say, onKeep }: { d: Design; say: (s: string) => void; onKeep: () => void }) {
-  const { items, place } = useLibrary(), [sure, setSure] = useState('')
+  useLoaded(); const tint = tintOf(d); const { items, place } = useLibrary(), [sure, setSure] = useState('')
   const attempt = async (f: () => unknown) => { try { await f() } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
   const drop = (x: Kept) => { if (sure !== x.id) return setSure(x.id); setSure(''); attempt(async () => { await dropDesign(x.id); say(`${x.name} is removed.`) }) }
   return <>
     <button className="soft" onClick={onKeep}><Icon name="plus" />Save this design here</button>
     {!!items.length && <ul className="mine">{items.map(x => <li key={x.id}>
-      <button onClick={() => attempt(() => commit(openKept(x, d)))}><Thumb id={x.id} make={() => openKept(x, d)} /><span>{x.name}<small>{new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</small></span></button>
+      <button onClick={() => attempt(() => commit(inFilaments(openKept(x, d))))}><Thumb tint={tint} id={x.id} make={() => inFilaments(openKept(x, d))} /><span>{x.name}<small>{new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</small></span></button>
       <button className={sure === x.id ? 'sure' : ''} aria-label={sure === x.id ? `Tap again to remove ${x.name}` : `Remove ${x.name}`} onClick={() => drop(x)} onBlur={() => setSure('')}>{sure === x.id ? 'Remove?' : <Icon name="bin" />}</button></li>)}</ul>}
     <Tips items={[KEPT_IN[place]]} />
   </>
@@ -102,9 +103,9 @@ export function ShapeStep({ d, free, say, busy, onSave, onKeep }: { d: Design; /
   const s = d.shape, bed = PRINTERS[d.print.printer].bed
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
-  const mine = useLibrary()
+  useLoaded(); const tint = tintOf(d), mine = useLibrary()
   return <>
-    <More groups={[{ id: 'mine', icon: 'heart', label: 'My designs', hint: 'Your own library', now: mine.items.length ? String(mine.items.length) : '', body: <MyDesigns d={d} say={say} onKeep={onKeep} /> }, { id: 'looks', icon: 'ready', label: 'Ready designs', hint: `${BY_NAME.size} finished pieces to start from`, body: <Gallery label="Ready designs" value={null} groups={LOOKS} options={id => ({ label: BY_NAME.get(id)!.label, art: <Thumb id={id} make={() => openLook(BY_NAME.get(id)!, PLAIN)} /> })} onPick={id => commit(inLoaded(openLook(BY_NAME.get(id)!, d)))} /> }]} />
+    <More groups={[{ id: 'mine', icon: 'heart', label: 'My designs', hint: 'Your own library', now: mine.items.length ? String(mine.items.length) : '', body: <MyDesigns d={d} say={say} onKeep={onKeep} /> }, { id: 'looks', icon: 'ready', label: 'Ready designs', hint: `${BY_NAME.size} finished pieces to start from`, body: <Gallery label="Ready designs" value={null} groups={LOOKS} options={id => ({ label: BY_NAME.get(id)!.label, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} /> }]} />
     <Title icon="shape">Base shape</Title>
     <Gallery<string> label="Starting shape" value={s.preset} groups={SHAPE_GROUPS} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
       onPick={id => patch('shape', { ...presetShape(id), ...raised(s) })} />
@@ -222,6 +223,16 @@ function Spools({ d, value, onPick, label }: { d: Design; value: number | null; 
   return <div className="spools" role="group" aria-label={label}>{d.color.palette.map((c, i) => <button key={i} aria-label={`Colour ${i + 1}`} aria-pressed={i === value} style={{ '--c': c } as any} onClick={() => onPick(i)} />)}</div>
 }
 
+/** Shown while the design wears other colours than those loaded in the printer. */
+function Differs({ d }: { d: Design }) {
+  useLoaded(); const mine = spoolsOf(d.print.printer)
+  if (inStep(d, mine)) return null
+  return <div className="differs" role="status"><p>These colours are not the ones in the Print tab. The print uses the Print tab colours.</p>
+    <div className="versus">{d.color.palette.map((c, i) => c.toLowerCase() !== mine[d.print.at[i]].color && <span key={i} aria-label={`Colour ${i + 1}: ${c} here, ${mine[d.print.at[i]].color} in the Print tab`}>{i + 1}<i style={{ background: c }} />→<i style={{ background: mine[d.print.at[i]].color }} /></span>)}</div>
+    <button className="soft" onClick={() => commit(dyed(d, mine))}><Icon name="reset" />Use my filaments</button>
+    <button className="soft" onClick={() => load(places(d))}><Icon name="print" />Update Print tab</button></div>
+}
+
 export function ColorStep({ d }: { d: Design }) {
   const c = d.color, stripe = (i: number, x: Partial<{ slot: number; h: number }>, key = '') => patch('color', { stripes: c.stripes.map((s, k) => (k === i ? { ...s, ...x } : s)) }, key)
   const many = c.mode === 'duet' || c.mode === 'blend' || c.mode === 'mosaic', A = c.palette[c.a], B = c.palette[c.b]
@@ -231,6 +242,7 @@ export function ColorStep({ d }: { d: Design }) {
     <div className="filaments">{c.palette.map((h, i) => (
       <Dye key={i} label={`Filament ${i + 1} colour`} className="reel" value={h} onChange={v => patch('color', { palette: c.palette.map((x, k) => (k === i ? v : x)) }, `pal${i}`)}><span>{i + 1}</span></Dye>))}
     </div>
+    <Differs d={d} />
     <Title icon="colour">Style</Title>
     <Choice label="Colour style" value={c.mode} onPick={mode => patch('color', { mode })} options={([
       ['duet', 'Two-tone', 'Stitches in one colour, background in the other', `repeating-linear-gradient(${A} 0 4px,${B} 4px 8px)`], ['stripes', 'Stripes', 'Bands of any height', bands(1)],
@@ -301,18 +313,18 @@ export function LayersStep({ d, path, picked, pick }: { d: Design; path: Shown |
 export const clock = (s: number) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min` }
 
 /** The machine's own usual settings, for the printer and filament in use. */
-export const freshPrint = (p: Design['print']): Design['print'] => ({ ...defaultDesign().print, loops: p.loops, printer: p.printer, material: p.material, ...heat(p.printer, p.material), machines: Object.fromEntries(Object.entries(p.machines).filter(([k]) => !k.startsWith(`${p.printer}.`))) })
+export const freshPrint = (p: Design['print']): Design['print'] => ({ ...defaultDesign().print, loops: p.loops, printer: p.printer, material: p.material, ...heat(p.printer, p.material), at: p.at, types: p.types, machines: Object.fromEntries(Object.entries(p.machines).filter(([k]) => !k.startsWith(`${p.printer}.`))) })
 
 const grams = (g: number) => `${g < 10 ? g.toFixed(1) : Math.round(g)} g`
-export function PrintStep({ d, path, busy, onSave, say }: { d: Design; say: (s: string) => void; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
+export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
   const multi = PRINTERS[p.printer].multi, spools = d.color.palette.map((color, i) => ({ i, color, ...spool(p, i) })), used = spools.filter(x => !s || s.grams[x.i] > 0), kinds = [...new Set(used.map(x => x.type))]
   const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d), two = (v: number) => Math.round(v * 100) / 100
-  const { loaded } = useLibrary(), known = loaded.by[p.printer], here = places(d), same = JSON.stringify(here) === JSON.stringify(known)
-  const types = spools.map(x => x.type), print = used.map(x => x.i), swap = <T,>(l: T[], a: number, b: number) => l.map((x, k) => (k === a ? l[b] : k === b ? l[a] : x))
-  const keep = (set: Parameters<typeof setLoaded>[0]) => { setLoaded(set).catch(e => say(e.message)) }
-  /** Colour b takes the place of colour a. A remembered filament stays where it is loaded, otherwise the colours move. */
-  const move = (a: number, b: number) => commit({ ...d, ...(same && { color: { ...d.color, palette: swap(d.color.palette, a, b) } }), print: { ...p, ...(same && fill(p, swap(types, a, b), print)), at: swap(p.at, a, b) } })
+  useLoaded(); const mine = spoolsOf(p.printer), place = !multi ? 'Filament' : bambu ? 'AMS slot' : 'Toolhead'
+  /** Changes one place, and the design colour that prints from it. */
+  const fit = (at: number, x: Partial<Spool>, key = '') => load(mine.map((m, k) => (k === at ? { ...m, ...x } : m)), x.color ? { ...d, color: { ...d.color, palette: d.color.palette.map((c, i) => (p.at[i] === at ? x.color! : c)) } } : d, key)
+  /** The filaments stay where they are loaded: colours a and b trade places, and take the colour they find there. */
+  const move = (a: number, b: number) => { const at = p.at.map((x, k) => p.at[k === a ? b : k === b ? a : k]); commit({ ...d, color: { ...d.color, palette: d.color.palette.map((c, k) => (k === a || k === b ? mine[at[k]].color : c)) }, print: { ...p, at } }) }
   const limit = (key: string, v: number, set: Partial<Design['print']>) => patch('print', { ...set, machines: { ...p.machines, [`${p.printer}.${key}`]: v } }, key)
   return <>
     {s && <dl><div><dt><Icon name="clock" />Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt><Icon name="loops" />Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt><Icon name="colour" />Colour changes</dt><dd>{s.changes}</dd></div></dl>}
@@ -321,23 +333,21 @@ export function PrintStep({ d, path, busy, onSave, say }: { d: Design; say: (s: 
     {!!s && !s.logo && <button className="soft" onClick={() => patch('shape', { width: Math.min(PRINTERS[p.printer].bed[0] - 10, Math.ceil(d.shape.width * s.widen * 1.03)) })}><Icon name="size" />Make room for the logo</button>}
     {!!s?.needs && <button className="soft" disabled={s.needs > PRINTERS[p.printer].bed[2] - 6} onClick={() => patch('shape', { height: s.needs })}><Icon name="size" />Make it {s.needs} mm tall</button>}
     {!!s && !s.needs && s.thinnest < p.lh * 0.97 && <Tips items={[`Layers get as thin as ${s.thinnest.toFixed(2)} mm where the wall leans up to ${Math.round(s.lean)}°, so each line rests on the one below. No supports needed.`]} />}
-    {multi && <><Title icon="loops">{bambu ? 'Filament in each AMS slot' : 'Filament in each toolhead'}</Title>
-      <div className="places">{[...spools].sort((a, b) => a.at - b.at).map(x => { const name = `${bambu ? 'AMS slot' : 'Toolhead'} ${x.at + 1}`; return <div key={x.at} role="group" aria-label={name}>
-        <b>{x.at + 1}<small>{!s ? '' : s.grams[x.i] > 0 ? grams(s.grams[x.i]) : 'not used'}</small></b>
-        <Dye label={`${name} filament colour`} value={x.color} onChange={v => patch('color', { palette: d.color.palette.map((c, k) => (k === x.i ? v : c)) }, `pal${x.i}`)} />
-        <Pick bare label={`${name} filament type`} value={x.type} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', fill(p, types.map((t, i) => (i === x.i ? m : t)), print))} />
-        <Pick bare label={`${name} prints`} value={String(x.i)} options={spools.map(o => ({ id: String(o.i), label: `Colour ${o.i + 1}` }))} onPick={v => move(x.i, +v)} /></div> })}</div>
-      {!same && <button className="soft" onClick={() => keep({ by: { [p.printer]: here } })}><Icon name="save" />{known ? 'Remember these instead' : 'Remember these filaments'}</button>}
-      {known && !same && <button className="soft" onClick={() => commit(match(d, known))}><Icon name="colour" />Use my remembered filaments</button>}
-      {known && <Toggle label="New designs use my filaments" note={same ? 'These four are remembered. Each colour goes to the filament most like it.' : 'Each colour goes to the remembered filament most like it.'} on={loaded.auto} onChange={auto => keep({ auto })} />}
-      <Tips items={['Colour 1 to 4 are the colours of the design, as numbered in the Colour tab.', `Load the printer in this order. If it asks which ${bambu ? 'slot' : 'toolhead'} to use, keep the same numbers.`]} /></>}
+    <Title icon="loops">{multi ? `Filament in each ${bambu ? 'AMS slot' : 'toolhead'}` : 'Your filaments'}</Title>
+    <div className={`places ${multi ? '' : 'plain'}`}>{mine.map((m, at) => { const name = `${place} ${at + 1}`, i = p.at.indexOf(at); return <div key={at} role="group" aria-label={name}>
+      <b>{at + 1}<small>{!s ? '' : s.grams[i] > 0 ? grams(s.grams[i]) : 'not used'}</small></b>
+      <Dye label={`${name} colour`} value={m.color} onChange={color => fit(at, { color }, `place${at}`)} />
+      {multi && <Pick bare label={`${name} type`} value={m.type} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={type => fit(at, { type })} />}
+      <Pick bare label={`${name} prints`} value={String(i)} options={p.at.map((_, k) => ({ id: String(k), label: `Colour ${k + 1}` }))} onPick={v => move(i, +v)} /></div> })}</div>
+    <Differs d={d} />
+    <Tips items={['Every design you open takes these colours, each the one most like its own. They only change when you change them.', multi && `Load the printer in this order. If it asks which ${bambu ? 'slot' : 'toolhead'} to use, keep the same numbers.`].filter(Boolean)} />
     <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
     {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
     <Title icon="print">Printer settings</Title>
     <More groups={[
       { id: 'machine', icon: 'machine', label: 'Printer', hint: 'And its filament', now: `${PRINTERS[p.printer].name}, ${kinds.join(' + ') || p.material}`, body: <>
-        <Pick label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => patch('print', setup(p, printer, p.material))} />
-        <Pick label={multi ? 'Filament for all four' : 'Filament'} value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', { ...setup(p, p.printer, m), types: [null, null, null, null] })} />
+        <Pick label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => { const next = { ...d, print: { ...p, ...setup(p, printer, p.material) } }; commit(inStep(d, mine) ? inFilaments(next) : next) }} />
+        <Pick label={multi ? 'Filament for all four' : 'Filament'} value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={type => load(mine.map(m => ({ ...m, type })))} />
         <p>{PRINTERS[p.printer].note}</p></> },
       { id: 'heat', icon: 'heat', label: 'Temperature', hint: 'Nozzle and bed', now: `${p.nozzle}° / ${p.bed}°`, body: <>{kinds.length > 1 && <Tips items={[`These are for ${p.material}.`, ...used.filter((x, k) => x.type !== p.material && used.findIndex(y => y.type === x.type) === k).map(x => `${x.type} prints at its usual ${x.nozzle}°.`), `The bed follows the first colour printed.`]} />}{rows('print', p, [['nozzle', 'Nozzle temperature', 180, 270, 1, ' °C', 1, usual.nozzle], ['bed', 'Bed temperature', 0, 90, 1, ' °C', 1, usual.bed]])}</> },
       { id: 'line', icon: 'print', label: 'Nozzle and line', hint: 'Thickness, height, speed', now: `${p.tip} mm`, body: <>

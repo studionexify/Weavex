@@ -3,16 +3,16 @@ import { createRoot } from 'react-dom/client'
 import { type Design, PAINT, defaultDesign } from './engine/design.ts'
 import { type Piece, type Shown, gather } from './engine/thin.ts'
 import type { Answer, Ask } from './engine/worker.ts'
-import { PRINTERS } from './engine/printers.ts'
+import { PRINTERS, dyed } from './engine/printers.ts'
 import { fromJSON, toJSON } from './engine/project.ts'
 import { profile } from './engine/shape.ts'
 import { liner } from './engine/glass.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
 import { boxed, save3mf, saveGcode, savePicture, saveProject } from './export.ts'
-import { inLoaded, keepDesign } from './library.ts'
+import { keepDesign } from './library.ts'
 import { machine } from './machines/index.ts'
-import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign } from './store.ts'
+import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFilaments, spoolsOf } from './store.ts'
 import { type Brush, ColorStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, clock, freshPrint } from './ui/steps.tsx'
 import { Icon, useKeys } from './ui/bits.tsx'
 import { RenderStep } from './ui/render.tsx'
@@ -163,7 +163,7 @@ function App() {
   const save = async (kind: 'gcode' | '3mf', inside = false) => {
     setBusy(true)
     await attempt(async () => {
-      const design = inside ? liner(current()) : current(), a = await gcode(design)
+      const now = dyed(current(), spoolsOf(current().print.printer)), design = inside ? liner(now) : now, a = await gcode(design)
       return kind === '3mf' ? save3mf(design, a.text, a.stats, await view.current!.photo()) : saveGcode(design, a.text)
     }, file => `Saved as ${file}.${boxed && kind === 'gcode' ? ' Unzip it to get the .gcode file.' : ''}`)
     setBusy(false)
@@ -178,17 +178,17 @@ function App() {
   const keep = () => attempt(() => saveProject(d, toJSON(d)), file => `Saved as ${file}.`)
   /** Puts a copy in the person's own library, and gives the open design the name it got there. */
   const shelve = () => attempt(async () => { const now = current(), x = await keepDesign(now); if (x.fresh && x.name !== now.name && current() === now) commit({ ...now, name: x.name }); return x }, x => x.fresh ? `${x.name} is in My designs.` : `This is already in My designs, as ${x.name}.`)
-  const open = async (f?: File) => { if (f) await attempt(async () => { commit(fromJSON(JSON.parse(await f.text()))) }, () => 'Design opened.') }
+  const open = async (f?: File) => { if (f) await attempt(async () => { commit(inFilaments(fromJSON(JSON.parse(await f.text())))) }, () => 'Design opened.') }
   /** Puts everything in the open tab back to its starting settings, as one step that can be undone. */
   const reset = () => {
     const now = current(), b = defaultDesign()
     commit({
       shape: { ...now, shape: b.shape, glass: b.glass, print: { ...now.print, loops: b.print.loops } }, stitch: { ...now, stitch: b.stitch }, pattern: { ...now, pattern: b.pattern },
-      colour: { ...now, color: PRINTERS[now.print.printer].multi ? b.color : { ...b.color, mode: 'solid' as const } }, layers: { ...now, bands: [] }, print: { ...now, print: freshPrint(now.print) },
+      colour: inFilaments({ ...now, color: PRINTERS[now.print.printer].multi ? b.color : { ...b.color, mode: 'solid' as const } }), layers: { ...now, bands: [] }, print: { ...now, print: freshPrint(now.print) },
     }[step!])
     setBrush({ ...brush, on: false }); setBand(null); setResets(resets + 1); say(`${tab![1]} is reset. Undo brings your settings back.`)
   }
-  const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(inLoaded(surprise(n, current()))); setBand(null); setUpto(1) }
+  const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(inFilaments(surprise(n, current()))); setBand(null); setUpto(1) }
   useKeys(e => {
     if (photo && busy) return // the picture being saved must not change
     if ((e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox])')) return
@@ -238,7 +238,7 @@ function App() {
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
       {step === 'colour' && <ColorStep d={d} />}
       {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
-      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} say={say} />}
+      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} />}
     </aside>}
 
     {!photo && <div className="rail">

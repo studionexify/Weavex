@@ -54,6 +54,20 @@ export function fill(p: Print, types: Material[], used: number[]): Partial<Print
 export interface Spool { color: string; type: Material }
 /** What sits in each place of the printer, going by the design. */
 export const places = (d: Design): Spool[] => [0, 1, 2, 3].map(at => { const i = d.print.at.indexOf(at); return { color: d.color.palette[i].toLowerCase(), type: spool(d.print, i).type } })
+/** Whether the design shows the colours that are loaded. */
+export const inStep = (d: Design, loaded: Spool[]) => d.color.palette.every((c, i) => c.toLowerCase() === loaded[d.print.at[i]].color)
+/** The design in the colours that are loaded, each kept in its place. What the printer really lays down. */
+export const dyed = (d: Design, loaded: Spool[]): Design => ({ ...d, color: { ...d.color, palette: d.print.at.map(p => loaded[p].color) } })
+/** Gives every colour the filament type of its place, and leaves the colours alone. */
+export function wear(d: Design, loaded: Spool[]): Design {
+  const types = d.print.at.map(p => loaded[p].type)
+  return types.every((t, i) => t === spool(d.print, i).type) ? d : { ...d, print: { ...d.print, ...fill(d.print, types, usedBy(d)) } }
+}
+/** The colours a design prints with. */
+function usedBy({ color: c, bands }: Design) {
+  const striped = c.mode === 'stripes' || c.mode === 'mosaic'
+  return [...new Set([...(c.mode === 'sunset' ? [0, 1, 2, 3] : c.mode === 'solid' ? [c.a] : c.mode === 'stripes' ? [] : c.mode === 'mosaic' ? [c.b] : [c.a, c.b]), ...(striped ? c.stripes.map(s => s.slot) : []), ...bands.flatMap(b => b.slot ?? [])])]
+}
 
 /** OKLab, where equal steps look equally different. */
 function lab(hex: string) {
@@ -63,13 +77,13 @@ function lab(hex: string) {
 }
 /** The design in the loaded filaments: each colour goes to the place whose filament looks most like it, no place twice. */
 export function match(d: Design, loaded: Spool[]): Design {
-  const c = d.color, used = new Set([...(c.mode === 'sunset' ? [0, 1, 2, 3] : c.mode === 'solid' ? [c.a] : c.mode === 'stripes' ? [] : c.mode === 'mosaic' ? [c.b] : [c.a, c.b]), ...(c.mode === 'stripes' || c.mode === 'mosaic' ? c.stripes.map(s => s.slot) : []), ...d.bands.flatMap(b => b.slot ?? [])])
+  const c = d.color, used = usedBy(d)
   const want = c.palette.map(lab), have = loaded.map(s => lab(s.color))
-  const off = want.map((w, i) => have.map(h => w.reduce((t, x, k) => t + (x - h[k]) ** 2, 0) * (used.has(i) ? 1 : 0.001)))
+  const off = want.map((w, i) => have.map(h => w.reduce((t, x, k) => t + (x - h[k]) ** 2, 0) * (used.includes(i) ? 1 : 0.001)))
   let at = d.print.at, least = Infinity
   for (let n = 0; n < 256; n++) {
     const q = [n & 3, (n >> 2) & 3, (n >> 4) & 3, n >> 6]; if (new Set(q).size < 4) continue
     const sum = q.reduce((t, place, i) => t + off[i][place], 0); if (sum < least) { least = sum; at = q }
   }
-  return { ...d, color: { ...c, palette: at.map(p => loaded[p].color) }, print: { ...d.print, ...fill(d.print, at.map(p => loaded[p].type), [...used]), at } }
+  return { ...d, color: { ...c, palette: at.map(p => loaded[p].color) }, print: { ...d.print, ...fill(d.print, at.map(p => loaded[p].type), used), at } }
 }

@@ -121,16 +121,16 @@ export function Gallery<T extends string>({ label, groups, value, options, onPic
   )
 }
 
-const drawn = new Map<string, HTMLCanvasElement>()
+const drawn = new Map<string, { tint: string; art: HTMLCanvasElement }>()
 /** The picture of a ready design. Painted once, when there is a free moment, and kept. */
-export const Thumb = memo(({ id, make }: { id: string; make: () => Design }) => {
+export const Thumb = memo(({ id, tint, make }: { id: string; /** The colours it wears. It is painted again when they change. */ tint: string; make: () => Design }) => {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
-    const show = () => { let c = drawn.get(id); if (!c) drawn.set(id, c = paintThumb(make())); ref.current?.getContext('2d')!.drawImage(c, 0, 0) }
-    if (drawn.has(id)) show(); else return later(show)
-  }, [id])
+    const show = () => { let c = drawn.get(id); if (c?.tint !== tint) drawn.set(id, c = { tint, art: paintThumb(make()) }); const g = ref.current?.getContext('2d'); g?.clearRect(0, 0, TW, TH); g?.drawImage(c!.art, 0, 0) }
+    if (drawn.get(id)?.tint === tint) show(); else return later(show)
+  }, [id, tint])
   return <canvas ref={ref} width={TW} height={TH} aria-hidden="true" />
-}, (a, b) => a.id === b.id)
+}, (a, b) => a.id === b.id && a.tint === b.tint)
 
 /** Fine-tuning stays folded in a list until asked for, and only one row opens at a time. */
 export function More({ groups }: { groups: { id: string; icon: IconName; label: string; hint: string; now?: string; body: ReactNode }[] }) {

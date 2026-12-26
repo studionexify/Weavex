@@ -7,7 +7,7 @@ import { distance, outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
 import { beadArea, join, logoSpot, makePart, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
-import { PRINTERS, heat, line, match, places, setup } from '../src/engine/printers.ts'
+import { PRINTERS, heat, dyed, inStep, line, match, places, setup, wear } from '../src/engine/printers.ts'
 import { fitGlass, liner, tube } from '../src/engine/glass.ts'
 import { steadied, swayAt } from '../src/engine/motion.ts'
 import { isTile, mended, patternAt } from '../src/engine/pattern.ts'
@@ -627,4 +627,14 @@ test('a design takes on the loaded filaments, each colour the one most like it',
   Object.assign(d.color, { palette: ['#d02020', '#c82424', '#c02828', '#cc2222'] })
   const q = match(d, [...loaded]); assert.equal(new Set(q.print.at).size, 4); assert.ok([q.print.at[0], q.print.at[2]].includes(1))
   assert.deepEqual(match(q, [...loaded]), q)
+})
+
+test('colours changed in the design leave the loaded filaments alone, and the print keeps to those', () => {
+  const loaded = [{ color: '#ffffff', type: 'PLA' }, { color: '#cc2222', type: 'PETG' }, { color: '#1f5a3a', type: 'PLA' }, { color: '#111111', type: 'PLA' }] as Parameters<typeof match>[1]
+  const d = match(small(d => { d.color.mode = 'stripes' }), loaded); assert.ok(inStep(d, loaded) && wear(d, loaded) === d)
+  const other = { ...d, color: { ...d.color, palette: ['#123456', '#654321', '#abcdef', '#fedcba'] } }
+  assert.ok(!inStep(other, loaded)); assert.deepEqual(dyed(other, loaded), d)
+  assert.match(makeGcode(dyed(other, loaded), makePath(other), machine('u1')), /^; filament_colour = #FFFFFF;#CC2222;#1F5A3A;#111111$/m)
+  // a design with other types gets those of its places
+  assert.deepEqual(places(wear({ ...other, print: { ...other.print, material: 'TPU', types: [null, null, null, null] } }, loaded)).map(s => s.type), loaded.map(s => s.type))
 })

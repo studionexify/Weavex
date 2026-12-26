@@ -13,7 +13,7 @@ import { FRAMES, type Look, Studio } from './studio.ts'
  */
 const vert = /* glsl */ `
 uniform vec2 size; uniform bool tower; uniform float extra; uniform float px;
-in vec3 a; in vec3 b; in vec4 ma; in vec4 mb;
+in vec3 before; in vec3 a; in vec3 b; in vec3 after; in vec4 ma; in vec4 mb;
 out float vx; out vec3 vN; out vec3 vE; out vec2 vUV; flat out int slot; out float push; flat out int piece; flat out float rise; out vec3 world;
 void main() {
   slot = int(ma.z + .5);
@@ -22,12 +22,15 @@ void main() {
   dir = len > 1e-5 ? dir / len : vec3(1., 0., 0.);
   vec3 p = mix(A, B, position.y);
   vec3 view = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - p);
-  vec3 e = cross(dir, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
+  // where the line runs on, both parts turn halfway towards each other, so they meet without a gap or a crease
+  vec3 other = position.y < .5 ? a - before : after - b; float ol = length(other); bool bent = ol > 1e-5 && ol < 9. && dot(other, dir) > .2 * ol;
+  vec3 way = bent ? normalize(other / ol + dir) : dir;
+  vec3 e = cross(way, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
   float r = length(vec2(length(e.xy) * size.x * (1. + extra * mix(ma.w, mb.w, position.y) / 65535.), e.z * size.y)) * .5;
   // lines only a few pixels wide overlap more, so no light slips between them
   float wide = r * 2. * projectionMatrix[1][1] * px * .5 / -(viewMatrix * vec4(p, 1.)).z;
-  p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) + dir * (position.y * 2. - 1.) * size.y * .35;
-  world = p; vx = position.x; vE = e; vN = normalize(view - dir * dot(view, dir));
+  p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) / dot(way, dir) + (bent ? vec3(0.) : dir * (position.y * 2. - 1.) * size.y * .35);
+  world = p; vx = position.x; vE = e; vN = normalize(view - way * dot(view, way));
   float du = mb.x - ma.x;
   vUV = vec2(ma.x + (abs(du) > 32767. ? 0. : du * position.y), ma.y) / 65534.;
   piece = ma.y > 65534.5 ? 0 : 1;
@@ -81,10 +84,10 @@ let step = 0
 
 /** Lines on the graphics card. The same memory is filled again for each new path, never claimed anew unless it is too small. */
 class Strand {
-  geo = new THREE.InstancedBufferGeometry(); of?: Shown; skip = 1; start: Uint32Array = new Uint32Array(1); most = 0
+  geo = new THREE.InstancedBufferGeometry(); of?: Shown; skip = 1; low = 0; high = 0; start: Uint32Array = new Uint32Array(1); most = 0
   private pos = new THREE.InstancedInterleavedBuffer(new Float32Array(0), 3); private meta = new THREE.InstancedInterleavedBuffer(new Uint16Array(0), 4)
-  load(path: Shown, most: number) {
-    if (this.of === path && this.most === most) return
+  load(path: Shown, most: number, low = 0, high = path.layerTop.length) {
+    if (this.of === path && this.most === most && this.low === low && this.high === high) return
     const got = fewer(path, most, n => {
       if (3 * n + 6 > this.pos.array.length) {
         const cap = Math.ceil(n * 1.25) + 2, g = this.geo; g.dispose()
@@ -96,9 +99,9 @@ class Strand {
       }
       for (const b of [this.pos, this.meta]) { b.clearUpdateRanges(); b.addUpdateRange(0, (n + 2) * b.stride); b.needsUpdate = true }
       return { pos: (this.pos.array as Float32Array).subarray(3), meta: (this.meta.array as Uint16Array).subarray(4) }
-    })
+    }, low, high)
     const p = this.pos.array as Float32Array, end = 3 * got.count; p.copyWithin(0, 3, 6); p.copyWithin(end + 3, end, end + 3)
-    this.of = path; this.most = most; this.skip = got.skip; this.start = got.layerStart
+    this.of = path; this.most = most; this.low = low; this.high = high; this.skip = got.skip; this.start = got.layerStart
   }
   /** Shows this many layers. */
   upto(j: number) { this.geo.instanceCount = Math.max(0, Math.min(this.start[this.start.length - 1] - 1, this.start[j])) }
@@ -197,12 +200,28 @@ export class Viewer {
   private draw(calm: boolean) {
     if (this.path) {
       const most = STEPS[step][0], light = !calm || this.path.skip > 1 || this.path.count <= most
-      this.use(light ? this.quick : this.still, light ? most : STILL)
+      if (light) this.use(this.quick, most)
+      else {
+        // from close by, only the layers in sight are drawn, so none of those has to be left out
+        const [low, high] = this.path.count > STILL ? this.inSight() : [0, this.path.layerTop.length], s = this.still, had = s.of === this.path && s.low <= low && s.high >= high && this.path.layerStart[s.high] - this.path.layerStart[s.low] <= Math.max(STILL, this.path.layerStart[high] - this.path.layerStart[low])
+        this.use(s, STILL, this.path, had ? s.low : low, had ? s.high : high)
+      }
     }
     this.gl.render(this.scene, this.cam)
   }
-  private use(s: Strand, most: number, path = this.path!) {
-    s.load(path, most); s.upto(Math.max(1, Math.round(this.upto * this.path!.stats.layers)))
+  /** The first and last layer that show, with a few to spare. */
+  private inSight(): [number, number] {
+    const { layerTop: top, stats } = this.path!, L = top.length, p = new THREE.Vector3(); let low = L, high = 0
+    this.cam.updateMatrixWorld()
+    for (let j = 0; j < L; j++) for (let i = 0; i < 25; i++) {
+      const a = (i / 12) * Math.PI, r = i === 24 ? 0 : i % 2 ? stats.reach : stats.reach / 2
+      p.set(r * Math.cos(a), r * Math.sin(a), top[j]).project(this.cam)
+      if (p.z < 1 && Math.abs(p.x) < 1.2 && Math.abs(p.y) < 1.2) { low = Math.min(low, j); high = Math.max(high, j + 1); break }
+    }
+    return low < high ? [Math.max(0, low - 8), Math.min(L, high + 8)] : [0, L]
+  }
+  private use(s: Strand, most: number, path = this.path!, low?: number, high?: number) {
+    s.load(path, most, low, high); s.upto(Math.max(1, Math.round(this.upto * this.path!.stats.layers)))
     this.mesh.geometry = s.geo; this.mesh.visible = true; this.mat.uniforms.size.value.y = this.lh * s.skip
   }
   private lost = (e: Event) => { e.preventDefault(); cancelAnimationFrame(this.frame); this.gl.domElement.style.visibility = 'hidden'; if (step < STEPS.length - 1) step++; this.onLost() }

@@ -38,3 +38,18 @@ test('surprise designs: the same', () => {
 test('a ready design comes back from a saved file just as it was', () => {
   for (const l of ready) { const d = openLook({ ...l, cast: undefined } as typeof l, defaultDesign()); assert.deepEqual(fromJSON(toJSON(d)), d, l.label) }
 })
+
+test('ready designs in one colour are one unbroken line from the floor to the rim', () => {
+  let seen = 0
+  for (const l of LOOK_GROUPS.flatMap(g => g.items)) {
+    const d = openLook({ ...l, cast: undefined }, defaultDesign())
+    if (d.color.mode !== 'solid' || d.shape.necks > 1 || d.shape.legs > 1 || d.bands.length) continue
+    d.shape.height = Math.min(d.shape.height, 60); d.print.loops = 1; seen++
+    const { pos, meta, layerStart, stats } = makePath(d), foot = layerStart[Math.max(4, d.print.floor) + 3], far = d.stitch.out * (1 + Math.abs(d.stitch.grow)) + 3
+    for (let i = foot + 1; i < layerStart[stats.layers - 1]; i++) {
+      assert.notEqual(meta[4 * i - 2], TRAVEL, `${l.label} stops at ${pos[3 * i + 2]} mm`)
+      const step = Math.hypot(pos[3 * i] - pos[3 * i - 3], pos[3 * i + 1] - pos[3 * i - 2]); assert.ok(step < far, `${l.label} jumps ${step} mm at ${pos[3 * i + 2]} mm`)
+    }
+  }
+  assert.ok(seen > 80)
+})

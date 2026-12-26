@@ -10,7 +10,7 @@ const Z_SPEED = 10, Z_PUSH = 300 // mm/s and mm/s2
 const FORMS: Record<RiseForm, [number, (x: number) => number]> = {
   round: [1, Math.sin],
   peaks: [1, x => Math.asin(0.95 * Math.sin(x)) / Math.asin(0.95)],
-  arches: [1, x => 2 * Math.abs(Math.sin(x / 2)) - 1],
+  arches: [1, x => 2 * (Math.hypot(Math.sin(x / 2), 0.2) - 0.2) / (Math.hypot(1, 0.2) - 0.2) - 1], // the feet are a little round, or lines a layer apart would touch there
   leaning: [1.5, x => Math.sin(x + 0.5 * Math.sin(x))],
   terraces: [2.3, x => Math.tanh(2.2 * Math.sin(x)) / Math.tanh(2.2)],
   twin: [1.5, x => 0.68 * Math.sin(x) + 0.4 * Math.sin(2 * x)],
@@ -45,10 +45,11 @@ export function rising(d: Design, { L: layers, top, H, mid, at: section }: Plan,
   /** Layers since the last flat one: at the floor, at a split, and at the rim unless it may wave. */
   const free = (j: number) => Math.max(0, Math.min(top[j] - top[floor], T.wavyRim ? Infinity : top[layers - 1] - top[j], ...splits.map(s => Math.abs(top[j] - top[s]))) / lh)
   const sway = (t: number) => (T.sway * swayAt(T, t) * groups) / cords
+  const known: { k: number; t: number; lean: number }[] = []
   const height = (j: number, u: number, raw: number) => {
-    const k = free(j) * step, t = mid(j)
+    const { k, t, lean } = known[j] ??= { k: free(j) * step, t: mid(j), lean: climb ? sway(mid(j)) : 0 }
     let h = lift && k ? Math.min(lift, k) * waveAt(T, u, t, waves) : 0
-    if (climb && k) h += Math.min(climb, k) * (0.5 - 0.5 * Math.sign(T.climb) * Math.cos(TAU * (groups * raw - sway(t))))
+    if (climb && k) h += Math.min(climb, k) * (0.5 - 0.5 * Math.sign(T.climb) * Math.cos(TAU * (groups * raw - lean)))
     return h
   }
   /** Fastest speed, mm/s, at which every printer's slow up-and-down axis keeps up, for this much line per ring. */

@@ -139,6 +139,11 @@ function build(s: Shape) {
   const lean = Array.from({ length: rows + 1 }, (_, j) => (j ? profile(s, j / rows) - profile(s, (j - 1) / rows) : 0)), least = 0.12 * dz
   for (let j = 1; j <= rows; j++) { const up = Math.max(least, SLOPE * dz - lean[j]); for (let i = 0; i < AROUND; i++) h[j * AROUND + i] = Math.min(h[j * AROUND + i], h[(j - 1) * AROUND + i] + up) }
   for (let j = rows; j >= 1; j--) { const down = Math.max(least, SLOPE * dz + lean[j]); for (let i = 0; i < AROUND; i++) h[(j - 1) * AROUND + i] = Math.min(h[(j - 1) * AROUND + i], h[j * AROUND + i] + down) }
+  // Rounds edges to what these columns can hold, or an edge that leans would climb in steps. Every slope stays as gentle as it was.
+  for (let j = 0; j <= rows; j++) for (let pass = 0; pass < 2; pass++) {
+    const row = h.subarray(j * AROUND, (j + 1) * AROUND), first = row[0]; let was = row[AROUND - 1]
+    for (let i = 0; i < AROUND; i++) { const now = row[i]; row[i] = (was + 2 * now + (i + 1 < AROUND ? row[i + 1] : first)) / 4; was = now }
+  }
   return { rows, h }
 }
 

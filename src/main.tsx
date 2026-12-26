@@ -40,7 +40,7 @@ function useEngine(design: Design) {
     s.skip = whole || s.full < 60 ? 1 : s.full < 150 ? 2 : s.full < 350 ? 3 : 4; s.sent = performance.now()
     if (d.shape !== s.now.shape) s.form++
     s.busy = w.current.length; s.now = d; s.next = null; s.bad = ''
-    w.current.forEach((e, share) => e.postMessage({ kind: 'path', id: 0, design: d, form: s.form, share, shares: w.current.length, skip: s.skip, tol: TOUCH ? 0.2 : 0.1 } satisfies Ask))
+    w.current.forEach((e, share) => e.postMessage({ kind: 'path', id: 0, design: d, form: s.form, share, shares: w.current.length, skip: s.skip, tol: s.skip > 1 ? (TOUCH ? 0.2 : 0.1) : 0.06 } satisfies Ask))
   }, [])
   useEffect(() => {
     const s = state.current

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Band, type Design, type Material, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
-import { type Toolpath, TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
+import { TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
+import type { Shown } from '../engine/thin.ts'
 import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
 import { fitGlass, liner, tube } from '../engine/glass.ts'
 import { outlines } from '../engine/shape.ts'
@@ -252,7 +253,7 @@ export function ColorStep({ d }: { d: Design }) {
 }
 
 /** One layer seen from above, exactly as the nozzle will draw it. */
-function LayerFromAbove({ path, layer, palette, lw }: { path: Toolpath; layer: number; palette: string[]; lw: number }) {
+function LayerFromAbove({ path, layer, palette, lw }: { path: Shown; layer: number; palette: string[]; lw: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const c = ref.current!, w = c.clientWidth, k = Math.min(devicePixelRatio, 2); c.width = c.height = w * k
@@ -272,7 +273,7 @@ function LayerFromAbove({ path, layer, palette, lw }: { path: Toolpath; layer: n
   return <canvas ref={ref} className="above" role="img" aria-label={`Layer ${layer + 1} from above`} />
 }
 
-export function LayersStep({ d, path, picked, pick }: { d: Design; path: Toolpath | null; picked: number | null; pick: (id: number | null) => void }) {
+export function LayersStep({ d, path, picked, pick }: { d: Design; path: Shown | null; picked: number | null; pick: (id: number | null) => void }) {
   const L = path?.stats.layers ?? 1, b = d.bands.find(x => x.id === picked), [look, setLook] = useState(0.5)
   const set = (x: Partial<Band>, key = '') => commit({ ...d, bands: d.bands.map(y => (y.id === picked ? { ...y, ...x } : y)) }, key && `band${picked}.${key}`)
   const add = () => { const id = 1 + Math.max(0, ...d.bands.map(x => x.id)); commit({ ...d, bands: [...d.bands, { id, from: 0.4, to: 0.6, type: 'loop', size: 1.4, slot: null }] }); pick(id) }
@@ -303,7 +304,7 @@ export const clock = (s: number) => { const m = Math.round(s / 60); return m < 6
 export const freshPrint = (p: Design['print']): Design['print'] => ({ ...defaultDesign().print, loops: p.loops, printer: p.printer, material: p.material, ...heat(p.printer, p.material), machines: Object.fromEntries(Object.entries(p.machines).filter(([k]) => !k.startsWith(`${p.printer}.`))) })
 
 const grams = (g: number) => `${g < 10 ? g.toFixed(1) : Math.round(g)} g`
-export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Toolpath | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
+export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
   const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d), two = (v: number) => Math.round(v * 100) / 100
   const limit = (key: string, v: number, set: Partial<Design['print']>) => patch('print', { ...set, machines: { ...p.machines, [`${p.printer}.${key}`]: v } }, key)

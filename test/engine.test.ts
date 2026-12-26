@@ -13,6 +13,7 @@ import { steadied, swayAt } from '../src/engine/motion.ts'
 import { isTile, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fileName, freeName, fromJSON, toJSON } from '../src/engine/project.ts'
+import { fewer, gather, thin } from '../src/engine/thin.ts'
 import { plan } from '../src/engine/support.ts'
 import { PRIME, flushed } from '../src/engine/purge.ts'
 import { surprise } from '../src/engine/surprise.ts'
@@ -478,5 +479,29 @@ test('shared work: a path made in shares by several cores is exactly the path ma
     for (const k of ['pos', 'meta', 'flow', 'layerStart', 'layerTop', 'layerSlot'] as const) assert.deepEqual(many[k], one[k], `design ${i}, ${n} shares: ${k}`)
     const round = (s: object) => JSON.parse(JSON.stringify(s, (_, v) => (typeof v === 'number' ? Number(v.toPrecision(9)) : v)))
     assert.deepEqual(round(many.stats), round(one.stats), `design ${i}, ${n} shares`)
+  }
+})
+
+test('what is drawn: a lighter copy that keeps the shape, the colours and the numbers, and never passes its limit', () => {
+  for (const d of [small(), small(d => { d.shape = { ...presetShape('stool'), height: 60 } }), small(d => { d.color.mode = 'solid'; d.stitch.type = 'plain'; d.stitch.drift = 0; d.pattern.type = 'all' })]) {
+    const one = makePath(d), s = gather(d, [0, 1, 2].map(k => thin(makePart(d, k, 3), 0.1))), near = (a: number, b: number) => Math.abs(a - b) <= Math.abs(b) * 1e-6
+    assert.ok(s.count < one.count); assert.ok(near(s.stats.seconds, one.stats.seconds) && near(s.stats.grams[0], one.stats.grams[0]))
+    for (let j = 0; j < one.stats.layers; j++) { // every point left out lies on the line that is drawn
+      const a = s.layerStart[j], b = s.layerStart[j + 1] - 1
+      for (const [i, q] of [[one.layerStart[j], a], [one.layerStart[j + 1] - 1, b]]) assert.deepEqual([...s.pos.slice(3 * q, 3 * q + 3)], [...one.pos.slice(3 * i, 3 * i + 3)])
+      let q = a
+      for (let i = one.layerStart[j]; i < one.layerStart[j + 1]; i++) {
+        const P = one.pos.subarray(3 * i, 3 * i + 3); let best = Infinity
+        for (let k = q; k < Math.min(b, q + 3) && best > 0.1001; k++) {
+          const A = s.pos.subarray(3 * k, 3 * k + 3), B = s.pos.subarray(3 * k + 3, 3 * k + 6), v = [0, 1, 2].map(c => B[c] - A[c]), l = v.reduce((n, x) => n + x * x, 0) || 1e-9
+          const t = Math.max(0, Math.min(1, v.reduce((n, x, c) => n + x * (P[c] - A[c]), 0) / l)), e = Math.hypot(...v.map((x, c) => A[c] + x * t - P[c]))
+          if (e < best) { best = e; if (e <= 0.1001) q = k }
+        }
+        assert.ok(best <= 0.1001 || a === b, `layer ${j}: ${best} mm off`)
+      }
+    }
+    let pos = new Float32Array(), meta = new Uint16Array(); const got = fewer(s, s.count / 3, n => ({ pos: pos = new Float32Array(3 * n), meta: meta = new Uint16Array(4 * n) }))
+    const slots = (m: Uint16Array) => new Set(m.filter((_, i) => i % 4 === 2)), top = (p: Float32Array) => p.reduce((a, z, i) => (i % 3 === 2 && z > a ? z : a), 0)
+    assert.ok(got.skip === 3 && got.count < s.count * 0.6 && pos.length === 3 * got.count); assert.deepEqual(slots(meta), slots(s.meta)); assert.ok(Math.abs(top(pos) - top(s.pos)) < 3 * d.print.lh + 0.01)
   }
 })

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { type Design, PAINT, defaultDesign } from './engine/design.ts'
-import { type Part, type Toolpath, join } from './engine/path.ts'
+import { type Piece, type Shown, gather } from './engine/thin.ts'
 import type { Answer, Ask } from './engine/worker.ts'
 import { PRINTERS } from './engine/printers.ts'
 import { fromJSON, toJSON } from './engine/project.ts'
@@ -27,18 +27,18 @@ const STEPS = [
 type Step = typeof STEPS[number][0]
 
 /** Several processor cores share each path, with one left for the page itself. */
-const CORES = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1))
+const TOUCH = matchMedia('(pointer:coarse)').matches, CORES = Math.max(1, Math.min(TOUCH ? 4 : 6, (navigator.hardwareConcurrency || 4) - 1))
 /** Keeps one question in flight and only the newest waiting, so dragging a slider never builds a queue. */
 function useEngine(design: Design) {
-  const [path, setPath] = useState<Toolpath | null>(null), [error, setError] = useState('')
-  const w = useRef<Worker[]>([]), state = useRef({ busy: 0, full: 0, sent: 0, skip: 1, timer: 0, whole: null as Toolpath | null, now: design, form: 0, parts: [] as Part[], bad: '', next: null as Design | null, id: 0, jobs: new Map<number, { ok: (a: any) => void; no: (e: Error) => void }>() })
+  const [path, setPath] = useState<Shown | null>(null), [error, setError] = useState('')
+  const w = useRef<Worker[]>([]), state = useRef({ busy: 0, full: 0, sent: 0, skip: 1, timer: 0, whole: null as Shown | null, now: design, form: 0, parts: [] as Piece[], bad: '', next: null as Design | null, id: 0, jobs: new Map<number, { ok: (a: any) => void; no: (e: Error) => void }>() })
   const ask = useCallback((d: Design, whole = false) => {
     const s = state.current; clearTimeout(s.timer)
     // a design that takes long gets a lighter preview first, and all its lines once nothing has changed for a moment
-    s.skip = whole || s.full < 60 ? 1 : s.full < 150 ? 2 : 3; s.sent = performance.now()
+    s.skip = whole || s.full < 60 ? 1 : s.full < 150 ? 2 : s.full < 350 ? 3 : 4; s.sent = performance.now()
     if (d.shape !== s.now.shape) s.form++
     s.busy = w.current.length; s.now = d; s.next = null; s.bad = ''
-    w.current.forEach((e, share) => e.postMessage({ kind: 'path', id: 0, design: d, form: s.form, share, shares: w.current.length, skip: s.skip } satisfies Ask))
+    w.current.forEach((e, share) => e.postMessage({ kind: 'path', id: 0, design: d, form: s.form, share, shares: w.current.length, skip: s.skip, tol: TOUCH ? 0.2 : 0.1 } satisfies Ask))
   }, [])
   useEffect(() => {
     const s = state.current
@@ -51,7 +51,7 @@ function useEngine(design: Design) {
         if (--s.busy) return
         if (s.skip === 1) s.full = performance.now() - s.sent
         if (!s.bad) {
-          const made = join(s.now, s.parts), last = s.whole?.stats
+          const made = gather(s.now, s.parts), last = s.whole?.stats
           if (s.skip === 1) s.whole = made
           else if (last) made.stats = { ...made.stats, speed: last.speed, seconds: last.seconds, grams: last.grams, tower: last.tower, flush: last.flush } // a preview cannot be weighed
           setPath(made)
@@ -81,28 +81,37 @@ function App() {
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
   const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
   const [look, setLook] = useState<Look>(() => freshLook(d.print.material)), [photo, setPhoto] = useState(false), [done, setDone] = useState(0)
+  const [life, setLife] = useState(0), tries = useRef(0)
   const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
   const tab = STEPS.find(x => x[0] === step)
   const painting = !photo && step === 'pattern' && brush.on
 
   useEffect(() => {
     let v: Viewer
-    try { v = view.current = new Viewer(host.current!) } catch { setFail('This browser cannot show 3D. Turn on hardware acceleration, or try another browser.'); return }
+    // a phone may take the graphics away, from memory trouble or while another app is open: then the view is built again, by itself
+    const again = () => { tries.current++; const go = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', go); setLife(n => n + 1) }; document.addEventListener('visibilitychange', go); setTimeout(go, 300 * tries.current ** 2) }
+    try { v = view.current = new Viewer(host.current!) } catch {
+      view.current = null
+      if (life && tries.current < 6) again(); else setFail('This browser cannot show 3D. Turn on hardware acceleration, or try another browser.')
+      return
+    }
+    v.onLost = () => { if (tries.current > 5) return setFail('The 3D view stopped. Reload the page; your design is kept.'); setPhoto(false); again() }
+    const calm = setTimeout(() => { tries.current = 0 }, 20000)
     const theme = () => { const c = getComputedStyle(document.documentElement); v.setTheme(c.getPropertyValue('--table').trim(), c.getPropertyValue('--table-side').trim()) }
     theme(); v.onProgress = setDone
     const q = matchMedia('(prefers-color-scheme: dark)'), mo = new MutationObserver(theme)
     q.addEventListener('change', theme); mo.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    return () => { q.removeEventListener('change', theme); mo.disconnect(); v.dispose() }
-  }, [])
-  useEffect(() => { try { view.current?.setStudio(photo ? look : null) } catch (e) { setPhoto(false); say((e as Error).message) } }, [photo, look])
+    return () => { q.removeEventListener('change', theme); mo.disconnect(); clearTimeout(calm); v.dispose() }
+  }, [life])
+  useEffect(() => { try { view.current?.setStudio(photo ? look : null) } catch (e) { setPhoto(false); say((e as Error).message) } }, [photo, look, life])
   const shown = useRef(d); shown.current = d
-  useEffect(() => { if (path) view.current?.setPath(path, shown.current) }, [path])
-  useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette])
-  useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting])
-  useEffect(() => { view.current?.show(upto) }, [upto, path])
-  useEffect(() => { view.current?.setGlass(d.glass.on && upto >= 1 ? d.glass : null, Math.max(4, d.print.floor) * d.print.lh) }, [d.glass, d.print.floor, d.print.lh, upto])
-  useEffect(() => { const b = !photo && step === 'layers' && d.bands.find(x => x.id === band); view.current?.setFocus(b ? [b.from, b.to] : null) }, [photo, step, band, d.bands])
-  useEffect(() => { view.current?.setBed(!photo && step === 'print' ? [PRINTERS[d.print.printer].bed[0], PRINTERS[d.print.printer].bed[1]] : null, path?.stats.box) }, [photo, step, d.print.printer, path])
+  useEffect(() => { if (path) view.current?.setPath(path, shown.current) }, [path, life])
+  useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette, life])
+  useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting, life])
+  useEffect(() => { view.current?.show(upto) }, [upto, path, life])
+  useEffect(() => { view.current?.setGlass(d.glass.on && upto >= 1 ? d.glass : null, Math.max(4, d.print.floor) * d.print.lh) }, [d.glass, d.print.floor, d.print.lh, upto, life])
+  useEffect(() => { const b = !photo && step === 'layers' && d.bands.find(x => x.id === band); view.current?.setFocus(b ? [b.from, b.to] : null) }, [photo, step, band, d.bands, life])
+  useEffect(() => { view.current?.setBed(!photo && step === 'print' ? [PRINTERS[d.print.printer].bed[0], PRINTERS[d.print.printer].bed[1]] : null, path?.stats.box) }, [photo, step, d.print.printer, path, life])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => say(''), 5000); return () => clearTimeout(t) }, [toast])
   useEffect(() => {
     if (!playing) return

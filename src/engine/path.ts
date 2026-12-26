@@ -165,8 +165,8 @@ export const logoSpot = ({ shape, print }: Pick<Design, 'shape' | 'print'>) => p
 
 /** Everything about a path that is known before its lines are added up. */
 type Facts = Pick<Stats, 'changes' | 'flush' | 'spiral' | 'box' | 'reach' | 'top' | 'thinnest' | 'lean' | 'needs' | 'logo' | 'widen'> &
-  { tower: boolean; slots: number; L: number; minPitch: number; lift: number; steady: number; where: number; eased: number | null; glass: { width: number; at: number } | null }
-export interface Part { from: number; to: number; pos: Float32Array; meta: Uint16Array; flow: Float32Array; layerStart: Uint32Array; layerTop: Float32Array; layerSlot: Uint8Array; skip: number; sums: Sums; facts: Facts }
+  { tower: boolean; slots: number; L: number; floor: number; block: number; minPitch: number; lift: number; steady: number; where: number; eased: number | null; glass: { width: number; at: number } | null }
+export interface Part { from: number; to: number; pos: Float32Array; meta: Uint16Array; flow: Float32Array; layerStart: Uint32Array; layerTop: Float32Array; layerSlot: Uint8Array; skip: number; sums: Sums; /** Its first and last point. */ ends: Pick<Toolpath, 'pos' | 'meta' | 'flow'>; facts: Facts }
 
 export const makePath = (d: Design): Toolpath => join(d, [makePart(d)])
 
@@ -368,8 +368,9 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   const pos = p.pos.slice(0, 3 * p.n), meta = p.meta.slice(0, 4 * p.n), flow = p.flow.slice(0, p.n), { most, steady } = climbs[0].rise
   return {
     from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
+    ends: { pos: Float32Array.of(...pos.slice(0, 3), ...pos.slice(-3)), meta: Uint16Array.of(...meta.slice(0, 4), ...meta.slice(-4)), flow: Float32Array.of(...flow.slice(0, 1), ...flow.slice(-1)) },
     facts: {
-      changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, minPitch, lift: most, steady: steady(1), logo: logo.fits ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),
+      changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, floor, block, minPitch, lift: most, steady: steady(1), logo: logo.fits ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),
       thinnest: top.reduce((a, z, j) => Math.min(a, z - (top[j - 1] ?? 0)), Infinity), lean: layers.angle, where: layers.where, eased: layers.eased, needs: layers.needs, glass: d.glass.on && !share ? glassRoom(d, d.glass, skip > 1) : null,
     },
   }
@@ -377,20 +378,31 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
 
 /** Puts the shares, in order, back together. */
 export function join(d: Design, parts: Part[]): Toolpath {
-  const [first] = parts, count = parts.reduce((a, p) => a + p.flow.length, 0), sums = parts[0].sums, facts = { ...first.facts, minPitch: Math.min(...parts.map(p => p.facts.minPitch)) }
+  const [first] = parts, count = parts.reduce((a, p) => a + p.flow.length, 0)
   let { pos, meta, flow, layerStart } = first
   if (parts.length > 1) {
-    pos = new Float32Array(3 * count); meta = new Uint16Array(4 * count); flow = new Float32Array(count); layerStart = new Uint32Array(facts.L + 1)
+    pos = new Float32Array(3 * count); meta = new Uint16Array(4 * count); flow = new Float32Array(count); layerStart = new Uint32Array(first.facts.L + 1)
     let n = 0
     for (const p of parts) {
       pos.set(p.pos, 3 * n); meta.set(p.meta, 4 * n); flow.set(p.flow, n)
       for (let j = p.from; j <= p.to; j++) layerStart[j] = p.layerStart[j] + n
-      if (p !== first) add(sums, p.sums)
-      if (n) add(sums, tally(d, pos.subarray(3 * n - 3, 3 * n + 3), meta.subarray(4 * n - 4, 4 * n + 4), flow.subarray(n - 1, n + 1))) // from the last point of one share to the first of the next
       n += p.flow.length
     }
   }
-  return { pos, meta, flow, count, layerStart, layerTop: first.layerTop, layerSlot: first.layerSlot, skip: first.skip, stats: judge(d, facts, sums) }
+  return { pos, meta, flow, count, layerStart, layerTop: first.layerTop, layerSlot: first.layerSlot, skip: first.skip, stats: stats(d, parts) }
+}
+
+/** What the shares, in order, come to as one print. */
+export function stats(d: Design, parts: Pick<Part, 'sums' | 'ends' | 'facts'>[]): Stats {
+  const sums: Sums = { seconds: 0, drawn: 0, aside: 0, primed: 0, grams: [0, 0, 0, 0] }
+  let last: Part['ends'] | null = null
+  for (const { sums: s, ends: e } of parts) {
+    add(sums, s)
+    if (!e.flow.length) continue
+    if (last) add(sums, tally(d, Float32Array.of(...last.pos.slice(3), ...e.pos.slice(0, 3)), Uint16Array.of(...last.meta.slice(4), ...e.meta.slice(0, 4)), Float32Array.of(last.flow[1], e.flow[0]))) // from the last point of one share to the first of the next
+    last = e
+  }
+  return judge(d, { ...parts[0].facts, minPitch: Math.min(...parts.map(p => p.facts.minPitch)) }, sums)
 }
 
 /** Shrinks a stitch near the narrow place where necks or legs meet. */

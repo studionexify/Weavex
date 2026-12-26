@@ -291,6 +291,7 @@ export class Studio {
       while (film.n < SAMPLES) {
         const t = performance.now(); for (let k = 0; k < batch && film.n < SAMPLES; k++) this.sample(still, film, solid)
         this.gl.setRenderTarget(null); const f = this.mark(); do await new Promise(ok => setTimeout(ok)); while (!this.ready(f))
+        if (this.gl.getContext().isContextLost()) throw new Error('The graphics ran out of memory, so the picture was not saved. Pick a smaller size.')
         tell(film.n / SAMPLES); batch = performance.now() - t < 50 ? Math.min(16, batch * 2) : Math.max(1, batch >> 1)
       }
       this.develop(film, out, solid, true)

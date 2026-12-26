@@ -1,11 +1,12 @@
 import type { Design, Shape } from './design.ts'
-import { type Part, type Stats, makePart, makePath } from './path.ts'
+import { type Stats, makePart, makePath } from './path.ts'
+import { type Piece, thin } from './thin.ts'
 import { type Machine, makeGcode } from './gcode.ts'
 
 /** `form` stays the same number as long as the shape does. */
-export type Ask = { kind: 'path'; id: number; design: Design; form: number; share: number; shares: number; skip: number } | { kind: 'gcode'; id: number; design: Design; machine: Machine }
+export type Ask = { kind: 'path'; id: number; design: Design; form: number; share: number; shares: number; skip: number; tol: number } | { kind: 'gcode'; id: number; design: Design; machine: Machine }
 export type Answer =
-  | { kind: 'path'; id: number; part: Part }
+  | { kind: 'path'; id: number; part: Piece }
   | { kind: 'gcode'; id: number; text: string; stats: Stats }
   | { kind: 'error'; id: number; message: string }
 
@@ -16,8 +17,8 @@ self.onmessage = (e: MessageEvent<Ask>) => {
     if (q.kind === 'path') {
       // the same object again, so what was worked out about this shape is not worked out twice
       if (q.form === form) q.design.shape = shape; else { form = q.form; shape = q.design.shape }
-      const part = makePart(q.design, q.share, q.shares, q.skip)
-      send({ kind: 'path', id: q.id, part }, [part.pos.buffer, part.meta.buffer, part.flow.buffer])
+      const part = thin(makePart(q.design, q.share, q.shares, q.skip), q.tol)
+      send({ kind: 'path', id: q.id, part }, [part.pos.buffer, part.meta.buffer])
     } else { const path = makePath(q.design); send({ kind: 'gcode', id: q.id, text: makeGcode(q.design, path, q.machine), stats: path.stats }) }
   } catch (err) { send({ kind: 'error', id: q.id, message: err instanceof Error ? err.message : String(err) }) }
 }

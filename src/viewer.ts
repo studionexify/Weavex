@@ -3,12 +3,12 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { type Design, type Glass, PAINT } from './engine/design.ts'
 import { tube } from './engine/glass.ts'
 import { outlines } from './engine/shape.ts'
-import type { Toolpath } from './engine/path.ts'
+import { type Shown, fewer } from './engine/thin.ts'
 import { FRAMES, type Look, Studio } from './studio.ts'
 
 /**
  * Draws every printed line as one camera-facing quad shaded like a round bead.
- * Two triangles per segment keeps half a million segments smooth.
+ * Two triangles per segment; how many are drawn has a limit, so no design can choke a graphics card.
  */
 const vert = /* glsl */ `
 uniform vec2 size; uniform bool tower; uniform float extra; uniform float px;
@@ -71,38 +71,73 @@ void main() {
   color = vec4(pow(lit, vec3(1. / 2.2)), 1.);
 }`
 
+const TOUCH = matchMedia('(pointer:coarse)').matches
+/** Lines drawn in a still picture: more would not fit in a phone's graphics memory. */
+const STILL = TOUCH ? 350_000 : 1_500_000
+/** Lines drawn while things move, and pixels per screen pixel. Each step is lighter, and a device that stutters moves one down for good. */
+const STEPS = (TOUCH ? [[130e3, 1.5], [80e3, 1.5], [80e3, 1.2], [45e3, 1.2]] : [[400e3, 2], [200e3, 2], [120e3, 1.5], [60e3, 1.25]]) as [number, number][]
+let step = 0
+
+/** Lines on the graphics card. The same memory is filled again for each new path, never claimed anew unless it is too small. */
+class Strand {
+  geo = new THREE.InstancedBufferGeometry(); of?: Shown; skip = 1; start: Uint32Array = new Uint32Array(1); most = 0
+  private pos = new THREE.InstancedInterleavedBuffer(new Float32Array(0), 3); private meta = new THREE.InstancedInterleavedBuffer(new Uint16Array(0), 4)
+  load(path: Shown, most: number) {
+    if (this.of === path && this.most === most) return
+    const got = fewer(path, most, n => {
+      if (3 * n > this.pos.array.length) {
+        const cap = Math.ceil(n * 1.25), g = this.geo; g.dispose()
+        this.pos = new THREE.InstancedInterleavedBuffer(new Float32Array(3 * cap), 3); this.meta = new THREE.InstancedInterleavedBuffer(new Uint16Array(4 * cap), 4)
+        for (const b of [this.pos, this.meta]) b.setUsage(THREE.DynamicDrawUsage)
+        g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
+        g.setAttribute('a', new THREE.InterleavedBufferAttribute(this.pos, 3, 0)); g.setAttribute('b', new THREE.InterleavedBufferAttribute(this.pos, 3, 3))
+        g.setAttribute('ma', new THREE.InterleavedBufferAttribute(this.meta, 4, 0)); g.setAttribute('mb', new THREE.InterleavedBufferAttribute(this.meta, 4, 4))
+      }
+      for (const b of [this.pos, this.meta]) { b.clearUpdateRanges(); b.addUpdateRange(0, n * b.stride); b.needsUpdate = true }
+      return { pos: this.pos.array as Float32Array, meta: this.meta.array as Uint16Array }
+    })
+    this.of = path; this.most = most; this.skip = got.skip; this.start = got.layerStart
+  }
+  /** Shows this many layers. */
+  upto(j: number) { this.geo.instanceCount = Math.max(0, Math.min(this.start[this.start.length - 1] - 1, this.start[j])) }
+}
+
 export class Viewer {
   private gl: THREE.WebGLRenderer
   private scene = new THREE.Scene()
   private cam = new THREE.PerspectiveCamera(28, 1, 5, 6000)
   private orbit: OrbitControls
   private mat: THREE.ShaderMaterial
-  private mesh?: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   private table: THREE.Mesh; private shade: THREE.Mesh; private bed: THREE.LineSegments
   private pickTarget = new THREE.WebGLRenderTarget(1, 1)
   private paintTex = new THREE.DataTexture(new Uint8Array(PAINT * PAINT), PAINT, PAINT, THREE.RedFormat)
   private glass = new THREE.Group()
-  private drew = false; private last = 0; private slow = 0; private coarse = false
+  private quick = new Strand(); private still = new Strand(); private lh = 0.3
+  private moved = 0; private turned = false; private last = 0; private slow = 0; private calm = false
   private dirty = true; private frame = 0; private height = 0; private radius = 0
   private goal: THREE.Vector3 | null = null
-  private path?: Toolpath
+  private path?: Shown
   private upto = 1
   private ro: ResizeObserver
   private studio?: Studio; private frameShape = 0; private told = -1
   /** Hears how far the realistic picture is, 0..1. */
   onProgress = (_: number) => {}
-  private still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  /** Hears that the device took the graphics away. This view is of no use after that. */
+  onLost = () => {}
+  private steady = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   constructor(private host: HTMLElement) {
-    this.gl = new THREE.WebGLRenderer({ antialias: true, alpha: true })
-    this.gl.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
+    this.gl.setPixelRatio(Math.min(devicePixelRatio, STEPS[step][1]))
     this.gl.outputColorSpace = THREE.LinearSRGBColorSpace // the shader does its own gamma
     host.append(this.gl.domElement)
+    this.gl.domElement.addEventListener('webglcontextlost', this.lost)
     this.cam.up.set(0, 0, 1); this.cam.position.set(260, -620, 330)
     this.orbit = new OrbitControls(this.cam, this.gl.domElement)
-    this.orbit.enableDamping = !this.still; this.orbit.dampingFactor = 0.09
+    this.orbit.enableDamping = !this.steady; this.orbit.dampingFactor = 0.09
     this.orbit.minDistance = 60; this.orbit.maxDistance = 2600; this.orbit.maxPolarAngle = Math.PI * 0.56
-    this.orbit.addEventListener('change', () => { this.dirty = true })
+    this.orbit.addEventListener('change', () => { this.dirty = this.turned = true; this.moved = performance.now() })
     this.orbit.addEventListener('start', () => { this.goal = null })
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
@@ -112,6 +147,7 @@ export class Viewer {
         paint: { value: this.paintTex }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 }, key: { value: new THREE.Vector3(-0.5, -0.62, 0.6).normalize() },
       },
     })
+    this.mesh = new THREE.Mesh(this.quick.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.scene.add(this.mesh)
     this.table = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96).rotateX(Math.PI / 2), [
       new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()])
     const g = document.createElement('canvas'); g.width = g.height = 128
@@ -138,38 +174,52 @@ export class Viewer {
   private loop = () => {
     this.frame = requestAnimationFrame(this.loop)
     if (this.goal) {
-      this.cam.position.lerp(this.goal, this.still ? 1 : 0.16); this.dirty = true
+      this.cam.position.lerp(this.goal, this.steady ? 1 : 0.16); this.dirty = true
       if (this.cam.position.distanceTo(this.goal) < 0.5) this.goal = null
     }
     this.orbit.update()
-    // a graphics card that cannot keep up draws fewer pixels while things move, and all of them once they stop
-    const now = performance.now(), gap = now - this.last, moving = this.dirty
-    if (moving) { this.last = now; if (this.drew && !this.frameShape) this.slow = gap > 30 ? this.slow + 1 : 0 }
-    this.drew = moving
-    if (this.coarse ? !moving && gap > 150 : this.slow > 2 && !this.frameShape) {
-      if (this.coarse) this.slow = 2
-      this.sharp(this.coarse); this.resize()
-    }
     if (this.frameShape) {
       const f = this.studio!.frame(this.cam, this.dirty); this.dirty = false
       if (f !== this.told) this.onProgress(this.told = f)
-    } else if (this.dirty) { this.dirty = false; this.gl.render(this.scene, this.cam) }
+      return
+    }
+    const now = performance.now(), calm = now - this.moved > 180
+    // only turning counts: it needs nothing but the graphics card, so a gap there means that the card cannot keep up
+    if (this.turned && this.last && !calm) this.slow = now - this.last > 26 ? this.slow + 1 : Math.max(0, this.slow - 0.5)
+    this.last = this.turned ? now : 0; this.turned = false
+    if (this.slow > 6 && step < STEPS.length - 1) this.lighter()
+    if (this.dirty || calm !== this.calm) { this.dirty = false; this.calm = calm; this.draw(calm) }
   }
-
-  private sharp(on: boolean) { this.coarse = !on; this.gl.setPixelRatio(Math.min(devicePixelRatio, 2) * (on ? 1 : 0.5)) }
+  private lighter() { const was = STEPS[step][1]; this.slow = 0; if (step < STEPS.length - 1) step++; if (STEPS[step][1] !== was) { this.gl.setPixelRatio(Math.min(devicePixelRatio, STEPS[step][1])); this.resize() } }
+  /** Every line when things are still, fewer and thicker ones while they move. */
+  private draw(calm: boolean) {
+    if (this.path) {
+      const most = STEPS[step][0], light = !calm || this.path.skip > 1 || this.path.count <= most
+      this.use(light ? this.quick : this.still, light ? most : STILL)
+    }
+    this.gl.render(this.scene, this.cam)
+  }
+  private use(s: Strand, most: number) {
+    s.load(this.path!, most); s.upto(Math.max(1, Math.round(this.upto * this.path!.stats.layers)))
+    this.mesh.geometry = s.geo; this.mesh.visible = true; this.mat.uniforms.size.value.y = this.lh * s.skip
+  }
+  private lost = (e: Event) => { e.preventDefault(); cancelAnimationFrame(this.frame); this.gl.domElement.style.visibility = 'hidden'; if (step < STEPS.length - 1) step++; this.onLost() }
 
   /** Turns the photo studio on with these settings, or off with null. */
   setStudio(look: Look | null) {
     const was = this.frameShape; this.frameShape = look ? FRAMES[look.frame][0] : 0
     if (look) {
       if (!this.studio) { try { this.studio = new Studio(this.gl, this.mat.uniforms, this.glass.children as THREE.Mesh[]) } catch (e) { this.frameShape = 0; throw e } }
-      if (!was) { this.sharp(true); this.stage() }
+      if (!was) this.stage()
       this.studio.set(look)
     } else if (was) this.studio!.rest()
     if (was !== this.frameShape) { this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); this.view(was && look ? 'keep' : 'home') }
     this.dirty = true
   }
-  private stage() { if (this.frameShape && this.mesh && this.path) this.studio?.setPath(this.mesh.geometry, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y) }
+  private stage() {
+    if (!this.frameShape || !this.path) return
+    this.use(this.still, STILL); this.studio?.setPath(this.still.geo, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y)
+  }
   async shoot(long: number, solid: boolean) { while (this.path!.skip > 1) await new Promise(ok => setTimeout(ok, 50)); return this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) }
 
   setTheme(top: string, side: string) {
@@ -203,19 +253,11 @@ export class Viewer {
     this.orbit.touches.TWO = on ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN
   }
 
-  setPath(path: Toolpath, { print, stitch, color, pattern }: Design) {
-    this.path = path
-    this.mesh?.geometry.dispose(); if (this.mesh) this.scene.remove(this.mesh)
-    const g = new THREE.InstancedBufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
-    const pos = new THREE.InstancedInterleavedBuffer(path.pos, 3), meta = new THREE.InstancedInterleavedBuffer(path.meta, 4)
-    g.setAttribute('a', new THREE.InterleavedBufferAttribute(pos, 3, 0)); g.setAttribute('b', new THREE.InterleavedBufferAttribute(pos, 3, 3))
-    g.setAttribute('ma', new THREE.InterleavedBufferAttribute(meta, 4, 0)); g.setAttribute('mb', new THREE.InterleavedBufferAttribute(meta, 4, 4))
-    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false
-    this.mat.uniforms.size.value.set(print.lw, print.lh * path.skip); this.mat.uniforms.extra.value = stitch.extra
+  setPath(path: Shown, { print, stitch, color, pattern }: Design) {
+    this.path = path; this.moved = performance.now()
+    this.lh = print.lh; this.mat.uniforms.size.value.x = print.lw; this.mat.uniforms.extra.value = stitch.extra
     this.mat.uniforms.hollowAt.value = print.lh * 2.4
     this.mat.uniforms.duo.value.set(color.a, color.b, color.mode === 'duet' && pattern.type === 'all' && (stitch.cross || stitch.moire) ? 3 : stitch.sides ? 2 : stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
-    this.scene.add(this.mesh); this.show(this.upto)
     this.stage(); const r = path.stats.reach
     this.table.scale.set(r * 1.35 + 14, r * 1.35 + 14, 7); this.table.position.z = -4
     this.shade.scale.setScalar(r * 1.5)
@@ -243,11 +285,8 @@ export class Viewer {
   }
   /** Shows the piece printed up to this fraction of its layers. */
   show(f: number) {
-    this.upto = f
-    if (!this.mesh || !this.path) return
-    const j = Math.max(1, Math.round(f * this.path.stats.layers))
-    this.mesh.geometry.instanceCount = Math.max(0, Math.min(this.path.count - 1, this.path.layerStart[j]))
-    this.dirty = true
+    this.upto = f; this.moved = performance.now(); this.dirty = true
+    if (this.frameShape) this.stage()
   }
   view(which: 'home' | 'side' | 'top' | 'under' | 'close' | 'keep') {
     // from below the table would be in the way
@@ -256,12 +295,13 @@ export class Viewer {
     const fit = Math.max(which === 'under' ? 0 : this.height * 0.78, this.radius * 1.5 / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * (which === 'close' ? 0.3 : this.frameShape ? 0.96 : 1.12)
     const dir = { home: [0.38, -0.86, 0.36], side: [0, -1, 0.02], close: [0.3, -0.9, 0.3], top: [0, -0.02, 1], under: [0, 0.12, -1], keep: this.cam.position.clone().sub(t).toArray() }[which]
     this.goal = new THREE.Vector3(...(dir as [number, number, number])).normalize().multiplyScalar(fit).add(t)
-    if (which === 'home' && !this.mesh) this.cam.position.copy(this.goal)
+    if (which === 'home' && !this.path) this.cam.position.copy(this.goal)
   }
   /** Which spot of the piece is under the pointer: around (0..1) and up (0..1). */
   pick(clientX: number, clientY: number): [number, number] | null {
     const r = this.gl.domElement.getBoundingClientRect()
-    if (!this.mesh) return null
+    if (!this.path) return null
+    this.use(this.quick, STEPS[step][0])
     const others = [this.table, this.shade, this.bed, this.glass], was = others.map(o => o.visible)
     others.forEach(o => { o.visible = false })
     this.cam.setViewOffset(r.width, r.height, clientX - r.left, clientY - r.top, 1, 1)
@@ -275,12 +315,13 @@ export class Viewer {
   }
   /** A 512 px picture of the piece as PNG bytes. */
   async photo(): Promise<Uint8Array> {
-    this.gl.render(this.scene, this.cam) // draw and copy in the same frame, or the buffer is already empty
+    this.draw(true) // draw and copy in the same frame, or the buffer is already empty
     const from = this.gl.domElement, c = document.createElement('canvas'); c.width = c.height = 512
     const k = 512 / Math.min(from.width, from.height)
     c.getContext('2d')!.drawImage(from, 256 - (from.width * k) / 2, 256 - (from.height * k) / 2, from.width * k, from.height * k)
     return new Uint8Array(await (await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('No picture'))), 'image/png'))).arrayBuffer())
   }
   get canvas() { return this.gl.domElement }
-  dispose() { cancelAnimationFrame(this.frame); this.studio?.dispose(); this.ro.disconnect(); this.orbit.dispose(); this.mesh?.geometry.dispose(); this.mat.dispose(); this.gl.dispose(); this.gl.domElement.remove() }
+  dispose() { cancelAnimationFrame(this.frame); this.studio?.dispose(); this.ro.disconnect(); this.orbit.dispose(); this.quick.geo.dispose(); this.still.geo.dispose(); this.mat.dispose(); this.gl.dispose()
+    const el = this.gl.domElement; el.removeEventListener('webglcontextlost', this.lost); if (!this.gl.getContext().isContextLost()) this.gl.forceContextLoss(); el.remove() }
 }

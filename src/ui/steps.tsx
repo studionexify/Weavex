@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { type Band, type Design, type Material, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { type Toolpath, TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
-import { fitGlass, liner, room, tube } from '../engine/glass.ts'
+import { fitGlass, liner, tube } from '../engine/glass.ts'
 import { outlines } from '../engine/shape.ts'
 import { isTile } from '../engine/pattern.ts'
 import { isSingle } from '../engine/relief.ts'
@@ -57,14 +57,14 @@ const raised = (s: Design['shape']) => Object.fromEntries(Object.entries(s).filt
 
 type Save = (kind: 'gcode' | '3mf', inside?: boolean) => void
 const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
-function GlassInside({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Save }) {
+function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | null; busy: boolean; onSave: Save }) {
   const g = d.glass, set = (x: Partial<Design['glass']>, key = '') => commit({ ...d, glass: { ...g, ...x } }, key && `glass.${key}`)
-  const free = Math.floor(room(d).width), fits = free >= g.width, bambu = PRINTERS[d.print.printer].flavor === 'bambu', tall = PRINTERS[d.print.printer].bed[2] - 6
-  const stop = !logoSpot(liner(d)).fits
+  const free = Math.floor(widest ?? g.width), fits = free >= g.width, bambu = PRINTERS[d.print.printer].flavor === 'bambu', tall = PRINTERS[d.print.printer].bed[2] - 6
+  const stop = g.on && !logoSpot(liner(d)).fits
   return <>
     <Toggle label="Put a container inside" note="Holds water, so the printed piece stays dry." on={g.on} onChange={on => commit({ ...d, glass: on ? fitGlass(d) : { ...g, on } })} />
     {g.on && <>
-      <p role="status">{fits ? `Fits. There is room for up to ${free} mm. It holds about ${litres(d)}.` : free < 20 ? 'A straight container cannot get in here. Open up the neck, or choose another shape.' : `Too wide. There is room for ${free} mm at this form and height.`}</p>
+      <p role="status">{widest === null ? 'Measuring the space inside…' : fits ? `Fits. There is room for up to ${free} mm. It holds about ${litres(d)}.` : free < 20 ? 'A straight container cannot get in here. Open up the neck, or choose another shape.' : `Too wide. There is room for ${free} mm at this form and height.`}</p>
       <Choice label="Container form" value={String(g.sides)} options={[{ id: '0', label: 'Round' }, { id: '4', label: 'Square' }, { id: '6', label: 'Six sides' }]} onPick={v => set({ sides: Number(v) })} />
       <Slider label="Container width" value={g.width} min={20} max={300} step={0.5} unit=" mm" onChange={width => set({ width }, 'w')} />
       <Slider label="Base width" value={Math.round(g.width * g.foot * 2) / 2} min={Math.ceil(g.width * 0.4)} max={g.width} step={0.5} unit=" mm" home={g.width} onChange={w => set({ foot: clamp(w / g.width, 0.4, 1) }, 'b')} />
@@ -97,7 +97,7 @@ function MyDesigns({ d, say, onKeep }: { d: Design; say: (s: string) => void; on
   </>
 }
 
-export function ShapeStep({ d, say, busy, onSave, onKeep }: { d: Design; onKeep: () => void; say: (s: string) => void; busy: boolean; onSave: Save }) {
+export function ShapeStep({ d, free, say, busy, onSave, onKeep }: { d: Design; /** Widest container that fits inside, mm. */ free: number | null; onKeep: () => void; say: (s: string) => void; busy: boolean; onSave: Save }) {
   const s = d.shape, bed = PRINTERS[d.print.printer].bed
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
@@ -110,7 +110,7 @@ export function ShapeStep({ d, say, busy, onSave, onKeep }: { d: Design; onKeep:
     <Title icon="size">Size</Title>
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
     <WallLoops d={d} />
-    <section className="stack"><Title icon="glass">Container inside</Title><GlassInside d={d} busy={busy} onSave={onSave} /></section>
+    <section className="stack"><Title icon="glass">Container inside</Title><GlassInside d={d} widest={free} busy={busy} onSave={onSave} /></section>
     <Title icon="pen">Make it your own</Title>
     <More groups={[
       { id: 'raised', icon: 'raised', label: 'Raised forms', hint: 'Pillows, petals, words, faces', now: s.puff === 'none' ? '' : PUFFS[s.puff].label, body: <Raised d={d} say={say} /> },

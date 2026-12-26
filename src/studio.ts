@@ -299,5 +299,7 @@ export class Studio {
       return await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('This picture is too large for this device. Pick a smaller size.'))), 'image/png'))
     } finally { this.busy = false; this.film.n = 0; film.dispose(); out.dispose() }
   }
+  /** Gives the graphics memory back until the next picture, so the rest of the app keeps it. */
+  rest() { this.film.dispose(); this.film = new Film(1, 1); this.dark.dispose() }
   dispose() { this.film.dispose(); this.dark.depthTexture?.dispose(); this.dark.dispose(); for (const m of [this.bead, this.cast, this.floor, this.glass, this.add, this.out]) m.dispose(); this.table.geometry.dispose(); this.page.geometry.dispose() }
 }

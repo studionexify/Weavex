@@ -11,8 +11,8 @@ export function tube(g: Pick<Glass, 'width' | 'height' | 'foot' | 'sides'>, less
 }
 
 /** Widest container of this form, in mm, that slides in from the top, stands on the floor and keeps its free space, and the height (mm) where it is tightest. */
-export function room(d: Design, g = d.glass) {
-  const S = d.shape, P = d.print, wall = P.lw / 2 + (P.loops - 1) * P.lw * 0.92 + g.gap, base = Math.max(4, P.floor) * P.lh, { at: section } = plan(d)
+export function room(d: Design, g = d.glass, rough = false) {
+  const S = d.shape, P = d.print, wall = P.lw / 2 + (P.loops - 1) * P.lw * 0.92 + g.gap, base = Math.max(4, P.floor) * P.lh, { at: section } = plan(d, rough)
   const N = 360, ring = outlines(tube({ ...g, width: 200, foot: 1 }), 0, N)[0], reach = Array.from({ length: N }, (_, i) => Math.hypot(ring[2 * i], ring[2 * i + 1]) / 100)
   let best = Infinity, at = 0
   for (let i = 0; i <= 48; i++) {

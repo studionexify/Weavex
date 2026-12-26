@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { type Design, PAINT, defaultDesign } from './engine/design.ts'
-import type { Toolpath } from './engine/path.ts'
+import { type Part, type Toolpath, join } from './engine/path.ts'
 import type { Answer, Ask } from './engine/worker.ts'
 import { PRINTERS } from './engine/printers.ts'
 import { fromJSON, toJSON } from './engine/project.ts'
@@ -26,26 +26,51 @@ const STEPS = [
 ] as const
 type Step = typeof STEPS[number][0]
 
+/** Several processor cores share each path, with one left for the page itself. */
+const CORES = Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 4) - 1))
 /** Keeps one question in flight and only the newest waiting, so dragging a slider never builds a queue. */
 function useEngine(design: Design) {
   const [path, setPath] = useState<Toolpath | null>(null), [error, setError] = useState('')
-  const w = useRef<Worker>(null), state = useRef({ busy: false, next: null as Design | null, id: 0, jobs: new Map<number, { ok: (a: any) => void; no: (e: Error) => void }>() })
-  const ask = useCallback((d: Design) => { const s = state.current; s.busy = true; s.next = null; w.current!.postMessage({ kind: 'path', id: 0, design: d } satisfies Ask) }, [])
+  const w = useRef<Worker[]>([]), state = useRef({ busy: 0, full: 0, sent: 0, skip: 1, timer: 0, whole: null as Toolpath | null, now: design, form: 0, parts: [] as Part[], bad: '', next: null as Design | null, id: 0, jobs: new Map<number, { ok: (a: any) => void; no: (e: Error) => void }>() })
+  const ask = useCallback((d: Design, whole = false) => {
+    const s = state.current; clearTimeout(s.timer)
+    // a design that takes long gets a lighter preview first, and all its lines once nothing has changed for a moment
+    s.skip = whole || s.full < 60 ? 1 : s.full < 150 ? 2 : 3; s.sent = performance.now()
+    if (d.shape !== s.now.shape) s.form++
+    s.busy = w.current.length; s.now = d; s.next = null; s.bad = ''
+    w.current.forEach((e, share) => e.postMessage({ kind: 'path', id: 0, design: d, form: s.form, share, shares: w.current.length, skip: s.skip } satisfies Ask))
+  }, [])
   useEffect(() => {
-    const e = w.current = new Engine(), s = state.current
-    e.onmessage = (m: MessageEvent<Answer>) => {
-      const a = m.data
-      if (a.id) { const j = s.jobs.get(a.id); s.jobs.delete(a.id); a.kind === 'error' ? j?.no(new Error(a.message)) : j?.ok(a); return }
-      s.busy = false
-      if (a.kind === 'path') { setPath(a.path); setError('') } else if (a.kind === 'error') setError(a.message)
-      if (s.next) ask(s.next)
-    }
-    e.onerror = () => { s.busy = false; setError('The engine stopped. Reload the page; your design is kept.') }
-    return () => { e.terminate(); s.busy = false }
+    const s = state.current
+    w.current = Array.from({ length: CORES }, (_, share) => {
+      const e = new Engine()
+      e.onmessage = (m: MessageEvent<Answer>) => {
+        const a = m.data
+        if (a.id) { const j = s.jobs.get(a.id); s.jobs.delete(a.id); a.kind === 'error' ? j?.no(new Error(a.message)) : j?.ok(a); return }
+        if (a.kind === 'path') s.parts[share] = a.part; else if (a.kind === 'error') s.bad = a.message
+        if (--s.busy) return
+        if (s.skip === 1) s.full = performance.now() - s.sent
+        if (!s.bad) {
+          const made = join(s.now, s.parts), last = s.whole?.stats
+          if (s.skip === 1) s.whole = made
+          else if (last) made.stats = { ...made.stats, speed: last.speed, seconds: last.seconds, grams: last.grams, tower: last.tower, flush: last.flush } // a preview cannot be weighed
+          setPath(made)
+        }
+        setError(s.bad)
+        if (s.next) ask(s.next); else if (s.skip > 1) s.timer = window.setTimeout(() => ask(s.now, true), 140)
+      }
+      e.onerror = () => setError('The engine stopped. Reload the page; your design is kept.')
+      return e
+    })
+    return () => { clearTimeout(s.timer); w.current.forEach(e => e.terminate()); s.busy = 0 }
   }, [ask])
-  useEffect(() => { const s = state.current; if (s.busy) s.next = design; else ask(design) }, [design, ask])
+  useEffect(() => {
+    const s = state.current, last = s.next ?? s.now
+    if (s.whole && (Object.keys(design) as (keyof Design)[]).every(k => k === 'name' || design[k] === last[k])) return // a new name draws nothing new
+    if (s.busy) s.next = design; else ask(design)
+  }, [design, ask])
   const gcode = (d: Design) => new Promise<Extract<Answer, { kind: 'gcode' }>>((ok, no) => {
-    const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current!.postMessage({ kind: 'gcode', id: s.id, design: d, machine: machine(d.print.printer) } satisfies Ask)
+    const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current[0].postMessage({ kind: 'gcode', id: s.id, design: d, machine: machine(d.print.printer) } satisfies Ask)
   })
   return { path, error, gcode }
 }
@@ -182,7 +207,7 @@ function App() {
       <div className="head"><Icon name={tab[0]} /><h2>{tab[1]}<small>{tab[2]}</small></h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
-      {step === 'shape' && <ShapeStep d={d} say={say} busy={busy} onSave={save} onKeep={shelve} />}
+      {step === 'shape' && <ShapeStep d={d} free={path?.stats.glass ?? null} say={say} busy={busy} onSave={save} onKeep={shelve} />}
       {step === 'stitch' && <StitchStep d={d} />}
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
       {step === 'colour' && <ColorStep d={d} />}

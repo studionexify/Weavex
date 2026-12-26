@@ -100,12 +100,12 @@ export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
 /** Place around the whole piece (0..1) for a place around one of its n outlines. A neck grows out of one lobe of the body, so counting both ways from its outer face runs straight on from below. */
 export const placeAround = (k: number, s: number, n: number) => { const u = (k + s - Math.floor(s + 0.5)) / n; return u - Math.floor(u) }
 
-/** From a point to an outline, or only to the part of it `reach` numbers either side of number `from`. */
-export function distance(px: number, py: number, o: Float32Array, from = 0, reach = o.length / 2) {
+/** From a point to an outline, or only to the part of it `reach` numbers either side of number `from`. Looks no further once it is within `enough`. */
+export function distance(px: number, py: number, o: Float32Array, from = 0, reach = o.length / 2, enough = 0) {
   let best = Infinity
-  const n = o.length, r = 2 * Math.floor(reach / 2)
-  for (let q = from - r; q <= from + r; q += 2) {
-    const i = (q + 2 * n) % n, j = (i + n - 2) % n
+  const n = o.length, r = 2 * Math.floor(reach / 2), near = enough * enough
+  for (let k = 0; k <= 2 * r && best > near; k += 2) { // outwards from there, one side and then the other
+    const i = (from + (k % 4 ? (k + 2) / 2 : -k / 2) + 2 * n) % n, j = (i + n - 2) % n
     const ax = o[j], ay = o[j + 1], dx = o[i] - ax, dy = o[i + 1] - ay
     const u = clamp(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1)
     const ex = px - ax - u * dx, ey = py - ay - u * dy, d = ex * ex + ey * ey

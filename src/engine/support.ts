@@ -25,20 +25,23 @@ export interface Plan {
   needs: number
 }
 
-const drifts = new WeakMap<Shape, { step: number; move: Float32Array }>()
+const drifted = new WeakMap<Shape, { step: number; move: Float32Array }>(), sketched: typeof drifted = new WeakMap()
 /** How far the wall moves sideways, mm, in each small step up the shape. */
-function drift(s: Shape) {
-  let out = drifts.get(s)
+function drift(s: Shape, rough: boolean) {
+  const drifts = rough ? sketched : drifted; let out = drifts.get(s)
   if (!out) {
-    const n = Math.min(500, Math.ceil(s.height / 0.5)), move = new Float32Array(n)
-    let was = outlines(s, 0, 180)
+    const n = Math.min(500, Math.ceil(s.height / (rough ? 2 : 0.5))), points = rough ? 90 : 180, move = new Float32Array(n)
+    let was = outlines(s, 0, points)
     for (let i = 0; i < n; i++) {
-      const now = outlines(s, (i + 1) / n, 180)
+      const now = outlines(s, (i + 1) / n, points)
       now.forEach((o, k) => {
         // the same loop is searched only near the same place, which is many times faster
         const same = now.length === was.length && o.length === was[k].length
         for (let q = 0; q < o.length; q += 2) {
-          const d = same ? distance(o[q], o[q + 1], was[k], q, o.length >> 3) : Math.min(...was.map(w => distance(o[q], o[q + 1], w)))
+          // no use looking where the wall has moved less than elsewhere in this step
+          if (same && (o[q] - was[k][q]) ** 2 + (o[q + 1] - was[k][q + 1]) ** 2 <= move[i] * move[i]) continue
+          let d = same ? distance(o[q], o[q + 1], was[k], q, o.length >> 3, move[i]) : Infinity
+          if (!same) for (const w of was) if (d > move[i]) d = Math.min(d, distance(o[q], o[q + 1], w, 0, w.length / 2, move[i]))
           if (d > move[i]) move[i] = d
         }
       })
@@ -51,10 +54,11 @@ function drift(s: Shape) {
 
 const kept = new WeakMap<Shape, [string, Plan]>()
 /** Layers that each rest on the one below: thinner where the wall leans, and past the steepest printable lean the wall itself is spread over more height. */
-export function plan({ shape: S, print: P }: Pick<Design, 'shape' | 'print'>): Plan {
-  const key = [P.lh, P.lw, P.tip].join(), old = kept.get(S)
+/** A rough plan is only for a preview while something is being dragged. */
+export function plan({ shape: S, print: P }: Pick<Design, 'shape' | 'print'>, rough = false): Plan {
+  const key = [P.lh, P.lw, P.tip, rough].join(), old = kept.get(S)
   if (old?.[0] === key) return old[1]
-  const { lh, lw } = P, { step, move } = drift(S), n = move.length, thinnest = Math.min(lh, Math.max(0.08, P.tip * 0.2))
+  const { lh, lw } = P, { step, move } = drift(S, rough), n = move.length, thinnest = Math.min(lh, Math.max(0.08, P.tip * 0.2))
   // the lowest two layers carry the logo and keep their height, so there the wall gives way instead
   const cap = (i: number) => Math.min(STEEP, (REST * lw) / (i * step < 3 * lh ? lh : thinnest))
   const near = (a: ArrayLike<number>, i: number, r: number, f: (x: number, y: number) => number) => { let x = a[i]; for (let k = Math.max(0, i - r); k <= Math.min(n - 1, i + r); k++) x = f(x, a[k]); return x }

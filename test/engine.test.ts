@@ -5,7 +5,7 @@ import { MOTIONS, MOTION_GROUPS, RISES, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS
 import { relief } from '../src/engine/relief.ts'
 import { distance, outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
-import { beadArea, logoSpot, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
+import { beadArea, join, logoSpot, makePart, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
 import { makeGcode } from '../src/engine/gcode.ts'
 import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
 import { fitGlass, liner, tube } from '../src/engine/glass.ts'
@@ -463,5 +463,20 @@ test('photo light: every lamp keeps its full power, and the first samples alread
     const L = LIGHTS[light], want = L.sky[1] + L.lamps.reduce((a, l) => a + l.power * l.color[1] * Math.sin((l.from[1] * Math.PI) / 180), 0)
     assert.ok(Math.abs(power(SAMPLES) / want - 1) < 0.1, `${light}: ${power(SAMPLES)} for ${want}`)
     assert.ok(Math.abs(power(16) / power(SAMPLES) - 1) < 0.35, `${light} starts at ${power(16)} of ${power(SAMPLES)}`)
+  }
+})
+
+test('shared work: a path made in shares by several cores is exactly the path made in one go', () => {
+  const designs = [small(), small(d => { d.color.mode = 'solid'; d.print.brim = 4 }), small(d => { d.shape = { ...presetShape('stool'), height: 60 }; d.glass.on = true }), small(d => { d.color.mode = 'solid'; d.stitch.type = 'plain'; d.stitch.drift = 0; d.pattern.type = 'all' })]
+  for (const d of designs) { // a preview is lighter, but fills the same space and shows the same colours
+    const one = makePath(d), quick = join(d, [0, 1].map(k => makePart(d, k, 2, 3))), top = (p: typeof one) => p.pos.filter((_, i) => i % 3 === 2).reduce((a, z) => Math.max(a, z), 0)
+    const slots = (p: typeof one) => new Set(p.meta.filter((_, i) => i % 4 === 2)), real = slots(one)
+    assert.ok(quick.count < one.count * 0.75 && Math.abs(top(quick) - top(one)) <= 6 * d.print.lh); assert.deepEqual(slots(quick), real); assert.equal(one.skip, 1)
+  }
+  for (const [i, d] of designs.entries()) for (const n of [2, 5]) {
+    const one = makePath(d), many = join(d, Array.from({ length: n }, (_, k) => makePart(structuredClone(d), k, n)))
+    for (const k of ['pos', 'meta', 'flow', 'layerStart', 'layerTop', 'layerSlot'] as const) assert.deepEqual(many[k], one[k], `design ${i}, ${n} shares: ${k}`)
+    const round = (s: object) => JSON.parse(JSON.stringify(s, (_, v) => (typeof v === 'number' ? Number(v.toPrecision(9)) : v)))
+    assert.deepEqual(round(many.stats), round(one.stats), `design ${i}, ${n} shares`)
   }
 })

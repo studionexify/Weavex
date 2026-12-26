@@ -82,6 +82,7 @@ export class Viewer {
   private pickTarget = new THREE.WebGLRenderTarget(1, 1)
   private paintTex = new THREE.DataTexture(new Uint8Array(PAINT * PAINT), PAINT, PAINT, THREE.RedFormat)
   private glass = new THREE.Group()
+  private drew = false; private last = 0; private slow = 0; private coarse = false
   private dirty = true; private frame = 0; private height = 0; private radius = 0
   private goal: THREE.Vector3 | null = null
   private path?: Toolpath
@@ -141,24 +142,35 @@ export class Viewer {
       if (this.cam.position.distanceTo(this.goal) < 0.5) this.goal = null
     }
     this.orbit.update()
+    // a graphics card that cannot keep up draws fewer pixels while things move, and all of them once they stop
+    const now = performance.now(), gap = now - this.last, moving = this.dirty
+    if (moving) { this.last = now; if (this.drew && !this.frameShape) this.slow = gap > 30 ? this.slow + 1 : 0 }
+    this.drew = moving
+    if (this.coarse ? !moving && gap > 150 : this.slow > 2 && !this.frameShape) {
+      if (this.coarse) this.slow = 2
+      this.sharp(this.coarse); this.resize()
+    }
     if (this.frameShape) {
       const f = this.studio!.frame(this.cam, this.dirty); this.dirty = false
       if (f !== this.told) this.onProgress(this.told = f)
     } else if (this.dirty) { this.dirty = false; this.gl.render(this.scene, this.cam) }
   }
 
+  private sharp(on: boolean) { this.coarse = !on; this.gl.setPixelRatio(Math.min(devicePixelRatio, 2) * (on ? 1 : 0.5)) }
+
   /** Turns the photo studio on with these settings, or off with null. */
   setStudio(look: Look | null) {
     const was = this.frameShape; this.frameShape = look ? FRAMES[look.frame][0] : 0
     if (look) {
-      if (!this.studio) { try { this.studio = new Studio(this.gl, this.mat.uniforms, this.glass.children as THREE.Mesh[]) } catch (e) { this.frameShape = 0; throw e } this.stage() }
+      if (!this.studio) { try { this.studio = new Studio(this.gl, this.mat.uniforms, this.glass.children as THREE.Mesh[]) } catch (e) { this.frameShape = 0; throw e } }
+      if (!was) { this.sharp(true); this.stage() }
       this.studio.set(look)
-    }
+    } else if (was) this.studio!.rest()
     if (was !== this.frameShape) { this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); this.view(was && look ? 'keep' : 'home') }
     this.dirty = true
   }
-  private stage() { if (this.mesh && this.path) this.studio?.setPath(this.mesh.geometry, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y) }
-  shoot(long: number, solid: boolean) { return this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) }
+  private stage() { if (this.frameShape && this.mesh && this.path) this.studio?.setPath(this.mesh.geometry, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y) }
+  async shoot(long: number, solid: boolean) { while (this.path!.skip > 1) await new Promise(ok => setTimeout(ok, 50)); return this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) }
 
   setTheme(top: string, side: string) {
     const [s, t] = this.table.material as THREE.MeshBasicMaterial[]
@@ -200,7 +212,7 @@ export class Viewer {
     g.setAttribute('a', new THREE.InterleavedBufferAttribute(pos, 3, 0)); g.setAttribute('b', new THREE.InterleavedBufferAttribute(pos, 3, 3))
     g.setAttribute('ma', new THREE.InterleavedBufferAttribute(meta, 4, 0)); g.setAttribute('mb', new THREE.InterleavedBufferAttribute(meta, 4, 4))
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false
-    this.mat.uniforms.size.value.set(print.lw, print.lh); this.mat.uniforms.extra.value = stitch.extra
+    this.mat.uniforms.size.value.set(print.lw, print.lh * path.skip); this.mat.uniforms.extra.value = stitch.extra
     this.mat.uniforms.hollowAt.value = print.lh * 2.4
     this.mat.uniforms.duo.value.set(color.a, color.b, color.mode === 'duet' && pattern.type === 'all' && (stitch.cross || stitch.moire) ? 3 : stitch.sides ? 2 : stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
     this.scene.add(this.mesh); this.show(this.upto)

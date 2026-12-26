@@ -127,33 +127,45 @@ class Points {
   travel() { if (this.n) this.meta[4 * (this.n - 1) + 2] = TRAVEL }
 }
 
-/** Even-odd zigzag fill of an outline, around any holes in it. */
-function fill(p: Points, outlines: Float32Array[], z: number, lw: number, angle: number, slot: number, flow = 1) {
-  const c = Math.cos(angle), s = Math.sin(angle)
+/** Even-odd fill of an outline, around any holes in it, with lines w wide and h high. edges = how wide the line on each outline is.
+ *  Each zigzag runs on as long as it can, so the nozzle hardly ever has to cross a hole. */
+function fill(p: Points, outlines: Float32Array[], edges: number[], z: number, w: number, h: number, angle: number, slot: number, flow = 1) {
+  const c = Math.cos(angle), s = Math.sin(angle), step = w - h * (1 - Math.PI / 4) // lines have round sides, so they must overlap a little to leave no gaps
   let lo = Infinity, hi = -Infinity
-  const turned = outlines.map(o => {
+  const turned = outlines.map((o, n) => {
     const m = o.length / 2, X = new Float32Array(m), Y = new Float32Array(m)
     for (let i = 0; i < m; i++) {
       X[i] = o[2 * i] * c + o[2 * i + 1] * s; Y[i] = -o[2 * i] * s + o[2 * i + 1] * c
       lo = Math.min(lo, Y[i]); hi = Math.max(hi, Y[i])
     }
-    return { m, X, Y }
+    return { m, X, Y, inset: edges[n] / 2 + 0.2 * w }
   })
-  let flip = false
-  for (let y = lo + lw * 0.9; y < hi - lw * 0.5; y += lw) {
-    const cut: number[] = []
-    for (const { m, X, Y } of turned) for (let i = 0, j = m - 1; i < m; j = i++) if ((Y[i] > y) !== (Y[j] > y)) cut.push(X[j] + ((y - Y[j]) / (Y[i] - Y[j])) * (X[i] - X[j]))
-    cut.sort((a, b) => a - b)
-    if (flip) cut.reverse()
-    for (let i = 0; i + 1 < cut.length; i += 2) {
-      const dir = Math.sign(cut[i + 1] - cut[i]), a = cut[i] + dir * lw * 0.8, b = cut[i + 1] - dir * lw * 0.8
-      if ((b - a) * dir < lw) continue
-      const last = p.n - 1, ax = a * c - y * s, ay = a * s + y * c
-      if (last >= 0 && Math.hypot(p.pos[3 * last] - ax, p.pos[3 * last + 1] - ay) > lw * 3.5) p.travel()
-      p.add(ax, ay, z, 0, 0, slot, 0, flow)
-      p.add(b * c - y * s, b * s + y * c, z, 0, 0, slot, 0, flow)
+  const rows: { y: number; a: number; b: number; done: boolean }[][] = []
+  for (let y = lo + (edges[0] + w) / 2; y < hi - edges[0] / 2; y += step) {
+    const cut: [number, number][] = [], row: (typeof rows)[number] = []
+    for (const { m, X, Y, inset } of turned) for (let i = 0, j = m - 1; i < m; j = i++) if ((Y[i] > y) !== (Y[j] > y)) {
+      const dx = X[i] - X[j], dy = Y[i] - Y[j]
+      cut.push([X[j] + ((y - Y[j]) / dy) * dx, inset / Math.max(0.6, Math.abs(dy) / Math.sqrt(dx * dx + dy * dy))]) // further along where the edge is met at a slant
     }
-    flip = !flip
+    cut.sort((a, b) => a[0] - b[0])
+    for (let i = 0; i + 1 < cut.length; i += 2) { const a = cut[i][0] + cut[i][1], b = cut[i + 1][0] - cut[i + 1][1]; if (b - a > w / 2) row.push({ y, a, b, done: false }) }
+    rows.push(row)
+  }
+  let x = 0, y = lo, left = rows.reduce((n, r) => n + r.length, 0)
+  while (left) {
+    // start the next patch at its lowest line, whichever is nearest
+    let r = 0, best = Infinity, line = rows[0][0], back = false
+    rows.forEach((row, n) => { for (const l of row) if (!l.done && !(n && rows[n - 1].some(u => !u.done && u.a < l.b && u.b > l.a))) for (const end of [false, true]) { const e = Math.hypot((end ? l.b : l.a) - x, l.y - y); if (e < best) { best = e; r = n; line = l; back = end } } })
+    p.travel()
+    for (;;) {
+      const from = back ? line.b : line.a, to = back ? line.a : line.b
+      line.done = true; left--
+      p.add(from * c - line.y * s, from * s + line.y * c, z, 0, 0, slot, 0, flow); p.add(to * c - line.y * s, to * s + line.y * c, z, 0, 0, slot, 0, flow)
+      x = to; y = line.y; back = !back
+      const next = rows[++r]?.find(l => !l.done && l.a < line.b && l.b > line.a && Math.abs((back ? l.b : l.a) - x) < 4 * w)
+      if (!next) break
+      line = next
+    }
   }
   p.travel()
 }
@@ -181,7 +193,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   let floor = Math.max(4, P.floor); while (floor < L && top[floor - 1] < Math.max(4, P.floor) * lh - lh / 2) floor++
   floor = Math.min(floor, L - 2)
   // the lowest two layers leave the logo out, in a line as fine as the nozzle allows, and the ones above close it
-  const thin = thinLine(P), thinFlow = beadArea(thin, lh) / beadArea(lw, lh), margin = logoMargin(P), logo = logoSpot(d), mark = logo.fits ? around(logo.width, thin / 2) : []
+  const thin = thinLine(P), thinFlow = beadArea(thin, lh) / beadArea(lw, lh), margin = logoMargin(P), logo = logoSpot(d), mark = logo.fits ? around(logo.width, thin / 2).sort((a, b) => a[0] - b[0]) : []
   const lc = Math.cos(logo.angle), ls = Math.sin(logo.angle)
   for (const o of mark) for (let i = 0; i < o.length; i += 2) { const x = o[i], y = o[i + 1]; o[i] = logo.x + x * lc - y * ls; o[i + 1] = logo.y + x * ls + y * lc }
   const slots = layerSlots(d, layers)
@@ -311,7 +323,9 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         ring(0, z1, 1)
         const holes = j < 2 && k === logo.foot ? mark : [], angle = j % 2 ? Math.PI / 4 : -Math.PI / 4
         for (const h of holes) { for (let i = 0; i <= h.length; i += 2) p.add(h[i % h.length], h[(i + 1) % h.length], z1, 0, 0, slot, 0, thinFlow); p.travel() }
-        if (holes.length) fill(p, [o, ...holes], z1, thin, angle, slot, thinFlow); else fill(p, [o], z1, lw, angle, slot)
+        // the layer that closes the logo hangs over it, where lines are round, so they only touch if they are narrow
+        const w = holes.length ? thin : j === 2 && k === logo.foot && mark.length ? Math.min(thin, Math.max(P.tip * 0.9, high * 1.3)) : lw
+        fill(p, [o, ...holes], [lw, ...holes.map(() => thin)], z1, w, high, angle, slot, beadArea(w, high) / beadArea(lw, high))
         continue
       }
 

@@ -108,7 +108,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
         const l = Math.hypot(x - X, y - Y, z - Z)
         owe += l * area * flow[i - 1] / FILAMENT
         if (l < 0.02) { if (meta[4 * i + 2] === TRAVEL) jump = true; continue }
-        const v = j === 0 ? Math.min(20, speed) : speed
+        const v = j === 0 ? Math.min(20, speed) : j === 2 ? Math.min(30, speed) : speed // the third layer spans the logo
         say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)}${z.toFixed(3) !== Z.toFixed(3) ? ` Z${z.toFixed(3)}` : ''} E${owe.toFixed(5)}${feed(v)}`)
         owe = 0; X = x; Y = y; Z = z
       }

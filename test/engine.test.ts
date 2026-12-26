@@ -501,16 +501,17 @@ test('what is drawn: a lighter copy that keeps the shape, the colours and the nu
     for (let j = 0; j < one.stats.layers; j++) { // every point left out lies on the line that is drawn
       const a = s.layerStart[j], b = s.layerStart[j + 1] - 1
       for (const [i, q] of [[one.layerStart[j], a], [one.layerStart[j + 1] - 1, b]]) assert.deepEqual([...s.pos.slice(3 * q, 3 * q + 3)], [...one.pos.slice(3 * i, 3 * i + 3)])
-      let q = a
-      for (let i = one.layerStart[j]; i < one.layerStart[j + 1]; i++) {
-        const P = one.pos.subarray(3 * i, 3 * i + 3); let best = Infinity
-        for (let k = q; k < Math.min(b, q + 3) && best > 0.1001; k++) {
-          const A = s.pos.subarray(3 * k, 3 * k + 3), B = s.pos.subarray(3 * k + 3, 3 * k + 6), v = [0, 1, 2].map(c => B[c] - A[c]), l = v.reduce((n, x) => n + x * x, 0) || 1e-9
-          const t = Math.max(0, Math.min(1, v.reduce((n, x, c) => n + x * (P[c] - A[c]), 0) / l)), e = Math.hypot(...v.map((x, c) => A[c] + x * t - P[c]))
-          if (e < best) { best = e; if (e <= 0.1001) q = k }
+      let q = a, last = one.layerStart[j] // the kept points, matched in order
+      for (let i = last + 1; i < one.layerStart[j + 1]; i++) {
+        if (![0, 1, 2].every(c => one.pos[3 * i + c] === s.pos[3 * q + 3 + c])) continue
+        const A = s.pos.subarray(3 * q, 3 * q + 3), v = [0, 1, 2].map(c => s.pos[3 * q + 3 + c] - A[c]), l = v.reduce((n, x) => n + x * x, 0) || 1e-9
+        for (let k = last + 1; k < i; k++) {
+          const P = one.pos.subarray(3 * k, 3 * k + 3), t = Math.max(0, Math.min(1, v.reduce((n, x, c) => n + x * (P[c] - A[c]), 0) / l)), e = Math.hypot(...v.map((x, c) => A[c] + x * t - P[c]))
+          assert.ok(e <= 0.1001, `layer ${j}: ${e} mm off`)
         }
-        assert.ok(best <= 0.1001 || a === b, `layer ${j}: ${best} mm off`)
+        last = i; q++
       }
+      assert.equal(q, Math.max(a, b), `layer ${j}: a drawn point is not on the path`)
     }
     let pos = new Float32Array(), meta = new Uint16Array(); const got = fewer(s, s.count / 3, n => ({ pos: pos = new Float32Array(3 * n), meta: meta = new Uint16Array(4 * n) }))
     const slots = (m: Uint16Array) => new Set(m.filter((_, i) => i % 4 === 2)), top = (p: Float32Array) => p.reduce((a, z, i) => (i % 3 === 2 && z > a ? z : a), 0)
@@ -570,4 +571,29 @@ test('pictures lose spots too small to print and scraps at the rim, and keep the
   assert.ok(at(34, 49) < 96 && at(35, 50) < 96 && at(36, 51) < 96) // a soft edge goes with its spot
   assert.deepEqual([at(43, 43), at(5, 99), at(0, 0), at(30, 25)], [255, 255, 255, 255]); assert.deepEqual([at(75, 99), at(71, 6), at(35, 30)], [0, 0, 0])
   assert.equal(data[25 * w + 25], 255) // the saved picture itself stays as it was
+})
+
+test('the floor: no gaps, hardly any hops over the logo, and the layer above it closes in the air', () => {
+  for (const [lw, width] of [[0.6, 60], [0.8, 90], [0.45, 60]]) {
+    const d = small(d => { d.color.mode = 'solid'; Object.assign(d.shape, { width }); Object.assign(d.print, { lw, printer: 'n4m', loops: 2 }) }), { pos, meta, flow, layerStart } = makePath(d), lh = d.print.lh, area = beadArea(lw, lh)
+    for (const j of [0, 1, 2, 3]) {
+      let hops = 0, laid = 0
+      for (let i = layerStart[j]; i < layerStart[j + 1] - 1; i++) {
+        if (meta[4 * i + 2] === TRAVEL) { hops++; continue }
+        laid += Math.hypot(pos[3 * i + 3] - pos[3 * i], pos[3 * i + 4] - pos[3 * i + 1]) * flow[i] * area
+      }
+      assert.ok(hops < 45, `${lw} mm line, layer ${j}: ${hops} hops`)
+      const full = laid / (Math.PI * (width / 2) ** 2 * lh)
+      if (j > 1) assert.ok(full > 0.97 && full < 1.1, `${lw} mm line, layer ${j}: ${full.toFixed(3)} full`)
+    }
+    // between two long lines side by side over the logo, round as they are in the air
+    const a = layerStart[2], b = layerStart[3] - 1; let checked = 0
+    for (let i = a + 1; i < b - 2; i++) {
+      const [x, y, X, Y] = [pos[3 * i], pos[3 * i + 1], pos[3 * i + 3], pos[3 * i + 4]], l = Math.hypot(X - x, Y - y)
+      if (l < width / 2 || meta[4 * i + 2] === TRAVEL || meta[4 * i + 6] === TRAVEL) continue
+      const gap = Math.abs((pos[3 * i + 6] - x) * (Y - y) - (pos[3 * i + 7] - y) * (X - x)) / l
+      assert.ok(gap <= 2 * Math.sqrt((flow[i] * area) / Math.PI) + 1e-3, `lines ${gap} mm apart over the logo`); checked++
+    }
+    assert.ok(checked > 20)
+  }
 })

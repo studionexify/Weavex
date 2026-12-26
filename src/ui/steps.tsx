@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { type Band, type Design, type Material, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import type { Shown } from '../engine/thin.ts'
-import { PRINTERS, heat, line, setup } from '../engine/printers.ts'
+import { PRINTERS, heat, line, setup, spool } from '../engine/printers.ts'
 import { fitGlass, liner, tube } from '../engine/glass.ts'
 import { outlines } from '../engine/shape.ts'
 import { isTile } from '../engine/pattern.ts'
@@ -306,7 +306,13 @@ export const freshPrint = (p: Design['print']): Design['print'] => ({ ...default
 const grams = (g: number) => `${g < 10 ? g.toFixed(1) : Math.round(g)} g`
 export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
+  const multi = PRINTERS[p.printer].multi, spools = d.color.palette.map((color, i) => ({ i, color, ...spool(p, i) })), used = spools.filter(x => !s || s.grams[x.i] > 0), kinds = [...new Set(used.map(x => x.type))]
   const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d), two = (v: number) => Math.round(v * 100) / 100
+  /** Heat and limits in the settings below are for `material`, so it stays one that is really printed. */
+  const load = (i: number, m: Material) => {
+    const all = spools.map(x => (x.i === i ? m : x.type)), now = used.map(x => all[x.i]), main = !now.length || now.includes(p.material) ? p.material : now[0]
+    patch('print', { ...(main !== p.material && setup(p, p.printer, main)), types: all.map(t => (t === main ? null : t)) })
+  }
   const limit = (key: string, v: number, set: Partial<Design['print']>) => patch('print', { ...set, machines: { ...p.machines, [`${p.printer}.${key}`]: v } }, key)
   return <>
     {s && <dl><div><dt><Icon name="clock" />Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt><Icon name="loops" />Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt><Icon name="colour" />Colour changes</dt><dd>{s.changes}</dd></div></dl>}
@@ -315,15 +321,22 @@ export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Shown | 
     {!!s && !s.logo && <button className="soft" onClick={() => patch('shape', { width: Math.min(PRINTERS[p.printer].bed[0] - 10, Math.ceil(d.shape.width * s.widen * 1.03)) })}><Icon name="size" />Make room for the logo</button>}
     {!!s?.needs && <button className="soft" disabled={s.needs > PRINTERS[p.printer].bed[2] - 6} onClick={() => patch('shape', { height: s.needs })}><Icon name="size" />Make it {s.needs} mm tall</button>}
     {!!s && !s.needs && s.thinnest < p.lh * 0.97 && <Tips items={[`Layers get as thin as ${s.thinnest.toFixed(2)} mm where the wall leans up to ${Math.round(s.lean)}°, so each line rests on the one below. No supports needed.`]} />}
+    {multi && <><Title icon="loops">{bambu ? 'Filament in each AMS slot' : 'Filament in each toolhead'}</Title>
+      <div className="places">{[...spools].sort((a, b) => a.at - b.at).map(x => { const name = `${bambu ? 'AMS slot' : 'Toolhead'} ${x.at + 1}`; return <div key={x.at} role="group" aria-label={name}>
+        <b>{x.at + 1}<small>{!s ? '' : s.grams[x.i] > 0 ? grams(s.grams[x.i]) : 'not used'}</small></b>
+        <input type="color" value={x.color} aria-label={`${name} filament colour`} onChange={e => patch('color', { palette: d.color.palette.map((c, k) => (k === x.i ? e.target.value : c)) }, `pal${x.i}`)} />
+        <Pick bare label={`${name} filament type`} value={x.type} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => load(x.i, m)} />
+        <Pick bare label={`${name} prints`} value={String(x.i)} options={spools.map(o => ({ id: String(o.i), label: `Colour ${o.i + 1}` }))} onPick={v => patch('print', { at: p.at.map((a, k) => (k === +v ? x.at : k === x.i ? p.at[+v] : a)) })} /></div> })}</div>
+      <Tips items={['Colour 1 to 4 are the colours of the design, as numbered in the Colour tab.', `Load the printer in this order. If it asks which ${bambu ? 'slot' : 'toolhead'} to use, keep the same numbers.`]} /></>}
     <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
     {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
     <Title icon="print">Printer settings</Title>
     <More groups={[
-      { id: 'machine', icon: 'machine', label: 'Printer', hint: 'And its filament', now: `${PRINTERS[p.printer].name}, ${p.material}`, body: <>
+      { id: 'machine', icon: 'machine', label: 'Printer', hint: 'And its filament', now: `${PRINTERS[p.printer].name}, ${kinds.join(' + ') || p.material}`, body: <>
         <Pick label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => patch('print', setup(p, printer, p.material))} />
-        <Pick label="Filament" value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', setup(p, p.printer, m))} />
+        <Pick label={multi ? 'Filament for all four' : 'Filament'} value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={m => patch('print', { ...setup(p, p.printer, m), types: [null, null, null, null] })} />
         <p>{PRINTERS[p.printer].note}</p></> },
-      { id: 'heat', icon: 'heat', label: 'Temperature', hint: 'Nozzle and bed', now: `${p.nozzle}° / ${p.bed}°`, body: rows('print', p, [['nozzle', 'Nozzle temperature', 180, 270, 1, ' °C', 1, usual.nozzle], ['bed', 'Bed temperature', 0, 90, 1, ' °C', 1, usual.bed]]) },
+      { id: 'heat', icon: 'heat', label: 'Temperature', hint: 'Nozzle and bed', now: `${p.nozzle}° / ${p.bed}°`, body: <>{kinds.length > 1 && <Tips items={[`These are for ${p.material}.`, ...used.filter((x, k) => x.type !== p.material && used.findIndex(y => y.type === x.type) === k).map(x => `${x.type} prints at its usual ${x.nozzle}°.`), `The bed follows the first colour printed.`]} />}{rows('print', p, [['nozzle', 'Nozzle temperature', 180, 270, 1, ' °C', 1, usual.nozzle], ['bed', 'Bed temperature', 0, 90, 1, ' °C', 1, usual.bed]])}</> },
       { id: 'line', icon: 'print', label: 'Nozzle and line', hint: 'Thickness, height, speed', now: `${p.tip} mm`, body: <>
         <Pick label="Nozzle fitted to the printer" value={String(p.tip)} options={[...new Set([0.2, 0.4, 0.6, 0.8, 1, 1.2, p.tip])].sort((a, b) => a - b).map(v => ({ id: String(v), label: `${v} mm` }))} onPick={v => limit('tip', Number(v), line(Number(v)))} />
         {rows('print', p, [['lw', 'Line thickness', p.tip, two(p.tip * p.wide), 0.01, ' mm', 1, line(p.tip).lw], ['lh', 'Layer height', two(p.tip * 0.2), two(p.tip * 0.8), 0.01, ' mm', 1, line(p.tip).lh], ['speed', 'Top speed', 5, 200, 1, ' mm/s', 1, 45]])}

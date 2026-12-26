@@ -84,7 +84,10 @@ export interface Color {
 /** A range of layers (fractions of the height) with its own settings. */
 export interface Band { id: number; from: number; to: number; type: StitchType | null; size: number; slot: number | null }
 export interface Print {
-  printer: PrinterId; material: Material; lh: number; lw: number; speed: number; floor: number
+  printer: PrinterId; material: Material
+  /** For printers that change colour by themselves: where colour i sits (each place once), and its filament where that is not `material`. */
+  at: number[]; types: (Material | null)[]
+  lh: number; lw: number; speed: number; floor: number
   /** Rings per layer: the stitched outer one and plain ones inside it. */
   loops: number; brim: number; tower: boolean; nozzle: number; bed: number
   /** Nozzle hole in mm, widest line as a multiple of it, and the most plastic the hot end melts, mm3/s. */
@@ -265,7 +268,7 @@ export const defaultDesign = (): Design => ({
   bands: [],
   glass: { on: false, width: 60, height: 180, foot: 1, sides: 0, gap: 1.5, loops: 3, slot: 1 },
   print: {
-    printer: 'u1', material: 'PLA', lh: 0.3, lw: 0.6, speed: 45, floor: 4,
+    printer: 'u1', material: 'PLA', at: [0, 1, 2, 3], types: [null, null, null, null], lh: 0.3, lw: 0.6, speed: 45, floor: 4,
     loops: 1, brim: 0, tower: true, nozzle: 220, bed: 65,
     tip: 0.4, wide: 2, flow: 12, machines: {},
   },

@@ -3,7 +3,7 @@ import { outlines, placeAround } from './shape.ts'
 import { type Plan, plan } from './support.ts'
 import { relief } from './relief.ts'
 import { mended, patternAt } from './pattern.ts'
-import { PRINTERS, heat } from './printers.ts'
+import { PRINTERS, heat, spool } from './printers.ts'
 import { LOGO_MIN, around, placeLogo } from './logo.ts'
 import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
 import { rising, waveAt } from './rise.ts'
@@ -525,20 +525,20 @@ function centre(o: Float32Array, axis: 0 | 1) {
 export const beadArea = (lw: number, lh: number) => (lw - lh) * lh + Math.PI * (lh / 2) ** 2
 
 /** Print speed that keeps even the fattest line under the flow limit, mm/s. */
-export const pace = (d: Design) => Math.min(d.print.speed, d.print.flow / (beadArea(d.print.lw, d.print.lh) * (1 + d.stitch.extra)))
+export const pace = (d: Design, flow = d.print.flow) => Math.min(d.print.speed, flow / (beadArea(d.print.lw, d.print.lh) * (1 + d.stitch.extra)))
 
 interface Sums { seconds: number; drawn: number; aside: number; primed: number; grams: number[] }
 const add = (a: Sums, b: Sums) => { a.seconds += b.seconds; a.drawn += b.drawn; a.aside += b.aside; a.primed += b.primed; b.grams.forEach((g, i) => { a.grams[i] += g }) }
 /** Travel time, and how much line and plastic these points take. */
 function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Array): Sums {
-  const grams = [0, 0, 0, 0], per = (beadArea(d.print.lw, d.print.lh) * MATERIALS[d.print.material].density) / 1000
+  const grams = [0, 0, 0, 0], per = grams.map((_, i) => (beadArea(d.print.lw, d.print.lh) * spool(d.print, i).density) / 1000)
   let seconds = 0, drawn = 0, aside = 0, primed = 0
   for (let i = 0; i + 1 < flow.length; i++) {
     const l = Math.sqrt((pos[3 * i + 3] - pos[3 * i]) ** 2 + (pos[3 * i + 4] - pos[3 * i + 1]) ** 2 + (pos[3 * i + 5] - pos[3 * i + 2]) ** 2)
     const slot = meta[4 * i + 2]
     if (slot === TRAVEL) seconds += l / 200 + 0.3
     else {
-      const g = l * per * flow[i]
+      const g = l * per[slot] * flow[i]
       drawn += l; grams[slot] += g
       if (meta[4 * i + 1] === 65535) { aside += l; primed += g }
     }
@@ -548,7 +548,8 @@ function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Arr
 
 function judge(d: Design, m: Facts, { seconds, drawn, aside, primed, grams }: Sums): Stats {
   const P = d.print, S = d.shape, mat = MATERIALS[P.material], printer = PRINTERS[P.printer]
-  const speed = Math.min(pace(d), (m.steady * (drawn - aside)) / m.L / P.loops) // the more line in a ring, the more time there is to move up and down
+  const spools = grams.map((_, i) => spool(P, i)).filter((_, i) => grams[i] > 0), types = new Set(spools.map(s => s.type))
+  const speed = Math.min(pace(d, Math.min(...spools.map(s => s.flow))), (m.steady * (drawn - aside)) / m.L / P.loops) // the more line in a ring, the more time there is to move up and down
   seconds = (seconds + drawn / speed) * 1.12 + m.changes * printer.changeSeconds + 300
   const warnings: Stats['warnings'] = [], stop = (text: string) => warnings.push({ level: 'stop', text }), care = (text: string) => warnings.push({ level: 'care', text })
   const w = m.box[2] - m.box[0], h = m.box[3] - m.box[1], [bw, bd, bh] = printer.bed
@@ -557,6 +558,8 @@ function judge(d: Design, m: Facts, { seconds, drawn, aside, primed, grams }: Su
   if (m.changes && !printer.multi && m.changes > 12) stop(`${m.changes} colour changes by hand is too many for the ${printer.name}. Use one colour or a few wide stripes.`)
   else if (m.changes && !printer.multi) care(`The ${printer.name} will pause ${m.changes === 1 ? 'once' : `${m.changes} times`} for you to swap the filament.`)
   if (m.slots > printer.slots && printer.multi) stop(`The ${printer.name} holds ${printer.slots} colours.`)
+  if (types.has('PLA') && types.has('PETG')) care('PLA and PETG hardly stick to each other, so the piece can split where they meet. Use one type for all colours.')
+  if (types.has('TPU') && printer.flavor === 'bambu' && m.changes) care('Ordinary TPU is too soft for the AMS to feed. Use one made for the AMS.')
   if (m.changes > 40 && printer.changeSeconds > 60) care(`${m.changes} colour changes add about ${Math.round((m.changes * printer.changeSeconds) / 3600)} hours here. The Snapmaker U1 is much faster at this.`)
   if (!m.logo) stop(`The foot is too small for the Nexify logo, which is at least ${LOGO_MIN} mm wide. Make the piece about ${Math.ceil(S.width * m.widen * 1.03)} mm wide.`)
   if (m.glass) {

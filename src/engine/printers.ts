@@ -23,6 +23,12 @@ export interface Printer {
   heat: Partial<Record<Material, [number, number, number]>>
 }
 export const heat = (id: PrinterId, m: Material) => { const x = MATERIALS[m], [nozzle, bed, flow] = PRINTERS[id].heat[m] ?? [x.nozzle, x.bed, x.maxFlow]; return { nozzle, bed, flow } }
+/** Where colour i sits, which filament it is, and that filament's heat and flow. */
+export function spool(p: Print, i: number) {
+  const own = PRINTERS[p.printer].multi, type = (own && p.types[i]) || p.material
+  const set = type === p.material ? { nozzle: p.nozzle, bed: p.bed, flow: p.flow } : { ...heat(p.printer, type), flow: p.machines[`${p.printer}.${type}.flow`] ?? heat(p.printer, type).flow }
+  return { at: own ? p.at[i] : i, type, ...MATERIALS[type], ...set }
+}
 /** A line that suits this nozzle. */
 export const line = (tip: number) => ({ tip, lw: Math.round(tip * 150) / 100, lh: Math.round(tip * 75) / 100 })
 /** Everything that changes with the printer or filament, with the limits the user set for that printer. */

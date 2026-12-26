@@ -597,3 +597,21 @@ test('the floor: no gaps, hardly any hops over the logo, and the layer above it 
     assert.ok(checked > 20)
   }
 })
+
+test('each colour comes from the place it is loaded in, with the heat of its own filament', () => {
+  for (const id of ['u1', 'a1', 'p1s'] as const) {
+    const d = small(d => { Object.assign(d.print, setup(d.print, id, 'PLA')); d.color.mode = 'stripes'; d.color.stripes = [{ slot: 0, h: 8 }, { slot: 1, h: 100 }] })
+    d.print.at = [2, 0, 1, 3]; d.print.types = [null, 'PETG', null, null]
+    const path = makePath(d), g = makeGcode(d, path, machine(id)), [before, after] = [g.slice(0, g.indexOf(';LAYER:1\n')), g.slice(g.indexOf(';LAYER:1\n'))], hot = heat(id, 'PETG')
+    assert.equal(path.layerSlot[0], 0)
+    const start = id === 'u1' ? /^T(\d)$/gm : /^M620 S(\d)A?/gm
+    assert.ok([...before.matchAll(start)].every(m => m[1] === '2') && start.test(before), `${id} starts from place 3`)
+    assert.deepEqual([...after.matchAll(/^T(\d)$/gm)].map(m => m[1]), ['0'], `${id} changes to place 1`)
+    assert.match(after, new RegExp(id === 'u1' ? `^M109 S${hot.nozzle} T0$` : `^M109 S${hot.nozzle}\\b`, 'm'))
+    const c = d.color.palette.map(c => c.toUpperCase())
+    assert.ok(g.includes(`; filament_colour = ${[c[1], c[2], c[0], c[3]].join(';')}\n; filament_type = PETG;PLA;PLA;PLA\n`))
+    assert.ok(path.stats.speed <= hot.flow / beadArea(d.print.lw, d.print.lh) + 1e-9 && path.stats.warnings.some(w => /PLA and PETG/.test(w.text)))
+    assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).print, d.print)
+  }
+  assert.deepEqual(fromJSON({ ...toJSON(defaultDesign()), print: { ...defaultDesign().print, at: [0, 0, 1, 9], types: 'x' } }).print, defaultDesign().print)
+})

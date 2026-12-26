@@ -109,6 +109,7 @@ h3{margin:8px 0 -4px;font:600 17px/1.3 Gabarito,Figtree,system-ui,sans-serif;dis
 .filaments{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .filaments label{aspect-ratio:1;border-radius:50%;cursor:pointer;position:relative;display:grid;place-items:center;background:radial-gradient(circle,var(--card) 0 24%,transparent 25%),repeating-radial-gradient(circle,#0000 0 3px,#0002 3px 4px),var(--c);box-shadow:0 0 0 1.5px var(--line)}
 .filaments input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.filaments label:has(:focus-visible){outline:3px solid var(--ink)}.filaments span{font-size:14px;font-weight:600}
+.places{display:grid;gap:8px}.places>div{display:grid;grid-template-columns:50px 44px minmax(0,1fr) minmax(0,1.3fr);gap:6px;align-items:center}.places select{padding-left:10px;padding-right:26px}.places b{line-height:1.15}.places small{display:block;font-size:12px;font-weight:500;white-space:nowrap}.places input{width:44px;height:44px;padding:0;border:0;background:none;cursor:pointer}.places input::-webkit-color-swatch-wrapper{padding:2px}.places input::-webkit-color-swatch{border:0;border-radius:50%;box-shadow:0 0 0 1.5px var(--line)}
 .spools{display:flex;gap:2px}.spools button{width:44px;padding:0;display:grid;place-items:center}
 .spools button::before{content:"";width:28px;height:28px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1.5px var(--line)}
 .spools button[aria-pressed=true]::before{box-shadow:0 0 0 3px var(--card),0 0 0 6px var(--ink)}

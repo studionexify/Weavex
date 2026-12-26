@@ -64,6 +64,8 @@ export function fromJSON(raw: any): Design {
   P.tip = clamp(P.tip, 0.2, 1.2); P.wide = clamp(P.wide, 1, 3); P.flow = clamp(P.flow, 1, 60)
   P.lh = clamp(P.lh, 0.06, P.tip * 0.8); P.lw = clamp(P.lw, P.tip, P.tip * P.wide); P.speed = clamp(P.speed, 5, 200); P.floor = clamp(Math.round(P.floor), 4, 12); P.brim = clamp(Math.round(P.brim), 0, 20)
   P.loops = clamp(Math.round(raw.print?.liner === true ? 2 : P.loops), 1, 6) // 'liner' was the old name for one extra loop
+  if (Array.isArray(raw.print?.at) && [0, 1, 2, 3].every(i => raw.print.at.includes(i)) && raw.print.at.length === 4) P.at = [...raw.print.at]
+  if (Array.isArray(raw.print?.types)) P.types = P.types.map((_: unknown, i: number) => (['PLA', 'PETG', 'TPU'].includes(raw.print.types[i]) ? raw.print.types[i] : null))
   P.nozzle = clamp(P.nozzle, 180, 270); P.bed = clamp(P.bed, 0, 90)
   const def = defaultDesign()
   if (!(P.printer in PRINTERS)) P.printer = def.print.printer

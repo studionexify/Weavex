@@ -2,7 +2,7 @@ import { type Design, type StitchType, MATERIALS, clamp, hash, lerp, smooth, tak
 import { outlines, placeAround } from './shape.ts'
 import { type Plan, plan } from './support.ts'
 import { relief } from './relief.ts'
-import { patternAt } from './pattern.ts'
+import { mended, patternAt } from './pattern.ts'
 import { PRINTERS, heat } from './printers.ts'
 import { LOGO_MIN, around, placeLogo } from './logo.ts'
 import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
@@ -123,6 +123,7 @@ class Points {
     this.meta[4 * i] = (u - Math.floor(u)) * 65534; this.meta[4 * i + 1] = v; this.meta[4 * i + 2] = slot; this.meta[4 * i + 3] = clamp(out, 0, 1) * 65535
     this.flow[i] = flow * this.scale
   }
+  copy(from: number, to: number) { this.pos.copyWithin(3 * to, 3 * from, 3 * from + 3); this.meta.copyWithin(4 * to, 4 * from, 4 * from + 4); this.flow[to] = this.flow[from] }
   travel() { if (this.n) this.meta[4 * (this.n - 1) + 2] = TRAVEL }
 }
 
@@ -173,7 +174,7 @@ export const makePath = (d: Design): Toolpath => join(d, [makePart(d)])
 /** One share of the layers, so several processor cores can work on a path at once. Together the shares are exactly the whole path.
  *  With skip above 1 it is a quick preview, never to be printed: groups of layers are left out, and the others spread over their place. */
 export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
-  const { shape: S, print: P } = d, T = steadied(d)
+  const { shape: S, print: P } = d, T = steadied(d), drawing = d.pattern.image && { ...d.pattern, image: mended(d.pattern, (Math.PI * S.width) / Math.max(1, Math.round(d.pattern.size / 4)), S.height) }, pattern = drawing || d.pattern
   const printer = PRINTERS[P.printer], lh = P.lh, lw = P.lw
   const layers = plan(d, skip > 1), { L, H, top, mid } = layers, plump = (h: number) => beadArea(lw, h) / beadArea(lw, lh)
   // as thick as asked for, which takes more layers where they are thin
@@ -200,6 +201,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   // as in a slicer, only prints that change colour by themselves get a tower, and it ends at the last change
   const tower = P.tower && changes && printer.multi ? towerShape(lw, beadArea(lw, slim), top[last], printer.towerBrim) : null
   let minPitch = Infinity
+  const thinnest = Math.min(1, beadArea(Math.max(P.tip, lh), lh) / beadArea(lw, lh))
   const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
 
   // the tower stands behind the piece on the left, where a round piece leaves room, so measure the piece first
@@ -223,6 +225,9 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   const cut = (i: number) => (i ? floor + Math.round(((L - floor) * i) / shares) : 0), from = cut(share), to = cut(share + 1)
   // whole groups stay together, so both colours and both kinds of row are still seen
   const block = T.tall > 1 ? every : 2 * every
+  // Every ring fades in on top of the last layer and fades out over its own start, and the next one begins where it ended.
+  // So the nozzle never stops on the wall, which would leave a pit there. The places wander, so they never line up either.
+  const lap = Math.min(0.2, (12 * Math.max(S.necks, S.legs)) / (Math.PI * S.width)), begins = (j: number) => (j * P.loops + 0.8 * hash(j, 3, 7)) * lap
   for (let j = from; j < to; j++) {
     layerStart[j] = p.n
     let z1 = top[j]
@@ -234,8 +239,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
     const climbing = spiral && j >= floor, under = climbing ? mid(j - 1) : t
     const loops = outlines(S, layers.at(under)), flat = puffs ? outlines(smoothWall, here, 360) : loops, row = Math.floor(j / tall), above = climbing ? outlines(S, here)[0] : null
     p.scale = plump(high)
-    // rings start in a new place each layer, so the starts never line up into a scar
-    const begin = spiral ? 0 : frac(j * 0.6180339887)
+    const begin = spiral ? 0 : begins(j)
     if (tower && j <= last) {
       p.travel()
       for (const line of tower.layer(j, slot !== slots[j - 1], beadArea(lw, high))) { for (const [x, y] of line) p.add(x - beside, y + beside, z1, 0, 65535, slot, 0, 1); p.travel() }
@@ -276,13 +280,15 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       }
       /** How far the wall turns inwards between two places, in radians. */
       const bend = (s0: number, s1: number) => { const a = corner(s0), b = corner(s1); return Math.atan2(nx[b] * ny[a] - nx[a] * ny[b], nx[a] * nx[b] + ny[a] * ny[b]) }
+      /** Plastic and height at q turns into a ring that overlaps its start by `over` turns. */
+      const fade = (q: number, over: number) => (q < over ? Math.max(0.1, q / over) : q > 1 ? Math.max(0.03, 1 - (q - 1) / over) : 1), dip = (q: number, over: number) => high * (up.any ? 0.3 : 0.85) * clamp(1 - q / over, 0, 1)
       const ring = (off: number, z: number, flow: number) => {
-        const n = Math.max(120, m)
-        for (let i = 0; i <= n; i++) { const s = i / n + begin, [x, y] = at(s, off, 0); p.add(x, y, z, placeAround(k, s, loops.length), V, slot, 0, flow) }
+        const n = Math.max(120, m), over = j ? lap : 0
+        for (let i = 0; i <= Math.ceil(n * (1 + over)); i++) { const q = i / n, s = q + begin, [x, y] = at(s, off, 0); p.add(x, y, over ? z - dip(q, over) : z, placeAround(k, s, loops.length), V, slot, 0, over ? flow * fade(q, over) : flow) }
         p.travel()
       }
       /** A plain ring further in. Corners too tight for it fold over themselves, so those points are left out. */
-      const inner = (off: number) => {
+      const inner = (off: number, begin: number) => {
         let cx = 0, cy = 0, room = Infinity
         for (let i = 0; i < m; i++) { cx += o[2 * i] / m; cy += o[2 * i + 1] / m }
         for (let i = 0; i < m; i++) room = Math.min(room, Math.hypot(o[2 * i] - cx, o[2 * i + 1] - cy))
@@ -295,8 +301,8 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
           ax = x; ay = y; bx = X; by = Y
         }
         if (keep.length < 30) return
-        keep.push(keep[0], keep[1], keep[2])
-        for (let i = 0; i < keep.length; i += 3) { const [h, more] = level(keep[i + 2], uncomb(keep[i + 2])); p.add(keep[i], keep[i + 1], z1 + h, placeAround(k, keep[i + 2], loops.length), V, slot, 0, more) }
+        const all = keep.length / 3
+        for (let c = 0; c <= Math.round(all * (1 + lap)); c++) { const i = 3 * (c % all), q = c / all, [h, more] = level(keep[i + 2], uncomb(keep[i + 2])); p.add(keep[i], keep[i + 1], z1 + h - dip(q, lap), placeAround(k, keep[i + 2], loops.length), V, slot, 0, more * fade(q, lap)) }
         p.travel()
       }
       if (!spiral || j <= floor) p.travel()
@@ -317,14 +323,30 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       const room = clamp((pitch - lw) / (lw * 0.9), 0, 1) * clamp(wall / 5, 0, 1) * (j >= L - 2 ? 0.5 : 1)
       const out = size * room * Math.max(0, 1 + T.grow * (2 * t - 1)) * (1 - T.swell * (0.5 + 0.5 * Math.cos(TAU * T.swellCount * t)))
       const slant = T.flip && row % 2 ? -T.slant : T.slant
-      for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92)
+      for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92, begin - i * lap)
       // narrow at the split, so the pattern runs straight on from the body, then wider
       const apart = Math.min(S.necks > 1 ? Math.abs(here - S.neckAt) * S.height : Infinity, S.legs > 1 ? Math.abs(here - S.legAt) * S.height : Infinity), meltWide = 0.22 * clamp(apart / 25, 0.03, 1)
-      const cols = loops.length > 1 ? T.count : fine, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine, first = Math.floor(begin * N), open = p.n
+      const cols = loops.length > 1 ? T.count : fine, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine, open = p.n
+      // the ring may start and end in the middle of a stitch, exactly where the ring before and the next one do
+      const r0 = spiral ? 0 : uncomb(begin), over = spiral ? 0 : uncomb(begins(j + 1) - (P.loops - 1) * lap) - r0, first = spiral ? 0 : Math.floor((r0 - shift) * N) - 1, last = 1 + over
+      let prior = 0, begun = spiral // how far round the last point was, and whether the ring has begun
+      /** Moves point I along its line to point K, to exactly q turns. qi and qk say where the two are. */
+      const trim = (I: number, K: number, qi: number, qk: number, q: number) => {
+        const f = clamp((q - qi) / (qk - qi || 1), 0, 1)
+        for (let x = 0; x < 3; x++) p.pos[3 * I + x] += (p.pos[3 * K + x] - p.pos[3 * I + x]) * f
+        p.meta[4 * I + 3] += (p.meta[4 * K + 3] - p.meta[4 * I + 3]) * f; p.meta[4 * I] = frac(placeAround(k, comb(r0 + q), loops.length)) * 65534
+      }
       const comb = part ? (s: number) => s + part * Math.sin(TAU * K * s + phase) : (s: number) => s
-      for (let c = 0; c < N; c++) {
-        const col = (first + c) % N, raw = shift + (col + 0.5) / N, centred = comb(raw), su = frac(centred)
-        const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(d.pattern, u, spiral ? lerp(under, t, (c + 0.5) / N) : t, Math.floor(u * cols), row, cols, rows, aspect)
+      // where stitches stand so close that their lines would overlap, the lines get thinner, or the plastic piles up
+      const crowded = type !== 'line' && pitch < 4 * lw, slimmer: number[] = []
+      const slimBy = (shape: [number, number][], push: number) => {
+        let long = 0
+        for (let i = 0; i < shape.length; i++) { const [x, y] = shape[i], [X, Y] = shape[i + 1] ?? [1, 0]; long += Math.hypot((X - x) * pitch, (Y - y) * push) }
+        return clamp((pitch * (push + lw)) / (long * lw), thinnest, 1)
+      }
+      stitching: for (let c = 0; c < (spiral ? N : N * (1 + over) + 3); c++) {
+        const col = (((first + c) % N) + N) % N, raw = shift + (col + 0.5) / N, centred = comb(raw), su = frac(centred)
+        const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(pattern, u, spiral ? lerp(under, t, (c + 0.5) / N) : t, Math.floor(u * cols), row, cols, rows, aspect)
         // a neck holds a slice of the pattern, so its two ends melt together on the hidden side, between the necks
         const melt = loops.length > 1 ? clamp((su - 0.5) / meltWide + 1, 0, 1) * Number(su < 0.5) : 0
         const strength = melt ? lerp(print(place), print(frac(place - 1 / loops.length)), melt) : print(place)
@@ -340,19 +362,27 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         let most = Math.min(reachOut, free)
         if (push && (loops.length > 1 || S.necks > 1 || S.legs > 1)) { const [x, y] = at(centred, 0, 0); most *= splitRoom(x, y, push * most, loops, k) }
         const shape: [number, number][] = type !== 'line' && ((second ? !both : !on) || push === 0) ? [[0, 0], [0.5, 0]] : unit
+        const share = push && crowded ? (slimmer[Math.round(push * most * 20)] ??= slimBy(shape, push * most)) : 1
         for (const [x, y] of shape) {
-          const raw = shift + (col + x) / N, s = comb(raw), w = second && !both ? push : push * y
+          const raw = shift + (spiral ? col + x : first + c + x) / N, s = comb(raw), w = second && !both ? push : push * y, q = (c + x + first) / N + shift - r0
+          const edge = !spiral && (q < over || q > 1)
           const ramp = spiral ? clamp(s, 0, 1) : 1
           rise = ramp
           const off = w * most, [px, py] = at(s, off, off * slant)
-          const [h, more] = level(s, raw), z = (spiral ? (skip > 1 ? z1 - high : z0) + high * ramp : z1) + h
+          const [h, more] = level(s, raw), z = (spiral ? (skip > 1 ? z1 - high : z0) + high * ramp : edge ? z1 - dip(q, over) : z1) + h
           // a spiral thins out bit by bit on its way round
           if (spiral) p.scale = plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, ramp))
           const grown = spiral && wall === 0 ? ramp : 1
-          p.add(px, py, z, placeAround(k, s, loops.length), V, slot, w * deep, Math.max(0.05, grown * (1 + T.extra * w) * more))
+          p.add(px, py, z, placeAround(k, s, loops.length), V, slot, w * deep, Math.max(0.03, grown * (1 + T.extra * w) * more * share * (edge ? fade(q, over) : 1)))
+          if (spiral) continue
+          // the ring opens and closes in the middle of a line, exactly on its own start
+          const n = p.n - 1
+          if (!begun && q > 0) { begun = true; trim(n - 1, n, prior, q, 0) } else if (!begun) { p.copy(n, open); p.n = open + 1 }
+          if (q >= last) { trim(n, n - 1, q, prior, last); break stitching }
+          prior = q
         }
       }
-      if (!spiral) { p.add(p.pos[3 * open], p.pos[3 * open + 1], p.pos[3 * open + 2], p.meta[4 * open] / 65534, V, slot, p.meta[4 * open + 3] / 65535, p.flow[open] / p.scale); p.travel() } // close the ring exactly where it began
+      if (!spiral) p.travel()
       else if (j === L - 1) {
         // last turn of a spiral: go round once more, thinning out, to leave a level rim
         rise = 1

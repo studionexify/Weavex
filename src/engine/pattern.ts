@@ -24,6 +24,28 @@ export function patternAt(p: Pattern, u: number, v: number, col: number, row: nu
   return p.invert ? 1 - k : k
 }
 
+/** The picture without what is too small to print: gaps in a drawing under 4 mm both across and up close, and scraps under 5 mm cut off by the rim or the foot go. */
+export function mended({ image, density }: Pattern, wide: number, tall: number): Pattern['image'] {
+  if (!image) return image
+  const { w, h } = image, old = image.data, data = old.slice(), dx = wide / w, dy = tall / h
+  // the soft edges, which stitch only part of the way, belong to the gap or the scrap
+  for (const scraps of [true, false]) for (let x = 0; x < w; x++) for (let y = 0; y < h;) {
+    const on = (x: number, y: number) => old[y * w + x] < (density + (scraps ? 0.125 : -0.125)) * 255, top = y, dark = on(x, y)
+    while (y < h && on(x, y) === dark) y++
+    if (dark !== scraps) continue
+    const cut = top === 0 || y === h, mm = (y - top) * dy
+    if (dark ? !cut || mm >= 5 : cut || mm >= 4) continue
+    for (let q = top; q < y; q++) {
+      if (dark) { data[q * w + x] = 255; continue }
+      let a = 1, b = 1 // to the drawing on either side, as the picture meets itself round the piece
+      while (a * dx < 4 && !on((x + w - a) % w, q)) a++
+      while (b * dx < 4 && !on((x + b) % w, q)) b++
+      if ((a + b - 1) * dx < 4) data[q * w + x] = old[q * w + ((x + w - a) % w)]
+    }
+  }
+  return { w, h, data }
+}
+
 const frac = (x: number) => x - Math.floor(x)
 
 function one(p: Pattern, type: Pattern['type'], u: number, v: number, col: number, row: number, cols: number, rows: number, aspect: number): number {

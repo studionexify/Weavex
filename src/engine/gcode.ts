@@ -68,9 +68,9 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const held = [0, 0, 0, 0] // filament pulled back in each toolhead
   const feed = (mmps: number) => { const f = Math.round(mmps * 60); if (f === F) return ''; F = f; return ` F${f}` }
   const pull = (mm: number) => { if (retracted < mm) { say(`G1 E-${(mm - retracted).toFixed(2)}${feed(30)}`); retracted = mm } }
-  const go = (x: number, y: number, z: number) => {
+  const go = (x: number, y: number, z: number, wall: boolean) => {
     // rise above everything printed so far, cross, then come down
-    const near = Math.hypot(x - X, y - Y) < 1.2 && Math.abs(z - Z) < 0.5
+    const near = Math.hypot(x - X, y - Y) < (wall ? 6 : 1.2) && Math.abs(z - Z) < (wall ? 1 : 0.5)
     if (!near) {
       pull(pr.retract)
       const up = Math.min(pr.bed[2], Math.max(top, z) + 0.8)
@@ -104,7 +104,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     for (let i = layerStart[j]; i < layerStart[j + 1]; i++) {
       const x = pos[3 * i] + cx, y = pos[3 * i + 1] + cy, z = pos[3 * i + 2]
       if (!inside(x, y, z)) throw new Error(`The path leaves the ${pr.name} bed. Make the piece smaller.`)
-      if (jump) { go(x, y, z); owe = 0 } else {
+      if (jump) { go(x, y, z, meta[4 * i + 1] > 0 && meta[4 * i + 1] < 65535); owe = 0 } else {
         const l = Math.hypot(x - X, y - Y, z - Z)
         owe += l * area * flow[i - 1] / FILAMENT
         if (l < 0.02) { if (meta[4 * i + 2] === TRAVEL) jump = true; continue }

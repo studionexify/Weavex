@@ -10,7 +10,7 @@ import { makeGcode } from '../src/engine/gcode.ts'
 import { PRINTERS, heat, line, setup } from '../src/engine/printers.ts'
 import { fitGlass, liner, tube } from '../src/engine/glass.ts'
 import { steadied, swayAt } from '../src/engine/motion.ts'
-import { isTile, patternAt } from '../src/engine/pattern.ts'
+import { isTile, mended, patternAt } from '../src/engine/pattern.ts'
 import { md5 } from '../src/md5.ts'
 import { fileName, freeName, fromJSON, toJSON } from '../src/engine/project.ts'
 import { fewer, gather, thin } from '../src/engine/thin.ts'
@@ -25,6 +25,14 @@ import { evaluate, render } from '../src/engine/template.ts'
 const machine = (id: PrinterId) => {
   const f = (k: string) => readFileSync(new URL(`../src/machines/${id}.${k}.gcode`, import.meta.url), 'utf8')
   return { start: f('start'), change: f('change'), end: f('end') }
+}
+/** The place in a ring where its overlap ends, and so the ring closes. -1 if it never does. */
+const meets = (pos: Float32Array, a: number, b: number) => {
+  for (let i = a; i < b - (b - a) / 2; i++) {
+    const [x, y, X, Y] = [pos[3 * i], pos[3 * i + 1], pos[3 * i + 3], pos[3 * i + 4]], l = (X - x) ** 2 + (Y - y) ** 2, f = Math.max(0, Math.min(1, ((pos[3 * b] - x) * (X - x) + (pos[3 * b + 1] - y) * (Y - y)) / (l || 1)))
+    if (Math.hypot(x + (X - x) * f - pos[3 * b], y + (Y - y) * f - pos[3 * b + 1]) < 2e-3) return i
+  }
+  return -1
 }
 const small = (f: (d: Design) => void = () => {}) => { const d = defaultDesign(); d.shape.height = 40; f(d); return d }
 
@@ -64,7 +72,7 @@ for (const id of Object.keys(PRINTERS) as PrinterId[]) test(`${id}: G-code stays
 test('the nozzle never dips below what the last layer left behind', () => {
   const d = small(d => { d.color.mode = 'solid'; d.stitch.lift = 5; d.pattern.type = 'all' })
   const { flow, meta } = makePath(d)
-  for (let i = 0; i < flow.length; i++) if (meta[4 * i + 2] !== TRAVEL) assert.ok(flow[i] >= 0.04 && flow[i] <= 1.61)
+  for (let i = 0; i < flow.length; i++) if (meta[4 * i + 2] !== TRAVEL) assert.ok(flow[i] >= 0.029 && flow[i] <= 1.61)
 })
 
 test('two-tone: where one colour is pushed out, the other sits back', () => {
@@ -103,9 +111,9 @@ test('every wall ring closes, so there is no slit at the seam', () => {
     const { pos, meta, count } = makePath(d)
     let start = 0
     for (let i = 0; i < count; i++) if (meta[4 * i + 2] === TRAVEL || i === count - 1) {
-      const long = i - start > 40, gap = Math.hypot(pos[3 * i] - pos[3 * start], pos[3 * i + 1] - pos[3 * start + 1])
+      const long = i - start > 40, closed = meets(pos, start, i) >= start
       const floor = pos[3 * start + 2] <= d.print.floor * d.print.lh + 1e-3
-      if (long && !floor) assert.ok(gap < 0.3, `gap ${gap} at ${pos[3 * start + 2]}`)
+      if (long && !floor) assert.ok(closed, `open at ${pos[3 * start + 2]}`)
       start = i + 1
     }
   }
@@ -197,7 +205,8 @@ test('wall loops: each one adds a ring inside the last, and none leaves the wall
 test('extra plastic swells the line where it comes out, and the print slows to stay under the flow limit', () => {
   const d = small(d => { Object.assign(d.stitch, { type: 'line', out: 0.42, count: 120, tall: 1, extra: 0.6 }); Object.assign(d.pattern, { type: 'clouds', size: 12, fade: 0 }); Object.assign(d.print, { tower: false, speed: 200 }) })
   const { flow, meta, layerStart } = makePath(d)
-  for (let i = layerStart[60]; i < layerStart[61]; i++) assert.ok(Math.abs(flow[i] - (1 + 0.6 * (meta[4 * i + 3] / 65535))) < 0.01)
+  const a = layerStart[60], b = layerStart[61], edge = (b - a) / 5 // its two ends fade over each other
+  for (let i = Math.ceil(a + edge); i < b - edge; i++) assert.ok(Math.abs(flow[i] - (1 + 0.6 * (meta[4 * i + 3] / 65535))) < 0.01)
   assert.ok(Math.abs(pace(d) * beadArea(d.print.lw, d.print.lh) * 1.6 - d.print.flow) < 1e-6)
   assert.equal(fromJSON({ ...toJSON(d), print: { ...d.print, loops: undefined, liner: true } }).print.loops, 2)
 })
@@ -239,7 +248,7 @@ test('no design has a seam: nothing about the wall gives away where a ring start
         const rise = pos[3 * i + 5] - pos[3 * i + 2]
         assert.ok(rise > -1e-4 && rise < lh * 0.2, `${name}: climbs ${rise} mm at once`)
         if (fresh) assert.ok(Math.hypot(pos[3 * i] - pos[3 * i - 3], pos[3 * i + 1] - pos[3 * i - 2]) < Math.PI * d.shape.width * 1.5 / d.stitch.count, `${name}: jumps sideways`)
-      } else assert.ok(Math.abs(pos[3 * i + 2] - (j + 1) * lh) < 1e-3, `${name}: ring ${j} is not level`)
+      } else assert.ok(pos[3 * i + 2] > j * lh && pos[3 * i + 2] < (j + 1) * lh + 1e-3, `${name}: ring ${j} leaves its layer`)
     }
     if (!stats.spiral) { const most = Math.max(...Object.values(Object.groupBy(starts, x => x)).map(x => x!.length)); assert.ok(most <= starts.length * 0.12, `${name}: ${most} of ${starts.length} rings start in one place`) }
   }
@@ -322,7 +331,7 @@ test('cords split evenly on the way up, and join when turned over', () => {
   for (const fork of [2, -2]) {
     const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; Object.assign(d.stitch, { type: 'wave', count: 64, tall: 1, every: 1, drift: 0, fork }) })
     const { pos, layerStart, stats } = makePath(d), cords = (j: number) => { // times the line comes out past its middle
-      const r: number[] = []; for (let i = layerStart[j]; i < layerStart[j + 1]; i++) r.push(Math.hypot(pos[3 * i], pos[3 * i + 1]))
+      const r: number[] = []; for (let i = meets(pos, layerStart[j], layerStart[j + 1] - 1); i < layerStart[j + 1]; i++) r.push(Math.hypot(pos[3 * i], pos[3 * i + 1]))
       const mid = (Math.max(...r) + Math.min(...r)) / 2; return r.filter((x, i) => i && x > mid && r[i - 1] <= mid).length
     }
     const seen = [1 / 6, 1 / 2, 5 / 6].map(t => cords(Math.round(t * stats.layers)))
@@ -338,13 +347,14 @@ test('every toolpath motion closes its rings, stays in reach and survives a save
     const { pos, meta, layerStart, stats } = makePath(d), far = d.shape.width / 2 + d.stitch.out + 0.01
     for (let j = 8; j < stats.layers; j++) {
       const a = layerStart[j], b = layerStart[j + 1] - 1; let turned = 0
-      assert.ok(Math.hypot(pos[3 * a] - pos[3 * b], pos[3 * a + 1] - pos[3 * b + 1]) < 1e-3, `${id}: ring ${j} is open`)
+      const from = meets(pos, a, b); assert.ok(from >= a, `${id}: ring ${j} is open`)
       for (let i = a; i < b; i++) {
         const r = Math.hypot(pos[3 * i], pos[3 * i + 1]), step = Math.atan2(pos[3 * i] * pos[3 * i + 4] - pos[3 * i + 1] * pos[3 * i + 3], pos[3 * i] * pos[3 * i + 3] + pos[3 * i + 1] * pos[3 * i + 4])
-        turned += step
+        if (i >= from) turned += step
         assert.ok(r < far && step > -1e-4, `${id}: ring ${j} goes back or leaves the wall`)
       }
-      assert.ok(Math.abs(turned - 2 * Math.PI) < 1e-3, `${id}: ring ${j} turns ${turned}`)
+      const part = Math.atan2(pos[3 * from] * pos[3 * b + 1] - pos[3 * from + 1] * pos[3 * b], pos[3 * from] * pos[3 * b] + pos[3 * from + 1] * pos[3 * b + 1]) // it closes in the middle of a line
+      assert.ok(Math.abs(turned - part - 2 * Math.PI) < 1e-3, `${id}: ring ${j} turns ${turned}`)
     }
     if (id !== 'straight' && mode === 'solid') assert.notDeepEqual(pos, plain, id)
     assert.deepEqual(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).stitch, d.stitch)
@@ -377,13 +387,14 @@ test('up and down motion closes, clears the layer below, stays gentle and slows 
     const { pos, flow, meta, layerStart, stats } = makePath(d), name = `${id} ${JSON.stringify(side)} ${necks}`, lh = d.print.lh
     let last: number[] = [], low = Infinity, high = -Infinity, off = 0
     for (let j = 6; j < stats.layers; j++) {
-      const a = layerStart[j], b = layerStart[j + 1] - 1, now: number[] = [], flat = (j + 1) * lh
+      const a = layerStart[j], b = layerStart[j + 1] - 1, now: number[] = [], under = last, flat = (j + 1) * lh, meet = stats.spiral ? a : meets(pos, a, b)
       for (let i = a; i <= b; i++) {
         off = Math.max(off, Math.abs(pos[3 * i + 2] - flat))
         if (i < b && meta[4 * i + 2] !== TRAVEL) { const l = Math.hypot(pos[3 * i + 3] - pos[3 * i], pos[3 * i + 4] - pos[3 * i + 1]); if (l > 0.05) assert.ok(Math.abs(pos[3 * i + 5] - pos[3 * i + 2]) / l < 0.7, `${name}: climbs too steeply at ${j}`) }
-        if (necks === 1) now[Math.round(((Math.atan2(pos[3 * i + 1], pos[3 * i]) / (2 * Math.PI) + 1) % 1) * 720) % 720] = pos[3 * i + 2]
+        if (necks === 1 && !stats.spiral) { const q = Math.round(((Math.atan2(pos[3 * i + 1], pos[3 * i]) / (2 * Math.PI) + 1) % 1) * 720) % 720; assert.ok(under[q] === undefined || pos[3 * i + 2] > under[q], `${name}: scrapes the layer below at ${j}`) }
+        if (necks === 1 && i > meet) now[Math.round(((Math.atan2(pos[3 * i + 1], pos[3 * i]) / (2 * Math.PI) + 1) % 1) * 720) % 720] = pos[3 * i + 2]
       }
-      if (necks === 1) assert.ok(Math.abs(pos[3 * a + 2] - pos[3 * b + 2]) < 1e-3 || stats.spiral, `${name}: ring ${j} is open`)
+      if (necks === 1) assert.ok(stats.spiral || meet >= a, `${name}: ring ${j} is open`)
       for (const q in now) if (last[q] !== undefined) { low = Math.min(low, now[q] - last[q]); high = Math.max(high, now[q] - last[q]) }
       last = now
     }
@@ -522,4 +533,41 @@ test('real plastic: corners turn into curves, long loops hang, short ones barely
   const short = run(1), long = run(6), soft = run(6, 'PETG')
   assert.ok(short.drop < 0.6 && long.drop > 1 && long.drop < 3 && soft.drop > long.drop, JSON.stringify({ short, long, soft }))
   assert.ok(short.wall < 0.35 && long.wall < 0.35, JSON.stringify({ short, long })); assert.ok(long.sharp < 1.5, `${long.sharp}`)
+})
+
+test('no pits: the nozzle never stops on the wall, and every spot still gets one full line of plastic', () => {
+  for (const loops of [1, 2, 3]) {
+    const d = small(d => { Object.assign(d.print, { printer: 'n4m', loops }); d.color.mode = 'solid'; Object.assign(d.pattern, { type: 'hearts', size: 14, fade: 0 }); Object.assign(d.stitch, { count: 150, tall: 2, every: 1, drift: 0 }) })
+    const path = makePath(d), { pos, meta, flow, layerStart, stats } = path, g = makeGcode(d, path, machine('n4m')), wall = g.slice(g.indexOf(';LAYER:7\n'), g.indexOf(`;LAYER:${stats.layers}\n`))
+    assert.equal(stats.spiral, false); assert.ok(!/ E-/.test(wall) && !/G1 E/.test(wall), `${loops} loops: pulls back inside the wall`)
+    for (const j of [20, 21, 60]) {
+      const laid = new Float64Array(24) // plastic per 15 degrees of the plain rings
+      for (let i = layerStart[j]; i < layerStart[j + 1] - 1; i++) if (meta[4 * i + 2] !== TRAVEL) {
+        const l = Math.hypot(pos[3 * i + 3] - pos[3 * i], pos[3 * i + 4] - pos[3 * i + 1])
+        for (let q = 0; q < 8; q++) { const x = pos[3 * i] + (pos[3 * i + 3] - pos[3 * i]) * (q + 0.5) / 8, y = pos[3 * i + 1] + (pos[3 * i + 4] - pos[3 * i + 1]) * (q + 0.5) / 8, k = Math.floor((Math.atan2(y, x) / (2 * Math.PI) + 1) * 24) % 24; laid[k] += meta[4 * i + 3] || meta[4 * i + 7] ? NaN : (l * flow[i]) / 8 }
+      }
+      const want = loops * Math.PI * d.shape.width / 24, plain = [...laid].filter(Number.isFinite)
+      assert.ok(plain.every(x => x > want * 0.88 && x < want * 1.1), `${loops} loops, layer ${j}: ${plain.map(x => (x / want).toFixed(2))}`)
+    }
+  }
+})
+
+test('crowded stitches never ask for more plastic than there is room for', () => {
+  for (const count of [230, 180, 60]) {
+    const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; Object.assign(d.print, { lw: 0.8, printer: 'n4m' }); Object.assign(d.stitch, { count, out: 5.5, tall: 1, every: 1, drift: 0.5, width: 0.75 }) })
+    const { pos, flow, layerStart } = makePath(d), a = layerStart[80], b = layerStart[81] - 1, from = meets(pos, a, b), lw = d.print.lw; let laid = 0, far = 0
+    for (let i = from; i < b; i++) { far = Math.max(far, Math.hypot(pos[3 * i], pos[3 * i + 1])); laid += Math.hypot(pos[3 * i + 3] - pos[3 * i], pos[3 * i + 4] - pos[3 * i + 1]) * Math.max(flow[i], 0.4) * lw }
+    const R = d.shape.width / 2, room = Math.PI * ((far + lw / 2) ** 2 - (R - lw / 2) ** 2)
+    assert.ok(laid < room * 1.12, `${count} around: ${(laid / room).toFixed(2)} times the room`)
+  }
+})
+
+test('pictures lose spots too small to print and scraps at the rim, and keep the rest', () => {
+  const w = 100, h = 100, data = new Uint8Array(w * h).fill(255), box = (x: number, y: number, a: number, b: number, k: number) => { for (let j = y; j < y + b; j++) for (let i = x; i < x + a; i++) data[j * w + (i % w)] = k }
+  box(20, 20, 40, 40, 0); box(25, 25, 2, 2, 255); box(40, 40, 8, 8, 255); box(90, 50, 20, 20, 0); box(99, 55, 2, 2, 255); box(5, 98, 3, 2, 0); box(70, 90, 10, 10, 0); box(70, 5, 2, 2, 0); box(50, 30, 2, 2, 255); box(52, 32, 2, 2, 255); box(54, 30, 2, 2, 255); box(30, 22, 2, 10, 255); box(34, 49, 3, 3, 110); box(35, 50, 1, 1, 255)
+  const { data: got } = mended({ ...defaultDesign().pattern, image: { w, h, data } }, 100, 100)!, at = (x: number, y: number) => got[y * w + x]
+  assert.deepEqual([at(25, 25), at(26, 26), at(99, 55), at(0, 56)], [0, 0, 0, 0]); assert.deepEqual([at(50, 30), at(53, 33), at(55, 31)], [0, 0, 0]) // spots that touch
+  assert.ok(at(34, 49) < 96 && at(35, 50) < 96 && at(36, 51) < 96) // a soft edge goes with its spot
+  assert.deepEqual([at(43, 43), at(5, 99), at(0, 0), at(30, 25)], [255, 255, 255, 255]); assert.deepEqual([at(75, 99), at(71, 6), at(35, 30)], [0, 0, 0])
+  assert.equal(data[25 * w + 25], 255) // the saved picture itself stays as it was
 })

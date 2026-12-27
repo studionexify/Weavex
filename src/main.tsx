@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { type Design, PAINT, defaultDesign } from './engine/design.ts'
 import { type Piece, type Shown, gather } from './engine/thin.ts'
@@ -8,7 +8,7 @@ import { fileName, fromJSON, toJSON } from './engine/project.ts'
 import { touched } from './engine/parts.ts'
 import { profile } from './engine/shape.ts'
 import { liner } from './engine/glass.ts'
-import { seat } from './engine/candle.ts'
+import { cups, seat } from './engine/candle.ts'
 import { pieces, plaqueDxf } from './engine/trophy.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
@@ -132,7 +132,8 @@ function App() {
   useEffect(() => { view.current?.setColors(d.color.palette) }, [d.color.palette, life])
   useEffect(() => { view.current?.setPaint(d.pattern.paint, painting) }, [d.pattern.paint, painting, life])
   useEffect(() => { view.current?.show(upto) }, [upto, path, life])
-  useEffect(() => { view.current?.setGlass(d.glass.on && upto >= 1 ? d.glass : null, Math.max(4, d.print.floor) * d.print.lh) }, [d.glass, d.print.floor, d.print.lh, upto, life])
+  const spots = useMemo(() => (d.candle && d.glass.on && d.candle.cups > 1 ? cups(d, d.glass)?.spots : undefined), [d.candle, d.glass, d.shape, d.print]) // eslint-disable-line
+  useEffect(() => { view.current?.setGlass(d.glass.on && upto >= 1 ? d.glass : null, Math.max(4, d.print.floor) * d.print.lh, spots) }, [d.glass, d.print.floor, d.print.lh, upto, life, spots])
   useEffect(() => { const b = !photo && step === 'layers' && d.bands.find(x => x.id === band); view.current?.setFocus(b ? [b.from, b.to] : null) }, [photo, step, band, d.bands, life])
   useEffect(() => { view.current?.setBed(!photo && step === 'print' ? [PRINTERS[d.print.printer].bed[0], PRINTERS[d.print.printer].bed[1]] : null, path?.stats.box) }, [photo, step, d.print.printer, path, life])
   useEffect(() => { try { localStorage.setItem(SIZE, String(wanted)) } catch { /* storage off or full */ } }, [wanted])

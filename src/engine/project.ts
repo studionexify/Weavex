@@ -115,7 +115,7 @@ export function fromJSON(raw: any): Design {
 function candleOf(c: any): Candle | null {
   if (!c || typeof c !== 'object' || !Object.hasOwn(INSERTS, c.insert)) return null
   const f = freshCandle(c.insert), n = (k: 'width' | 'height', a: number, b: number) => (typeof c[k] === 'number' && Number.isFinite(c[k]) ? clamp(c[k], a, b) : f[k])
-  return { insert: c.insert, flame: c.flame === true && INSERTS[c.insert as Insert].flame, seat: c.seat === true && c.insert !== 'taper', width: n('width', 10, 250), height: n('height', 0, 400) }
+  return { insert: c.insert, flame: c.flame === true && INSERTS[c.insert as Insert].flame, seat: c.seat === true && c.insert !== 'taper', width: n('width', 10, 250), height: n('height', 0, 400), cups: c.insert === 'taper' ? 1 : [1, 3, 4, 5, 6].includes(c.cups) ? c.cups : 1 }
 }
 
 const FORMS: PlaqueForm[] = ['rect', 'rounded', 'oval', 'arch', 'shield', 'cut']

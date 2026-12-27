@@ -47,7 +47,9 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
     { ...moves('Rose tealight', on('tealight'), one('#c98a8f'), { type: 'spike', count: 48, out: 2, sway: 3 }), light: 'tealight' },
     { ...moves('Glow drop', on('tealight', { width: 58, height: 40 }), one('#f2e7d0'), { type: 'wave', count: 60, out: 1.2, lift: 2, liftCount: 3 }), light: 'ledtea' },
     { ...ribs('Brass candlestick', on('candlestick'), one('#b08d3c'), { out: 0.8, alt: 0.6 }), light: 'taper' },
-    { ...moves('Indigo sleeve', on('sleeve'), two('#1f2a5a', '#d9c9a0'), { type: 'wave', count: 108, out: 1.4, bunch: 0.9, bunchForm: 'ripple', bunchCount: 3 }), light: 'pillar' } ] },
+    { ...moves('Indigo sleeve', on('sleeve'), two('#1f2a5a', '#d9c9a0'), { type: 'wave', count: 108, out: 1.4, bunch: 0.9, bunchForm: 'ripple', bunchCount: 3 }), light: 'pillar' },
+    { ...moves('Saffron trio', on('cluster'), melt('#5a2a0c', '#c2621a', '#f0a23a', '#fbe3a0'), { type: 'wave', count: 90, out: 1.4, stream: 2, streamCount: 3 }), light: 'tealight' },
+    { ...yarn('Lotus five', on('cluster', { lobes: 5, lobeDepth: 0.2, width: 160 }), { type: 'gem', count: 80, out: 1.6, tall: 2, drift: 0.5 }, two('#f3d9de', '#b4475e')), light: 'tealight' } ] },
   { label: 'Trophies', items: [
     ribs('Obsidian turn', award('monument', {}, { w: 46, h: 30, at: 0.2 }), one('#1d1d22'), { out: 1.1 }),
     moves('Gold prism', award('prism', {}, { form: 'cut', w: 44, h: 28, at: 0.18 }), one('#c9a23c'), { type: 'line', count: 150, out: 0.6, sway: 3, swayCount: 1.5 }),
@@ -218,7 +220,7 @@ export const about = ({ shape: S, stitch: T, pattern: P, glass }: Look) => [SHAP
 /** What a ready design is built on. No two may be the same. */
 export function idea({ shape: S, stitch: T, pattern: P, color: C, light }: Look) {
   if (S.trophy) return `trophy: ${S.preset}`
-  if (light) return `candle: ${S.preset} for ${light}`
+  if (light) return `candle: ${S.preset} ${S.lobes} for ${light}`
   if (S.parts.length) return `on the wall: ${S.parts[0].kind}`
   if (S.puff !== 'none') return `raised: ${S.puff}`
   if (S.necks > 1 || S.legs > 1) return S.necks > 1 ? 'necks' : 'legs'
@@ -235,7 +237,7 @@ export function openLook(l: Look, now: Design): Design {
   // a trophy's wall and floor are thick enough that it has no weak point
   if (l.shape.trophy) next.print = strong(next.print)
   if (l.glass) next.glass = fitGlass(next, l.glass.full)
-  if (l.light) { const c = freshCandle(l.light, FLAME_SAFE.includes(now.print.material)); Object.assign(next, fitTo({ ...next, candle: c }, c)) }
+  if (l.light) { const c = { ...freshCandle(l.light, FLAME_SAFE.includes(now.print.material)), cups: l.shape.preset === 'cluster' ? l.shape.lobes : 1 }; Object.assign(next, fitTo({ ...next, candle: c }, c)) }
   if (l.cast) next.pattern.image = story(l.cast, next)
   // thick lines need wider gaps
   next.stitch.count = Math.min(next.stitch.count, Math.floor((Math.PI * l.shape.width) / (now.print.lw * (l.stitch.type === 'line' ? 1.6 : 2.6))))

@@ -16,7 +16,7 @@ import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
 import { Choice, Gallery, Icon, More, Pages, Pick, MotionArt, PartArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
 import { LOOK_GROUPS, about, openLook, strong } from './looks.ts'
 import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
-import { fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
+import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
 import { saveDxf } from '../export.ts'
 import { MOTIFS, type Motif, dyesOf, fromFile, letters, story } from './pictures.ts'
 
@@ -64,12 +64,13 @@ export const onShape = (d: Design, id: string): Design => {
   const s = d.shape, to = presetShape(id), k = to.width / s.width
   const trophy = s.trophy ?? (sectionOf(id) === 'trophy' ? freshTrophy() : null)
   const next: Design = { ...d, print: trophy ? strong(d.print) : d.print, shape: { ...to, ...Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('puff'))), ...refit(s, to), trophy }, stitch: { ...d.stitch, count: clamp(2 * Math.round((d.stitch.count * k) / 2), 12, 240) } }
-  const candle = d.candle ?? (sectionOf(id) === 'candle' ? freshCandle(insertFor(id), FLAME_SAFE.includes(d.print.material)) : null)
+  const fresh = sectionOf(id) === 'candle' ? freshCandle(insertFor(id), FLAME_SAFE.includes(d.print.material)) : null
+  const candle = fresh && (!d.candle || id === 'cluster') ? { ...fresh, cups: id === 'cluster' ? to.lobes : 1 } : d.candle && { ...d.candle, cups: d.candle.cups > 1 && to.lobes === d.candle.cups ? d.candle.cups : 1 }
   if (candle) return { ...next, section: 'candle', candle, glass: glassOf(next, candle) }
   return d.glass.on ? { ...next, glass: fitGlass(next) } : next
 }
 /** The glass or candle a candle holder form is made for first. */
-export const insertFor = (preset: string): Insert => (preset === 'candlestick' ? 'taper' : preset === 'tealight' ? 'tealight' : ['storm', 'hurricane', 'sleeve'].includes(preset) ? 'pillar' : 'votive')
+export const insertFor = (preset: string): Insert => (preset === 'candlestick' ? 'taper' : ['tealight', 'cluster'].includes(preset) ? 'tealight' : ['storm', 'hurricane', 'sleeve'].includes(preset) ? 'pillar' : 'votive')
 
 export type SavePart = 'container' | 'body' | 'top' | 'seat'
 type Save = (kind: 'gcode' | '3mf', part?: SavePart) => void
@@ -105,18 +106,20 @@ function CandlePart({ d, free, busy, onSave }: { d: Design; free: number | null;
   const c = d.candle
   if (!c) return <button className="soft" onClick={() => { const n = freshCandle(insertFor(d.shape.preset), FLAME_SAFE.includes(d.print.material)); commit({ ...d, section: 'candle', candle: n, glass: glassOf(d, n) }) }}><Icon name="plus" />Make it a candle holder</button>
   const set = (x: Partial<Candle>, key = '') => { const n = { ...c, ...x }; commit({ ...d, candle: n, glass: glassOf(d, n) }, key && `candle.${key}`) }
-  const v = verdict(d, c, free), taper = c.insert === 'taper', ring = useMemo(() => seat(d, c), [d.shape, d.print, c]) // eslint-disable-line
+  const many = c.cups > 1, shared = useMemo(() => (many ? cups(d, d.glass) : null), [many, d.shape, d.print, d.glass]) // eslint-disable-line
+  const v = verdict(d, c, many ? shared?.width ?? 0 : free), taper = c.insert === 'taper', ring = useMemo(() => seat(d, c), [d.shape, d.print, c]) // eslint-disable-line
   const kind = PRINTERS[d.print.printer].flavor === 'bambu' ? '3mf' : 'gcode'
   const inserts = (Object.keys(INSERTS) as Insert[]).filter(i => !c.flame || INSERTS[i].flame).map(id => ({ id, label: INSERTS[id].label }))
   return <>
-    <Choice label="Light" value={c.flame ? 'flame' : 'led'} options={LIGHTS} onPick={v => set(v === 'flame' ? { ...(INSERTS[c.insert].flame ? {} : freshCandle('tealight')), flame: true } : { flame: false })} />
+    <Choice label="Light" value={c.flame ? 'flame' : 'led'} options={LIGHTS} onPick={v => set(v === 'flame' ? { ...(INSERTS[c.insert].flame ? {} : freshCandle('tealight')), flame: true, seat: c.insert !== 'taper' } : { flame: false })} />
     <Choice label="Holds" value={c.insert} options={inserts} onPick={i => { const n = freshCandle(i as Insert, c.flame); set({ ...n, seat: n.seat && c.seat }) }} />
     <Slider label={taper ? 'Candle width' : 'Glass width'} value={c.width} min={taper ? 10 : 20} max={taper ? 40 : 200} step={0.5} unit=" mm" home={INSERTS[c.insert].width} onChange={width => set({ width }, 'w')} />
     {!taper && <Slider label="Glass height" value={c.height} min={15} max={PRINTERS[d.print.printer].bed[2] - 6} step={1} unit=" mm" home={INSERTS[c.insert].height} onChange={height => set({ height }, 'h')} />}
+    {!taper && <Choice label="Glasses" value={String(c.cups)} options={[1, 3, 4, 5, 6].map(i => ({ id: String(i), label: String(i) }))} onPick={v => { const n = { ...c, cups: Number(v) }; commit({ ...d, candle: n, shape: n.cups > 1 ? { ...d.shape, lobes: n.cups, lobeDepth: Math.max(0.18, d.shape.lobes === n.cups ? d.shape.lobeDepth : 0.22), twist: 0 } : d.shape, glass: glassOf(d, n) }, 'candle.n') }} />}
     {!taper && <Choice label="Glass sits" value={c.seat ? 'seat' : 'loose'} options={[{ id: 'seat', label: 'In a seat ring' }, { id: 'loose', label: 'Loose' }]} onPick={v => set({ seat: v === 'seat' })} />}
     <ul className="notes"><li className={v.ok ? '' : 'stop'} role="status">{v.say}</li>{c.seat && !taper && !ring && <li>The glass fits snugly, so it needs no seat ring.</li>}</ul>
     <div className="row"><button className="soft" onClick={() => commit(fitTo(d, c))}><Icon name="size" />Fit the piece to it</button>
-      {c.seat && !taper && <button className="soft" disabled={busy || !ring} onClick={() => onSave(kind, 'seat')}><Icon name="save" />Save seat ring</button>}</div>
+      {c.seat && !taper && <button className="soft" disabled={busy || !ring} onClick={() => onSave(kind, 'seat')}><Icon name="save" />{c.cups > 1 ? `Save seat ring (print ${c.cups})` : 'Save seat ring'}</button>}</div>
   </>
 }
 

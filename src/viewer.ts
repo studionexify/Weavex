@@ -299,8 +299,13 @@ export class Viewer {
   }
   private peek = 0
   /** The container shows through the wall for a moment, so a short one can be seen while it changes. */
-  setGlass(g: Glass | null, z: number) {
+  private copies: THREE.Object3D[] = []
+  /** Shows the container inside, or one at each spot for a piece of several necks. */
+  setGlass(g: Glass | null, z: number, spots?: [number, number][]) {
+    for (const c of this.copies) this.scene.remove(c)
+    this.copies = []
     this.glass.visible = !!g
+    this.glass.position.x = this.glass.position.y = 0
     if (g) {
       const s = tube(g), [low, top] = [0, 1].map(t => outlines(s, t, 96)[0]), n = top.length / 2, [pane, ...rims] = this.glass.children as THREE.Mesh[]
       const at = (o: Float32Array, i: number, h: number) => new THREE.Vector3(o[2 * (i % n)], o[2 * (i % n) + 1], h), up = Array.from({ length: n }, (_, i) => at(top, i, g.height))
@@ -310,6 +315,11 @@ export class Viewer {
       const through = (on: boolean) => { for (const m of [pane, ...rims]) { (m.material as THREE.Material).depthTest = !on; m.renderOrder = on ? 2 : 0 } this.dirty = true }
       through(true); clearTimeout(this.peek); this.peek = window.setTimeout(() => through(false), 1800)
       this.glass.position.z = z
+      if (spots?.length) {
+        this.glass.position.set(spots[0][0], spots[0][1], z)
+        // copies share the meshes' geometry and materials, so nothing extra to free
+        this.copies = spots.slice(1).map(([x, y]) => { const c = this.glass.clone(); c.position.set(x, y, z); this.scene.add(c); return c })
+      }
     }
     this.dirty = true
   }

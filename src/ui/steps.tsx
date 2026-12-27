@@ -110,7 +110,7 @@ export function DesignStep({ d, say, onKeep }: { d: Design; say: (s: string) => 
   useLoaded(); const tint = tintOf(d), mine = useLibrary(), [own, setOwn] = useState(false)
   return <>
     <Tabs label="Which designs" value={own ? 'mine' : 'ready'} onPick={v => setOwn(v === 'mine')} options={[{ id: 'ready', icon: 'design', label: `Ready (${BY_NAME.size})` }, { id: 'mine', icon: 'heart', label: `Mine (${mine.items.length})` }]} />
-    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} /> : <Gallery find label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={LOOKS} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
+    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} /> : <Gallery find big label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={LOOKS} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
   </>
 }
 const Tabs = <T extends string>({ label, options, value, onPick }: { label: string; options: { id: T; icon: Parameters<typeof Icon>[0]['name']; label: string }[]; value: T; onPick: (v: T) => void }) =>

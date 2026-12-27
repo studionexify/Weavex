@@ -1,4 +1,4 @@
-import { type Design, type Stitch, type SwayForm, clamp, smooth } from './design.ts'
+import { type Design, type Stitch, type SwayForm, clamp, smooth, takesTurns } from './design.ts'
 
 const TAU = Math.PI * 2, frac = (x: number) => x - Math.floor(x)
 
@@ -18,11 +18,15 @@ export const SWAY_RATE: Record<SwayForm, number> = { round: 1, zigzag: 0.74, ste
 
 // shortcut: 1.5 is a careful guess, about 56 degrees; loosen it after a real print
 const LEAN = 1.5 // mm sideways for each mm up
+/** A stitch as the nozzle can make it. net: crossing and moiré that are drawn by the length of the stitches. */
+export type Steady = Stitch & { net?: { cross: number; moire: number; around: number } }
 /** The same stitch, with columns slowed where they would slide off the layer below. */
-export function steadied(d: Design): Stitch {
+export function steadied(d: Design): Steady {
   const T = d.stitch, S = d.shape, girth = Math.PI * S.width, K = Math.round(T.streamCount), most = (LEAN * S.height) / girth // turns, foot to top
   const sway = (most * T.count) / (TAU * T.swayCount * SWAY_RATE[T.swayForm]), part = Math.min((T.stream / T.count) * TAU * K, 0.75)
-  return { ...T, sway: clamp(T.sway, -sway, sway), streamTurn: part ? clamp(T.streamTurn, -most / part, most / part) : 0 }
+  // Rows can only slide past each other where two colours take turns: one hides the gaps of the other. In one colour the rows would fall in and out of step and leave holes, so there the columns stand still.
+  const net = (T.cross || T.moire) && !takesTurns(d.color.mode) ? { net: { cross: T.cross, moire: T.moire, around: Math.max(4, Math.round(T.count / 9)) }, cross: 0, moire: 0 } : {}
+  return { ...T, ...net, sway: clamp(T.sway, -sway, sway), streamTurn: part ? clamp(T.streamTurn, -most / part, most / part) : 0 }
 }
 
 /** From the nearest of n x up points, every other row half a step along: distance and direction, in steps. */
@@ -38,9 +42,16 @@ function nearest(x: number, y: number) {
 /** -1..1 to 0..1 with a steeper middle, so rings and arms stand out. */
 const crisp = (x: number) => 0.5 + 0.5 * (Math.tanh(2 * x) / Math.tanh(2))
 
+/** Length of a stitch where cords cross like a net, and where wavy bands of light and shade go round. */
+function netAt({ cross, moire, around }: NonNullable<Steady['net']>, u: number, t: number) {
+  const off = (x: number) => Math.abs(x - Math.round(x)), cord = Math.min(off(around * u + (cross * t) / 2), off(around * u - (cross * t) / 2))
+  return (cross ? 1 - 0.85 * smooth(0.13, 0.3, cord) : 1) * (moire ? 0.12 + 0.88 * crisp(Math.cos(TAU * (moire * u + 0.42 * Math.sin(TAU * 2.5 * t)))) : 1)
+}
+
 /** Length of a stitch, 0..1, where they grow and shrink in groups. */
-export function bunchAt(T: Stitch, u: number, t: number) {
-  if (!T.bunch) return 1
+export function bunchAt(T: Steady, u: number, t: number) {
+  const net = T.net ? netAt(T.net, u, t) : 1
+  if (!T.bunch) return net
   const n = Math.round(T.bunchCount), x = n * (u + T.bunchTurn * t), y = T.bunchUp * t
   let a: number
   switch (T.bunchForm) {
@@ -59,7 +70,7 @@ export function bunchAt(T: Stitch, u: number, t: number) {
       a = T.bunchBoth ? (c * Math.abs(Math.cos(Math.PI * n * (u - T.bunchTurn * t)))) ** 0.6 : c * c
     }
   }
-  return 1 - T.bunch * (1 - a)
+  return net * (1 - T.bunch * (1 - a))
 }
 
 /** Cords that split in two on the way up, or join below 0: how many times fewer there are here, and how far they draw in at the split. */

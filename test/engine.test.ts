@@ -346,6 +346,23 @@ test('columns never slide sideways faster than the layer below can carry', () =>
   }
 })
 
+test('in one colour no motion lets rows slide out of step: stitches rest on the layer below', () => {
+  for (const { id, set } of MOTIONS) for (const type of ['wave', 'loop', 'block'] as const) {
+    const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; d.pattern.fade = 0; Object.assign(d.stitch, { type, count: 70, out: 3, every: 1, tall: 1, drift: 0 }, set) })
+    const { pos, layerStart, stats } = makePath(d), cell = d.print.lw / 2, seen = new Map<number, number>(); let hung = 0, all = 0
+    for (let j = d.print.floor; j < stats.layers; j++) {
+      const spots: [number, number][] = []
+      for (let i = layerStart[j]; i < layerStart[j + 1] - 1; i++) {
+        const dx = pos[3 * i + 3] - pos[3 * i], dy = pos[3 * i + 4] - pos[3 * i + 1], n = Math.ceil(Math.hypot(dx, dy) / cell)
+        for (let q = 0; q < n; q++) spots.push([Math.round((pos[3 * i] + (dx * q) / n) / cell), Math.round((pos[3 * i + 1] + (dy * q) / n) / cell)])
+      }
+      if (j > d.print.floor) for (const [x, y] of spots) { all++; if ((seen.get(x * 8192 + y) ?? -1) < j - 1) hung++ }
+      for (const [x, y] of spots) for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) seen.set((x + a) * 8192 + y + b, j)
+    }
+    assert.ok(hung / all < 0.01, `${id} ${type}: ${hung / all} in the air`)
+  }
+})
+
 test('cords split evenly on the way up, and join when turned over', () => {
   for (const fork of [2, -2]) {
     const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; Object.assign(d.stitch, { type: 'wave', count: 64, tall: 1, every: 1, drift: 0, fork }) })

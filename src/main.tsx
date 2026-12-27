@@ -259,8 +259,7 @@ function App() {
       <RenderStep look={look} set={x => setLook({ ...look, ...x })} view={v => view.current?.view(v)} busy={busy} done={done} onShoot={shoot} onStop={() => view.current?.stopShoot()} ready={!!shot} onBack={() => setShot(null)}
         onSave={() => attempt(() => savePicture(shot!.of, shot!.picture, shot!.solid), file => `Saved as ${file}.`)} /></aside>}
     {!photo && tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
-      <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 ? `${nth + 1}. ` : ''}{tab[1]}</h2>
-        {next && nth < 4 && <button className="next" onClick={() => setStep(next[0])}>{next[1]}<Icon name="down" /></button>}
+      <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 && <small>Step {nth + 1} of 4</small>}{tab[1]}</h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
       {step === 'design' && <DesignStep d={d} say={say} onKeep={shelve} />}
@@ -270,6 +269,7 @@ function App() {
       {step === 'colour' && <ColorStep d={d} say={say} toLayers={() => setStep('layers')} />}
       {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
       {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} />}
+      <div className="walk">{nth > 0 && <button aria-label={`Back to ${STEPS[nth - 1][1]}`} onClick={() => setStep(STEPS[nth - 1][0])}><Icon name="down" />{STEPS[nth - 1][1]}</button>}{next && <button className="next" onClick={() => setStep(next[0])}>Next: {next[1]}<Icon name="down" /></button>}</div>
     </aside>}
 
     {!photo && <div className="rail">

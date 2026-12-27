@@ -1,8 +1,11 @@
+import { PRINTERS } from './printers.ts'
+import type { Print } from './design.ts'
+
 /** Changing colour the way BambuStudio and Snapmaker Orca do: flush, then prime on a tower. Settings come from the owner's own sliced files. */
 
-/** Filament each new colour prints on the tower before it touches the piece, mm3 (prime_volume). */
-export const PRIME = 45
-const RIB = 8, EXTRA = 8, GAP = 1.5
+const RIB = 6, EXTRA = 8, CORE = 10
+/** Filament each new colour prints on the tower before it touches the piece, mm3. The owner can set another amount for each printer. */
+export const primeOf = (p: Print) => p.machines[`${p.printer}.prime`] ?? PRINTERS[p.printer].prime
 /** Smallest safe width for a tower this tall, mm. shortcut: from memory of the slicers' own table, check against a sliced multicolour file. */
 const STEADY = [[0, 5], [100, 20], [250, 40], [350, 60], [500, 80]]
 
@@ -20,14 +23,18 @@ export function flushed(from: string, to: string, held: number) {
 }
 
 export type Line = [number, number][]
-/** A square tower with a rib on each corner. area is the cross-section of the thinnest line that primes, tall the height of the last colour change. */
-export function towerShape(lw: number, area: number, tall: number, brim: number) {
-  const w = Math.sqrt((PRIME * GAP * lw) / area), b = w / 2 + 0.9 * lw, r = Math.min(RIB, b) / 2
+/**
+ * A small square tower that stands on four long feet. The feet are as wide as a slicer's tower at the bed and run out at the top, where nothing can tip it.
+ * The walls count as priming, so little more than the asked amount goes into it. area is the cross-section of the thinnest line that primes, tall the height of the last colour change.
+ */
+export function towerShape(lw: number, area: number, tall: number, brim: number, prime: number) {
+  // room inside for all of it, even near the top where the walls are short
+  const c = 1.15 * lw, w = Math.max(CORE, (c * (Math.sqrt(16 + (4 * prime) / (area * c)) - 4)) / 2), b = w / 2 + 0.9 * lw, r = Math.min(RIB, b) / 2
   const i = Math.max(1, STEADY.findIndex(s => s[0] >= tall)), [[h0, d0], [h1, d1]] = [STEADY[i - 1], STEADY[i]]
-  const tip = (Math.SQRT2 * Math.max(2 * b, d0 + ((tall - h0) / (h1 - h0)) * (d1 - d0)) + EXTRA) / (2 * Math.SQRT2)
-  const rings = Math.round(brim / lw)
+  const foot = (Math.SQRT2 * Math.max(2 * b, 1.15 * (d0 + ((tall - h0) / (h1 - h0)) * (d1 - d0))) + EXTRA) / (2 * Math.SQRT2)
+  const rings = Math.round(brim / lw), tipAt = (z: number) => b + (foot - b) * Math.max(0.12, 1 - z / tall)
   /** The wall, or a brim ring o mm outside it. */
-  const wall = (o = 0): Line => {
+  const wall = (tip: number, o = 0): Line => {
     const B = b + o, k = (r + o) / Math.SQRT2, q = tip + o / Math.SQRT2, e = Math.max(0, B - 2 * k)
     const p = ([[1, 1], [-1, 1], [-1, -1], [1, -1]] as const).flatMap(([x, y]): Line => {
       const c: Line = [[x * B, y * e], [x * (q + k), y * (q - k)], [x * (q - k), y * (q + k)], [x * e, y * B]]
@@ -35,19 +42,19 @@ export function towerShape(lw: number, area: number, tall: number, brim: number)
     })
     return [...p, p[0]]
   }
-  /** Lines to and fro inside the wall, at most gap apart, across the ones below. */
-  const zigzag = (gap: number, across: boolean): Line => {
-    const n = Math.max(2, Math.ceil(w / gap))
-    return Array.from({ length: 2 * n }, (_, i): [number, number] => {
-      const row = i >> 1, u = (row % 2 === i % 2 ? -1 : 1) * (w / 2), v = (row / (n - 1) - 0.5) * w
-      return across ? [v, u] : [u, v]
-    })
-  }
+  /** This many lines to and fro inside the wall, across the ones below. */
+  const zigzag = (n: number, across: boolean): Line => Array.from({ length: 2 * n }, (_, i): [number, number] => {
+    const row = i >> 1, u = (row % 2 === i % 2 ? -1 : 1) * (w / 2), v = (row / (n - 1) - 0.5) * w
+    return across ? [v, u] : [u, v]
+  })
+  const solid = Math.ceil(w / lw) + 1, long = (l: Line) => l.reduce((s, p, i) => s + (i ? Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0)
   return {
-    reach: tip + r / Math.SQRT2 + rings * lw * Math.SQRT2 + lw,
-    /** What a layer lays down. A new colour is primed first, so the wall and the piece only get clean plastic. */
-    layer: (j: number, change: boolean, bead: number): Line[] => j === 0
-      ? [...Array.from({ length: rings }, (_, i) => wall((rings - i) * lw)), wall(), zigzag(lw, false)]
-      : [zigzag(change ? (w * w * bead) / PRIME : 4 * GAP * lw, j % 2 === 1), wall()],
+    reach: foot + r / Math.SQRT2 + rings * lw * Math.SQRT2 + lw,
+    /** What the layer at height z lays down. A new colour is primed inside first, then in the wall, so the piece only gets clean plastic. The lowest three are solid, to hold on to the bed. */
+    layer: (j: number, change: boolean, bead: number, z: number): Line[] => {
+      const round = wall(tipAt(j ? z : 0)); if (!j) return [...Array.from({ length: rings }, (_, i) => wall(foot, (rings - i) * lw)), round, zigzag(solid, false)]
+      const left = change ? Math.max(0.4 * prime, prime - long(round) * bead) / bead : 0 // mm of line still to prime
+      return [zigzag(j < 3 ? solid : Math.max(3, Math.ceil((left - w) / w) + 1), j % 2 === 1), round]
+    },
   }
 }

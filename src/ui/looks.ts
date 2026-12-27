@@ -1,6 +1,6 @@
-import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, PUFFS, defaultDesign, presetShape } from '../engine/design.ts'
+import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, PATTERNS, PUFFS, SHAPES, STITCHES, defaultDesign, presetShape } from '../engine/design.ts'
 import { fitGlass } from '../engine/glass.ts'
-import { type PartKind, newPart } from '../engine/parts.ts'
+import { PARTS, PART_GROUPS, type PartKind, newPart } from '../engine/parts.ts'
 import { type Motif, story } from './pictures.ts'
 
 /** The container a design opens with: its flat sides, and full for one with a narrower base that fills more of the piece. */
@@ -64,6 +64,93 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
     ribs('Rainbows', put(on('blossom', { height: 140 }), all('arch', 7, 3, 36, { size: 48, out: 6 })), melt('#d9343f', '#f0a030', '#4fae5a', '#2f7fd0'), { out: 0.6 }), ribs('Cathedral', put(on('pavilion', { height: 230 }), el('window', { around: 4, rows: 2, step: 72, size: 66, shift: 0, t: 0.42, out: 6 })), one('#cfc6b4'), { out: 0.6 }), ribs('Temple columns', put(tube(210, 105), el('column', { around: 9, size: 190, wide: 0.5, out: 7 })), one('#e9e2d2'), { out: 0.5 }),
     ribs('Party garlands', put(on('bell'), el('swag', { around: 6, rows: 3, step: 38, size: 72, out: 6, shift: 0.5 })), one('#e8b84a'), { out: 0.6 }), ribs('Lace collar', put(on('trumpet', { height: 200, width: 140 }), el('lace', { around: 11, rows: 7, step: 25, size: 38, out: 4 })), one('#fbf3ea'), { out: 0.5 }), ribs('Laced boot', put(on('hourglass'), el('stitch', { around: 6, rows: 2, step: 84, size: 84, shift: 0, out: 5 })), one('#6b3a2a'), { out: 0.6 }), ribs('Zip jacket', put(on('snake', { height: 200 }), el('zip', { size: 170, out: 5, wide: 1.4, around: 2 })), one('#3f5f94'), { out: 0.8 }),
     ribs('Knots', put(on('classic', { width: 125 }), all('knot', 7, 5, 34, { size: 38, out: 7 })), one('#d9c39a'), { out: 0.6 }), ribs('Toy blocks', put(on('house'), all('cube', 8, 4, 31, { size: 36, out: 8 })), one('#2f7f9f'), { out: 0.6 }), ribs('Tailor', put(on('accordion', { bulges: 0, height: 140, width: 120 }), el('button', { around: 8, rows: 4, step: 32, size: 30, mix: 0.35, out: 5 })), one('#8d6bb8'), { out: 0.6 }) ] },
+  { label: 'Food and fruit', items: [
+    ribs('Orchard', put(on('bowl', { height: 105, width: 170 }), el('apple', { around: 9, size: 42, t: 0.55, out: 10 }), el('leaf', { around: 9, u: 0.87, size: 26, t: 0.24, turn: 50, out: 5 })), one('#b8232f'), { out: 0.7 }),
+    ribs('Strawberry patch', put(on('capsule', { height: 165, width: 120 }), all('strawberry', 8, 5, 31, { size: 32, out: 9 }), el('blossom', { around: 4, rows: 2, step: 62, size: 20, u: 0.87, t: 0.4, out: 4 })), one('#e0344a'), { out: 0.7 }),
+    ribs('Banana split', put(on('petalbox', { height: 160 }), el('banana', { around: 6, rows: 4, step: 38, size: 42, out: 8, turn: 18 })), one('#f2c83a'), { out: 0.7 }),
+    ribs('Pineapple', put(on('gourd', { height: 200, width: 125 }), el('pineapple', { around: 5, rows: 2, step: 78, size: 72, out: 11, t: 0.45 })), one('#d9a02a'), { out: 0.7 }),
+    glass(ribs('Lemonade', put(tube(180, 112), all('citrus', 7, 5, 36, { size: 40, out: 6 })), one('#f5d63a'), { out: 0.7 })),
+    ribs('Avocado', put(on('dewdrop'), all('avocado', 6, 4, 42, { size: 46, out: 10 })), one('#5f7f35'), { out: 0.7 }),
+    ribs('Pea pods', put(on('totem', { height: 180 }), all('peapod', 9, 4, 44, { size: 48, out: 8, turn: 24, flip: true })), one('#6fae45'), { out: 0.7 }),
+    ribs('Chilli string', put(on('spindle', { height: 200 }), el('chilli', { around: 8, rows: 4, step: 42, size: 46, out: 8, mix: 0.45, turn: 25 })), one('#c4211c'), { out: 0.7 }),
+    ribs('Carrot patch', put(on('planter', { height: 130, width: 140 }), el('carrot', { around: 8, size: 82, t: 0.5, out: 9, mix: 0.2 })), melt('#e0701c', '#ee8a2a', '#a8b84a', '#4f8f3a'), { out: 0.7 }),
+    ribs('Ice cream parlour', put(on('monolith', { height: 170, width: 120 }), all('icecream', 6, 3, 54, { size: 52, out: 10 })), melt('#d9a066', '#f0c8a0', '#f7b8c8', '#fdf0f3'), { out: 0.7 }),
+    ribs('Bakery', put(on('cloudpot', { height: 130, width: 130 }), all('cupcake', 7, 3, 42, { size: 42, out: 10 })), one('#f0a8b8'), { out: 0.7 }),
+    ribs('Sweet jar', put(on('jar', { height: 175 }), el('candy', { around: 6, rows: 5, step: 33, size: 38, out: 8, mix: 0.5, turn: 30 })), one('#e0559a'), { out: 0.7 }),
+    ribs('Pizza night', put(on('house', { height: 140, width: 125 }), all('pizza', 7, 3, 44, { size: 46, out: 7 })), one('#e08a34'), { out: 0.7 }),
+    ribs('Coffee break', put(tube(120, 112), el('coffee', { around: 5, size: 60, t: 0.5, out: 9 }), el('bean', { around: 10, rows: 2, step: 92, size: 16, t: 0.5, shift: 0, out: 5, turn: 35 })), one('#6b4630'), { out: 0.7 }) ] },
+  { label: 'Leaves, trees and buds', items: [
+    ribs('Autumn', put(on('driftstone', { height: 175 }), el('maple', { around: 6, rows: 4, step: 42, size: 48, out: 5, mix: 0.6, turn: 15 })), melt('#7a2e1f', '#c4502a', '#e8963a', '#f2c95a'), { out: 0.7 }),
+    ribs('Ginkgo gold', put(on('swan', { height: 210, width: 130 }), el('ginkgo', { around: 7, rows: 5, step: 38, size: 42, out: 5.5, mix: 0.5 })), one('#e0b93a'), { out: 0.7 }),
+    ribs('Succulent garden', put(on('pebble', { height: 120, width: 155 }), el('succulent', { around: 7, rows: 3, step: 40, size: 48, out: 7, mix: 0.5 })), melt('#5f8f7a', '#8ab89a', '#b8d0b0', '#e0b8c0'), { out: 0.7 }),
+    ribs('Dandelion wishes', put(on('teardrop', { height: 200, width: 130 }), el('dandelion', { around: 5, size: 98, t: 0.42, out: 6, mix: 0.35 })), one('#e9ecdf'), { count: 100, out: 0.7 }),
+    ribs('Forest walk', put(tube(150, 125), el('tree', { around: 6, size: 84, t: 0.42, out: 9, mix: 0.35 }), el('bird', { around: 3, size: 22, t: 0.85, out: 5 })), one('#3f7a48'), { out: 0.7 }),
+    ribs('Winter wood', put(on('lantern', { height: 180, width: 125 }), el('fir', { around: 6, size: 96, t: 0.4, out: 8, mix: 0.4 }), el('star', { around: 6, u: 0.9, size: 18, t: 0.8, out: 5 })), melt('#23503f', '#3f7f62', '#a8cfc0', '#f4f8f6'), { out: 0.7 }),
+    ribs('Holly', put(on('goblet', { width: 130 }), all('holly', 6, 5, 35, { size: 44, out: 7 })), one('#2f6b3f'), { out: 0.7 }),
+    glass(ribs('Bamboo grove', put(tube(200, 108), el('bamboo', { around: 8, size: 190, t: 0.5, out: 7, mix: 0.12 })), one('#8fae4a'), { out: 0.7 })) ] },
+  { label: 'More creatures', items: [
+    ribs('Honey bees', put(on('beehive', { bulges: 0, height: 165 }), el('bee', { around: 6, rows: 3, step: 48, size: 40, out: 8, mix: 0.4 }), el('hex', { around: 6, rows: 3, step: 48, size: 24, u: 0.9, out: 4 })), one('#eab030'), { out: 0.7 }),
+    ribs('Dragonfly pond', put(on('lotus'), el('dragonfly', { around: 4, rows: 3, step: 52, size: 54, out: 6, mix: 0.45, turn: 35 })), melt('#1f5f5a', '#3f9f8f', '#8fd0c0', '#e4f4e8'), { out: 0.7 }),
+    ribs('Penguin parade', put(tube(130, 125), el('penguin', { around: 7, size: 74, t: 0.45, out: 9 })), one('#3a4452'), { out: 0.7 }),
+    ribs('Puppy', put(on('moonjar', { height: 160, width: 140 }), el('dog', { size: 104, t: 0.5, out: 12, around: 2 }), el('paw', { size: 34, u: 0.066, t: 0.5, around: 2, out: 6 })), one('#b98352'), { out: 0.7 }),
+    ribs('Fox den', put(on('capsule', { height: 150, width: 130 }), el('fox', { around: 4, size: 74, t: 0.52, out: 11 })), one('#d9662a'), { out: 0.7 }),
+    ribs('Elephant walk', put(on('urn', { height: 170, width: 155 }), el('elephant', { around: 5, size: 74, t: 0.55, out: 11 }), el('blossom', { around: 10, size: 20, t: 0.14, out: 4 })), one('#8d949e'), { out: 0.7 }),
+    ribs('Frog pond', put(on('bowl', { height: 100, width: 170 }), el('frog', { around: 7, size: 54, t: 0.52, out: 10 })), one('#6aa83f'), { out: 0.7 }),
+    ribs('Hedgehog hill', put(on('driftstone', { height: 140, width: 140 }), el('hedgehog', { around: 5, rows: 2, step: 58, size: 56, out: 8, mix: 0.25 })), one('#8a6242'), { out: 0.7 }),
+    ribs('Snake charmer', put(on('amphora', { height: 230, width: 130 }), el('snake', { around: 4, size: 150, t: 0.46, out: 9 })), one('#4f7f3f'), { out: 0.7, count: 110 }),
+    ribs('Dinosaurs', put(on('totem', { height: 175, width: 125 }), all('dino', 4, 3, 56, { size: 60, out: 9, flip: true })), one('#5a9a6a'), { out: 0.7 }),
+    ribs('Cobwebs', put(on('hourglass', { width: 125 }), el('web', { around: 4, rows: 3, step: 62, size: 72, out: 4.5, mix: 0.5 })), one('#3a3842'), { out: 0.7 }) ] },
+  { label: 'Under the sea', items: [
+    ribs('Whale song', put(tube(150, 130), el('whale', { around: 4, size: 84, t: 0.56, out: 11, turn: 8, flip: true }), el('wave', { around: 14, size: 26, t: 0.12, out: 5 })), melt('#123a5f', '#2a6f9f', '#7fb8d0', '#eaf5f7'), { out: 0.7 }),
+    ribs('Crab beach', put(on('dewdrop', { height: 150, width: 140 }), el('crab', { around: 6, rows: 3, step: 46, size: 48, out: 8, mix: 0.4 })), one('#d9502f'), { out: 0.7 }),
+    ribs('Seahorse', put(on('bottle', { height: 220, width: 125 }), el('seahorse', { around: 5, size: 110, t: 0.36, out: 8, flip: true })), one('#e8a04a'), { out: 0.7, count: 110 }),
+    ribs('Jellyfish', put(on('bell', { height: 190, width: 140 }), el('jelly', { around: 6, rows: 2, step: 78, size: 72, out: 9, mix: 0.3, t: 0.48 })), melt('#3a2a7a', '#7a5fc0', '#c89ad8', '#f7dcec'), { out: 0.7 }),
+    ribs('Coral reef', put(tube(180, 122), el('coral', { around: 6, size: 96, t: 0.3, out: 7, mix: 0.35 }), el('fish', { around: 5, rows: 2, step: 30, size: 28, t: 0.78, out: 6, mix: 0.4 })), one('#f07a62'), { out: 0.7 }),
+    ribs('The great wave', put(on('planter', { height: 150, width: 140 }), all('wave', 7, 4, 36, { size: 48, out: 8 })), melt('#12305f', '#2a5f9f', '#8fc0d8', '#f6f4e8'), { out: 0.7 }),
+    ribs('Kraken', put(on('jar', { height: 190, width: 135 }), el('tentacle', { around: 7, size: 165, t: 0.46, out: 10, flip: true })), one('#7a2f5a'), { out: 0.7 }) ] },
+  { label: 'Sky and travel', items: [
+    ribs('Rocket launch', put(tube(180, 118), el('rocket', { around: 4, size: 96, t: 0.5, out: 10 }), el('star4', { around: 4, rows: 3, step: 52, u: 0.94, size: 24, out: 6, shift: 0 })), one('#d8dbe2'), { out: 0.7 }),
+    ribs('Saturn', put(on('onion', { height: 180 }), el('planet', { around: 5, rows: 4, step: 40, size: 50, out: 9, mix: 0.6 })), melt('#1a1440', '#4a3a8a', '#b87ab8', '#f4c98a'), { count: 100, out: 0.7 }),
+    ribs('Shooting stars', put(on('tornado', { twist: 0, sway: 0 }), el('comet', { around: 5, rows: 4, step: 44, size: 46, out: 8, mix: 0.4 })), one('#2a3f8a'), { out: 0.7 }),
+    ribs('Paper planes', put(on('leaning', { lean: 0.08, height: 190 }), el('plane', { around: 5, rows: 4, step: 44, size: 48, out: 7, mix: 0.4 })), one('#e6eef4'), { out: 0.7 }),
+    ribs('Balloon festival', put(on('capsule', { height: 200, width: 130 }), el('balloon', { around: 5, rows: 2, step: 82, size: 78, out: 11, mix: 0.4 })), melt('#3f8fd0', '#8fd0e0', '#f4c04a', '#e0503f'), { out: 0.7 }),
+    ribs('Regatta', put(on('bowl', { height: 120, width: 165, pts: [0.72, 0.9, 1, 1, 0.98, 0.96] }), el('boat', { around: 7, size: 68, t: 0.52, out: 8 }), el('wave', { around: 18, size: 18, t: 0.1, out: 4 })), one('#2f7fc0'), { out: 0.7 }),
+    ribs('Lighthouse', put(on('stepped', { height: 210, width: 140 }), el('lighthouse', { around: 4, size: 112, t: 0.3, out: 9 })), one('#d9402f'), { out: 0.7 }),
+    ribs('High peaks', put(tube(160, 135), el('mountain', { around: 5, size: 92, t: 0.34, out: 14, mix: 0.3 }), el('cloud', { around: 5, u: 0.9, size: 34, t: 0.8, out: 6 })), melt('#4a5568', '#7f8fa6', '#c8d4e0', '#ffffff'), { out: 0.7 }),
+    ribs('Rush hour', put(on('accordion', { bulges: 0, height: 150, width: 130 }), all('car', 6, 4, 34, { size: 46, out: 8, flip: true })), one('#e8a82a'), { out: 0.7 }),
+    ribs('Village', put(on('planter', { height: 145, width: 145 }), el('cottage', { around: 6, size: 54, t: 0.28, out: 8 }), el('fir', { around: 6, u: 0.9, size: 40, t: 0.26, out: 7 }), el('cloud', { around: 6, size: 30, t: 0.76, out: 6 })), one('#c2643f'), { out: 0.7 }),
+    ribs('Rainy day', put(on('mushroom', { height: 170, width: 140 }), el('umbrella', { around: 5, size: 60, t: 0.26, out: 8 }), el('tear', { around: 10, rows: 2, step: 22, size: 15, t: 0.68, out: 4 })), one('#3f5f9f'), { out: 0.7 }) ] },
+  { label: 'Around the house', items: [
+    ribs('Tea party', put(on('capsule', { height: 130, width: 140 }), el('teapot', { around: 5, size: 76, t: 0.48, out: 11 }), el('heart', { around: 10, size: 14, t: 0.88, out: 4 })), one('#7fb0c8'), { out: 0.7 }),
+    ribs('Bright idea', put(on('teardrop', { height: 190, width: 135 }), el('bulb', { around: 5, rows: 2, step: 78, size: 66, out: 11, t: 0.42 })), one('#f4d04a'), { count: 100, out: 0.7 }),
+    ribs('Old keys', put(on('urn', { height: 170, width: 135 }), all('key', 9, 3, 54, { size: 54, out: 6, flip: true })), one('#a07a3f'), { out: 0.7 }),
+    ribs('Jingle bells', put(on('bell', { height: 165, width: 130 }), el('bell', { around: 6, rows: 3, step: 46, size: 46, out: 10, turn: 14, flip: true })), one('#d8a22f'), { out: 0.7 }),
+    ribs('Guitar band', put(on('monolith', { height: 190, width: 125, sides: 6 }), el('guitar', { around: 6, size: 130, t: 0.48, out: 7 })), one('#a8612f'), { out: 0.6 }),
+    ribs('Piano bar', put(tube(130, 121), el('piano', { around: 7, size: 54, t: 0.25, out: 6, wide: 0.995 }), el('note', { around: 6, size: 32, t: 0.74, out: 6, mix: 0.4 })), one('#24242a'), { out: 0.5 }),
+    ribs('Reading glasses', put(on('spindle', { height: 190, width: 130 }), all('glasses', 5, 6, 28, { size: 60, out: 6 })), one('#3f4a5a'), { out: 0.7 }),
+    ribs('Lucky dice', put(on('gem', { swing: 0, twist: 0, height: 170, width: 125 }), el('dice', { around: 6, rows: 4, step: 40, size: 38, out: 8, turn: 14, flip: true })), one('#c02a35'), { out: 0.7 }),
+    ribs('Jigsaw', put(tube(155, 118), el('puzzle', { around: 7, rows: 4, step: 37, size: 46, shift: 0, out: 5 })), one('#3f9fb0'), { out: 0.5 }),
+    ribs('Movie night', put(on('hourglass', { height: 195, width: 125 }), el('film', { around: 6, size: 180, t: 0.5, out: 5 })), one('#2b2b31'), { out: 0.5 }),
+    ribs('Treehouse ladder', put(on('tower', { twist: 40, sides: 0 }), el('ladder', { around: 6, size: 170, t: 0.48, out: 5.5 })), one('#a8794a'), { out: 0.6 }) ] },
+  { label: 'Ornament', items: [
+    ribs('Mandala', put(on('pebble', { height: 130, width: 160 }), el('mandala', { around: 6, size: 84, t: 0.5, out: 4.5 })), one('#c2408a'), { out: 0.5 }),
+    ribs('Paisley shawl', put(on('classic', { width: 130, height: 195 }), all('paisley', 7, 5, 37, { size: 46, out: 6.5, turn: 12, flip: true })), one('#8a2f5f'), { out: 0.6 }),
+    ribs('Peacock eyes', put(on('trumpet', { height: 215, width: 145 }), all('plume', 8, 6, 34, { size: 58, out: 6 })), melt('#1d6a5f', '#2f8f9f', '#3f5fc0', '#6a3fa0'), { out: 0.5 }),
+    ribs('Festival of lamps', put(on('lantern', { height: 170, width: 130 }), all('diya', 7, 4, 40, { size: 46, out: 9 }), el('star4', { around: 7, rows: 3, step: 40, size: 14, u: 0.816, shift: 0.5, out: 4 })), melt('#8a2f1f', '#d9642a', '#f0a83a', '#fbe08a'), { out: 0.7 }),
+    ribs('Fleur-de-lis', put(on('amphora', { height: 215, width: 135 }), all('fleur', 7, 5, 42, { size: 46, out: 7 })), one('#2f3f8a'), { out: 0.7 }),
+    ribs('Wrought iron', put(on('goblet', { height: 190, width: 135 }), all('scroll', 6, 4, 46, { size: 58, out: 7, flip: true })), one('#2f3034'), { out: 0.5 }),
+    ribs('Curtain tassels', put(on('jar', { height: 180, width: 130 }), el('tassel', { around: 10, size: 74, t: 0.36, out: 7 }), el('rope', { around: 20, size: 22, t: 0.72, out: 5, wide: 1.4 })), one('#9a2f3a'), { out: 0.7 }),
+    glass(ribs('Moorish stars', put(tube(175, 122), el('star8', { around: 8, rows: 4, step: 43, size: 46, shift: 0, out: 6 }), el('quatrefoil', { around: 8, rows: 3, step: 43, size: 18, u: 0.8785, shift: 0, out: 4 })), one('#1f7f8f'), { out: 0.4 })),
+    ribs('Gothic tracery', put(on('plinth', { height: 185, width: 125 }), all('quatrefoil', 6, 4, 45, { size: 50, out: 6 })), one('#a8a49a'), { out: 0.5 }),
+    ribs('Triskele stone', put(on('urn', { height: 165, width: 145 }), el('triskele', { around: 5, rows: 2, step: 72, size: 72, out: 6 })), one('#6f7f6a'), { out: 0.5 }),
+    ribs('Greek temple', put(tube(170, 121), el('greek', { around: 9, rows: 2, step: 128, size: 40, shift: 0, t: 0.5, out: 5 }), el('column', { around: 9, size: 82, t: 0.5, wide: 0.7, out: 6 })), one('#e6dcc4'), { out: 0.4 }),
+    ribs('Cornice', put(on('stepped', { height: 170, width: 140 }), el('eggdart', { around: 10, rows: 3, step: 54, size: 42, shift: 0, out: 7 })), one('#d8c8ae'), { out: 0.5 }),
+    ribs('Forever', put(on('gourd', { height: 185, width: 130 }), all('infinity', 6, 5, 36, { size: 54, out: 7 })), one('#b06a9a'), { out: 0.6 }),
+    ribs('Mooring ropes', put(on('pawn', { height: 185, width: 125 }), el('rope', { around: 12, size: 170, t: 0.48, out: 6 })), one('#cdb288'), { out: 0.4 }),
+    ribs('Maypole ribbons', put(on('capsule', { height: 195, width: 120 }), el('ribbon', { around: 9, size: 175, t: 0.5, out: 8 })), melt('#d8436b', '#f08a5a', '#f4c95d', '#7fc4a8'), { out: 0.4 }),
+    ribs('Backbone', put(on('hourglass', { height: 200, width: 120 }), el('spine', { around: 6, size: 180, t: 0.5, out: 8 })), one('#e4ddcd'), { out: 0.5 }),
+    ribs('Icicles', put(on('corolla', { height: 150 }), el('icicle', { around: 9, size: 84, t: 0.66, out: 8, mix: 0.2 })), melt('#6fa8d0', '#a8d0e4', '#dcecf4', '#ffffff'), { out: 0.5 }),
+    ribs('Sergeant stripes', put(on('tower', { twist: 0, sides: 0, height: 190 }), el('chevrons', { around: 8, size: 180, t: 0.5, out: 6 })), one('#56683a'), { out: 0.5 }) ] },
   { label: 'Balls, drips and dents', items: [
     { ...yarn('Cream pebble', put(on('capsule', { height: 200, width: 120 }), el('capsule', { around: 9, rows: 6, step: 26, size: 34, out: 6, mix: 0.4, wide: 1.1 })), { type: 'plain', count: 150, out: 0, tall: 1, drift: 0 }, one('#efe6d2')) }, ribs('Donut shop', put(tube(165, 115), all('donut', 7, 5, 31, { size: 36, out: 8 })), one('#f0a8c0'), { out: 0.7 }), ribs('Moon craters', put(on('moonjar', { height: 160, width: 150 }), el('crater', { around: 8, rows: 6, step: 26, size: 34, out: 5, mix: 1 })), one('#a9a9ae'), { out: 0.5 }),
     { ...yarn('Thumb pot', put(on('pebble', { height: 125, width: 150 }), all('dent', 9, 4, 27, { size: 36, out: 8 })), { type: 'plain', count: 150, out: 0, tall: 1, drift: 0 }, one('#c4683f')) }, ribs('Berries', put(on('teardrop', { height: 180, width: 130 }), all('berry', 7, 5, 31, { size: 36, out: 10 })), one('#8a1f4f'), { count: 110, out: 0.6 }), ribs('Pearl strings', put(on('swan'), el('beads', { around: 12, rows: 4, step: 48, size: 60, shift: 0, t: 0.5, out: 6 })), one('#f4efe6'), { out: 0.5 }), ribs('Honey drip', put(on('beehive'), el('drip', { around: 11, size: 84, t: 0.74, out: 8, mix: 0.6 })), one('#e8a024'), { out: 0.5 }),
@@ -103,6 +190,8 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
     moves('Clover lace', on('petalbox'), one('#4f8a4a'), { type: 'trefoil', count: 40, out: 4.4, width: 0.85 }), 
     moves('Tulip lace', on('lotus'), melt('#4f7f4a', '#a0b85a', '#f0a8b8', '#d9436b'), { type: 'tulip', count: 42, out: 4 }) ] },
 ]
+/** Everything on a ready design, in words, so that a search finds it. */
+export const about = ({ shape: S, stitch: T, pattern: P, glass }: Look) => [SHAPES[S.preset]?.label, ...S.parts.map(p => `${PARTS[p.kind][0]} ${PART_GROUPS.find(g => g.items.includes(p.kind))!.label}`), S.puff !== 'none' && PUFFS[S.puff].label, STITCHES.find(x => x[0] === T.type)?.[1], P.type !== 'all' && PATTERNS.find(x => x[0] === P.type)?.[1], glass && 'glass container inside'].filter(Boolean).join(' ')
 /** What a ready design is built on. No two may be the same. */
 export function idea({ shape: S, stitch: T, pattern: P, color: C }: Look) {
   if (S.parts.length) return `on the wall: ${S.parts[0].kind}`

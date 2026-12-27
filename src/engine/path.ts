@@ -8,7 +8,7 @@ import { LOGO_MIN, around, placeLogo } from './logo.ts'
 import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
 import { rising, waveAt } from './rise.ts'
 import { room as glassRoom } from './glass.ts'
-import { flushed, towerShape } from './purge.ts'
+import { flushed, primeOf, towerShape } from './purge.ts'
 
 const TAU = Math.PI * 2
 const frac = (x: number) => x - Math.floor(x)
@@ -252,7 +252,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   // One unbroken line from the floor to the rim, wherever no colour takes turns and nothing splits. Everything else is made of level, closed rings.
   const spiral = S.necks < 2 && S.legs < 2 && !turns
   // as in a slicer, only prints that change colour by themselves get a tower, and it ends at the last change
-  const tower = P.tower && changes && printer.multi ? towerShape(lw, beadArea(lw, slim), top[last], printer.towerBrim) : null
+  const tower = P.tower && changes && printer.multi ? towerShape(lw, beadArea(lw, slim), top[last], printer.towerBrim, primeOf(P)) : null
   let minPitch = Infinity
   const thinnest = Math.min(1, beadArea(Math.max(P.tip, lh), lh) / beadArea(lw, lh))
   const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
@@ -319,9 +319,11 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
     p.scale = plump(high)
     if (tower && j <= last) {
       p.travel()
-      for (const line of tower.layer(j, slot !== slots[j - 1], beadArea(lw, high))) { for (const [x, y] of line) p.add(x - beside, y + beside, z1, 0, 65535, slot, 0, 1); p.travel() }
+      for (const line of tower.layer(j, slot !== slots[j - 1], beadArea(lw, high), top[j])) { for (const [x, y] of line) p.add(x - beside, y + beside, z1, 0, 65535, slot, 0, 1); p.travel() }
     }
-    for (let k = 0; k < loops.length; k++) {
+    // necks and legs are printed there and back, so the nozzle crosses the gap once a layer, not twice
+    for (let n = 0; n < loops.length; n++) {
+      const k = j % 2 ? loops.length - 1 - n : n
       const o = loops[k], m = o.length / 2, e = flat[k]
       const len = new Float32Array(m + 1), nx = new Float32Array(m), ny = new Float32Array(m)
       for (let i = 0; i < m; i++) {
@@ -602,7 +604,7 @@ function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Arr
   for (let i = 0; i + 1 < flow.length; i++) {
     const l = Math.sqrt((pos[3 * i + 3] - pos[3 * i]) ** 2 + (pos[3 * i + 4] - pos[3 * i + 1]) ** 2 + (pos[3 * i + 5] - pos[3 * i + 2]) ** 2)
     const slot = meta[4 * i + 2]
-    if (slot === TRAVEL) seconds += l / 200 + 0.3
+    if (slot === TRAVEL) seconds += l / 300 + 0.3
     else {
       const g = l * per[slot] * flow[i]
       drawn += l; grams[slot] += g

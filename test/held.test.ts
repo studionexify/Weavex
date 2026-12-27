@@ -4,7 +4,8 @@ import { type Design, defaultDesign, takesTurns } from '../src/engine/design.ts'
 import { TRAVEL, makePath } from '../src/engine/path.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
 import { surprise } from '../src/engine/surprise.ts'
-import { LOOK_GROUPS, idea, openLook } from '../src/ui/looks.ts'
+import { LOOK_GROUPS, about, idea, openLook } from '../src/ui/looks.ts'
+import { search } from '../src/ui/search.ts'
 
 /** Lays a path down on a grid, layer by layer, and measures the longest piece of line, mm, with nothing under it. */
 function hanging(d: Design) {
@@ -38,6 +39,11 @@ test('surprise designs: the same', () => {
 test('no two ready designs are built on the same idea, or share a name', () => {
   const by = new Map<string, string>(); for (const l of ready) { const k = idea(l); assert.ok(!by.has(k), `${l.label} and ${by.get(k)}: ${k}`); by.set(k, l.label) }
   assert.equal(new Set(ready.map(l => l.label)).size, ready.length)
+})
+test('the search finds designs by name, by group and by what is on them, names first', () => {
+  const all = LOOK_GROUPS.flatMap(g => g.items.map(l => ({ name: l.label, more: `${g.label} ${about(l)}` }))), names = (ask: string) => search(ask, all).map(x => x.name)
+  assert.equal(names('whale')[0], 'Whale song'); assert.ok(names('MOIRE').includes('Moiré lamp')); assert.ok(names('fir tree').includes('Village')); assert.ok(names('leaves').includes('Oak') === false && names('leaves').includes('Orchard'))
+  assert.ok(names('red horns').includes('Red horns')); assert.deepEqual(names('zzz'), []); assert.deepEqual(names('  '), [])
 })
 test('a ready design comes back from a saved file just as it was', () => {
   for (const l of ready) { const d = openLook({ ...l, cast: undefined } as typeof l, defaultDesign()); assert.deepEqual(fromJSON(toJSON(d)), d, l.label) }

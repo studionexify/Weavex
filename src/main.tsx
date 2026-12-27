@@ -22,8 +22,8 @@ import { Viewer } from './viewer.ts'
 import './style.css'
 
 const STEPS = [
-  ['design', 'Design', 'Start from something finished'], ['shape', 'Shape', 'Put it on any base shape'], ['stitch', 'Stitch', 'How the line moves'], ['pattern', 'Pattern', 'What goes on the wall'],
-  ['colour', 'Colour', 'Filaments and stripes'], ['layers', 'Layers', 'Bands with their own look'], ['print', 'Print', 'Printer and G-code'],
+  ['design', 'Design'], ['shape', 'Shape'], ['stitch', 'Stitch'], ['pattern', 'Pattern'],
+  ['colour', 'Colour'], ['layers', 'Layers'], ['print', 'Print'],
 ] as const
 type Step = typeof STEPS[number][0]
 
@@ -89,7 +89,7 @@ function App() {
   const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
   const [look, setLook] = useState<Look>(() => startLook(d.print.material)), [photo, setPhoto] = useState(false), [done, setDone] = useState(0)
   const [shot, setShot] = useState<{ url: string; picture: Blob; solid: boolean; of: Design } | null>(null)
-  const [life, setLife] = useState(0), tries = useRef(0)
+  const [views, setViews] = useState(false), [life, setLife] = useState(0), tries = useRef(0)
   const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
   const tab = STEPS.find(x => x[0] === step)
   const [wall, setWall] = useState<Wall>('parts'), [part, setPart] = useState(0), placing = !photo && step === 'pattern' && wall === 'parts', nth = STEPS.findIndex(x => x[0] === step), next = STEPS[nth + 1]
@@ -237,7 +237,7 @@ function App() {
         <button aria-label="Undo" title="Undo" disabled={!canUndo()} onClick={undo}><Icon name="undo" /></button>
         <button aria-label="Redo" title="Redo" disabled={!canRedo()} onClick={redo}><Icon name="redo" /></button>
         <button className="render" aria-pressed={photo} disabled={!path || busy} onClick={() => setPhoto(!photo)}><Icon name="camera" />Render</button>
-        <button className="roll" onClick={() => roll()}><Icon name="dice" />Surprise me</button>
+        <button className="roll" aria-label="Surprise me" title="Surprise me" onClick={() => roll()}><Icon name="dice" /></button>
         <button aria-label="Files" title="Files" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots" /></button>
       </nav>
       {menu && <div className="menu">
@@ -253,13 +253,14 @@ function App() {
       {error || !s ? error || 'Weaving…' : stop ? s.warnings.find(w => w.level === 'stop')!.text : `${clock(s.seconds)} · ${Math.round(s.grams.reduce((a, b) => a + b))} g`}</button>}
 
     {photo && <aside data-step="print" aria-label="Render">
-      <div className="head"><Icon name="camera" /><h2>Render<small>A realistic photo of the print</small></h2>
+      <div className="head"><Icon name="camera" /><h2>Render</h2>
         <button aria-label="Reset Render" title="Reset Render" disabled={busy || !!shot} onClick={() => setLook(startLook(d.print.material))}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" disabled={busy} onClick={() => setPhoto(false)}><Icon name="close" /></button></div>
       <RenderStep look={look} set={x => setLook({ ...look, ...x })} view={v => view.current?.view(v)} busy={busy} done={done} onShoot={shoot} onStop={() => view.current?.stopShoot()} ready={!!shot} onBack={() => setShot(null)}
         onSave={() => attempt(() => savePicture(shot!.of, shot!.picture, shot!.solid), file => `Saved as ${file}.`)} /></aside>}
     {!photo && tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
-      <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 ? `${nth + 1}. ` : ''}{tab[1]}<small>{tab[2]}</small></h2>
+      <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 ? `${nth + 1}. ` : ''}{tab[1]}</h2>
+        {next && nth < 4 && <button className="next" onClick={() => setStep(next[0])}>{next[1]}<Icon name="down" /></button>}
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
       {step === 'design' && <DesignStep d={d} say={say} onKeep={shelve} />}
@@ -269,16 +270,16 @@ function App() {
       {step === 'colour' && <ColorStep d={d} say={say} toLayers={() => setStep('layers')} />}
       {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
       {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} />}
-      {next && <button className="next" onClick={() => setStep(next[0])}>Next: {next[1]}<Icon name="down" /></button>}
     </aside>}
 
     {!photo && <div className="rail">
       <button aria-label={playing ? 'Pause' : 'Watch it print'} title={playing ? 'Pause' : 'Watch it print'} onClick={() => setPlaying(!playing)}><Icon name={playing ? 'pause' : 'play'} /></button>
       <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
       <output>{layer}</output>
-      {(['home', 'side', 'top', 'under'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}
+      <button className="word" aria-expanded={views} title="Look from another side" onClick={() => setViews(!views)}>View</button>
+      {views && (['home', 'side', 'top', 'under'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}
     </div>}
-    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label], i) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}>{i < 4 && <b>{i + 1}</b>}<Icon name={id} />{label}</button>)}</footer>}
+    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label], i) => <button key={id} className={id === 'layers' || (id === 'colour' && !PRINTERS[d.print.printer].multi) ? 'minor' : ''} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}>{i < 4 && <b>{i + 1}</b>}<Icon name={id} />{label}</button>)}</footer>}
     <p className="toast" role="status">{toast}</p>
   </div>
 }

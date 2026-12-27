@@ -6,6 +6,8 @@ import { flushed } from './purge.ts'
 import { type Vars, render } from './template.ts'
 
 export interface Machine { start: string; change: string; end: string }
+/** mm the nozzle wipes along the wall before it leaves, as in the owner's own sliced files. */
+const WIPE = 2
 const FILAMENT = Math.PI * (1.75 / 2) ** 2
 
 export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
@@ -70,14 +72,27 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const held = [0, 0, 0, 0] // filament pulled back in each toolhead
   const feed = (mmps: number) => { const f = Math.round(mmps * 60); if (f === F) return ''; F = f; return ` F${f}` }
   const pull = (mm: number) => { if (retracted < mm) { say(`G1 E-${(mm - retracted).toFixed(2)}${feed(30)}`); retracted = mm } }
-  const go = (x: number, y: number, z: number, wall: boolean) => {
+  /** Lets go of the wall as a slicer does: back over the line just printed while the filament is pulled in, so whatever still oozes stays on the piece and no hair is drawn across the gap. */
+  const wipe = (i: number, mm: number) => {
+    const more = pr.retract - retracted; let left = WIPE; const back: number[][] = []
+    for (let q = i; left > 1e-3 && !Number.isNaN(X) && q > 0 && meta[4 * q - 2] !== TRAVEL; q--) {
+      const ax = pos[3 * q], ay = pos[3 * q + 1], az = pos[3 * q + 2], dx = pos[3 * q - 3] - ax, dy = pos[3 * q - 2] - ay, dz = pos[3 * q - 1] - az, l = Math.hypot(dx, dy); if (l < 1e-4) continue
+      const k = Math.min(1, left / l); back.push([ax + dx * k + cx, ay + dy * k + cy, az + dz * k, l * k]); left -= l * k
+    }
+    const gone = WIPE - left
+    if (more > 0 && gone > 0.4) { for (const [x, y, z, l] of back) say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)} Z${Math.max(z, Z).toFixed(3)} E-${((more * l) / gone).toFixed(5)}${feed(Math.min(50, (30 * gone) / more))}`); retracted = pr.retract; [X, Y] = back[back.length - 1] }
+    pull(mm)
+  }
+  // between necks or legs every move from wall to wall crosses open air
+  const apart = d.shape.necks > 1 || d.shape.legs > 1
+  const go = (i: number, x: number, y: number, z: number, wall: boolean) => {
     // rise above everything printed so far, cross, then come down
-    const near = Math.hypot(x - X, y - Y) < (wall ? 6 : 1.2) && Math.abs(z - Z) < (wall ? 1 : 0.5)
+    const near = Math.hypot(x - X, y - Y) < (wall && !apart ? 6 : 1.2) && Math.abs(z - Z) < (wall ? 1 : 0.5)
     if (!near) {
-      pull(pr.retract)
-      const up = Math.min(pr.bed[2], Math.max(top, z) + 0.8)
+      if (i) wipe(i - 1, pr.retract)
+      const up = Math.min(pr.bed[2], Math.max(top, z) + 0.4)
       say(`G1 Z${up.toFixed(3)}${feed(15)}`)
-      say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)}${feed(200)}`)
+      say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)}${feed(pr.travel)}`)
       say(`G1 Z${z.toFixed(3)}${feed(15)}`)
     } else say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)} Z${z.toFixed(3)}${feed(60)}`)
     if (retracted) { say(`G1 E${retracted.toFixed(2)}${feed(30)}`); retracted = 0 }
@@ -94,11 +109,11 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     else if (P.printer === 'u1') say(`SET_PRINT_STATS_INFO TOTAL_LAYER=${stats.layers} CURRENT_LAYER=${j + 1}`)
     if (layerSlot[j] !== slot) {
       const next = layerSlot[j]
-      pull(pr.toolRetract); held[slot] = retracted
+      wipe(layerStart[j] - 1, pr.toolRetract); held[slot] = retracted
       Object.assign(vars, flush(slot, next), { previous_extruder: spools[slot].at, next_extruder: spools[next].at, current: spools[next].at, old_filament_temp: spools[slot].nozzle, new_filament_temp: spools[next].nozzle, max_layer_z: top, layer_z: path.layerTop[j], layer_num: j, toolchange_count: ++swaps })
       say(render(tpl.change, vars)); say('G90'); say('M83'); say('G92 E0')
       if (P.printer === 'u1') { retracted = held[next] } else retracted = pr.toolRetract
-      slot = next; F = 0; jump = true
+      slot = next; F = 0; jump = true; X = NaN // the new nozzle comes from its dock: lift first, nothing to wipe
       if (j) fan(j)
     }
     if (j === 1 || j === 2) fan(j)
@@ -106,7 +121,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     for (let i = layerStart[j]; i < layerStart[j + 1]; i++) {
       const x = pos[3 * i] + cx, y = pos[3 * i + 1] + cy, z = pos[3 * i + 2]
       if (!inside(x, y, z)) throw new Error(`The path leaves the ${pr.name} bed. Make the piece smaller.`)
-      if (jump) { go(x, y, z, meta[4 * i + 1] > 0 && meta[4 * i + 1] < 65535); owe = 0 } else {
+      if (jump) { go(i, x, y, z, meta[4 * i + 1] > 0 && meta[4 * i + 1] < 65535); owe = 0 } else {
         const l = Math.hypot(x - X, y - Y, z - Z)
         owe += l * area * flow[i - 1] / FILAMENT
         if (l < 0.02) { if (meta[4 * i + 2] === TRAVEL) jump = true; continue }
@@ -118,7 +133,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
       jump = meta[4 * i + 2] === TRAVEL
     }
   }
-  pull(pr.retract)
+  wipe(layerStart[stats.layers] - 1, pr.retract)
   Object.assign(vars, { max_layer_z: top, current: spools[slot].at })
   say(render(tpl.end, vars))
   return out.join('\n') + '\n'

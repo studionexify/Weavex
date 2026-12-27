@@ -6,9 +6,11 @@ import { isTile, patternAt } from '../engine/pattern.ts'
 import { stitchPoints } from '../engine/path.ts'
 import { form, isSingle } from '../engine/relief.ts'
 import { outlines, profile } from '../engine/shape.ts'
+import { search } from './search.ts'
 import { TH, TW, later, paintThumb } from './thumb.ts'
 
 const ICONS = {
+  find: 'M14 5a9 9 0 1 0 .1 0M21 21l7 7', tune: 'M5 10h11M24 10h3M20 6.500v7M5 22h3M16 22h11M12 18.500v7',
   shape: 'M9 4h14l-3 7c6 4 7 14 1 17H11C5 25 6 15 12 11z', stitch: 'M3 21c4 0 3-11 7-11s3 11 7 11 3-11 7-11 3 11 6 11', pattern: 'M8 8h.1M16 8h.1M24 8h.1M8 16h.1M16 16h.1M24 16h.1M8 24h.1M16 24h.1M24 24h.1',
   colour: 'M16 4c6 7 9 11 9 15a9 9 0 0 1-18 0c0-4 3-8 9-15z', layers: 'M5 9h22M5 14h22M5 19h22M5 24h22', print: 'M7 5h18v7l-6 5v4h-6v-4l-6-5zM16 24v4',
   undo: 'M12 8 6 14l6 6M7 14h12a7 7 0 0 1 0 12h-4', redo: 'm20 8 6 6-6 6M25 14H13a7 7 0 0 0 0 12h4', dice: 'M7 7h18v18H7zM12 12h.1M20 12h.1M16 16h.1M12 20h.1M20 20h.1', dots: 'M8 16h.1M16 16h.1M24 16h.1', play: 'M11 7v18l14-9z', pause: 'M12 8v16M20 8v16',
@@ -24,7 +26,6 @@ const ICONS = {
 export type IconName = keyof typeof ICONS
 export const Icon = ({ name }: { name: IconName }) => <svg viewBox="0 0 32 32" aria-hidden="true" className={`icon i-${name}`}><path d={ICONS[name]} /></svg>
 export const Title = ({ icon, children }: { icon: IconName; children: ReactNode }) => <h3><Icon name={icon} />{children}</h3>
-export const Tips = ({ items }: { items: ReactNode[] }) => <ul className="tips">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
 
 /** A dropdown, for one choice out of a list of names. */
 export function Pick<T extends string>({ label, value, options, onPick, bare }: { label: string; value: T; options: { id: T; label: string }[]; onPick: (v: T) => void; bare?: boolean }) {
@@ -63,7 +64,7 @@ export function Dye({ label, value, onChange, className = 'dye', children }: { l
 
 const round = (v: number, step: number) => Number((Math.round(v / step) * step).toFixed(4))
 
-/** A slider drawn as yarn: the part you have pulled is wavy, the rest hangs straight. */
+/** A slider whose value can also be typed. */
 export function Slider({ label, value, min, max, step = 1, unit = '', scale = 1, home, onChange }: {
   label: string; value: number; min: number; max: number; step?: number; unit?: string
   /** Shown value = value x scale. */
@@ -79,9 +80,9 @@ export function Slider({ label, value, min, max, step = 1, unit = '', scale = 1,
       <span className="value">
         <input id={`${id}n`} aria-label={`${label}, exact value`} inputMode="decimal" value={text ?? shown} size={Math.max(2, (text ?? shown).length)}
           onChange={e => setText(e.target.value)} onFocus={e => { setText(shown); e.target.select() }} onBlur={take}
-          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setText(null) }} />{unit}
+          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setText(null) }} />{Number(value) === 1 && unit === ' layers' ? ' layer' : unit}
       </span>
-      <div className="yarn">
+      <div className="track">
         <i className="rest" /><i className="pulled" /><i className="knob" />
         <input id={id} type="range" min={min} max={max} step={step} value={value} aria-valuetext={`${shown}${unit}`}
           onChange={e => onChange(Number(e.target.value))} onDoubleClick={() => home !== undefined && onChange(home)}
@@ -99,28 +100,39 @@ export function Choice<T extends string>({ label, options, value, onPick }: {
   const shown = all || !many ? options : [...first, mine && !first.includes(mine) ? mine : options[7]]
   return (
     <div className={`choice ${options[0]?.note ? 'list' : options[0]?.art ? 'art' : ''}`} role="group" aria-label={label}>
-      {shown.map(o => <button key={o.id} aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.art}<span>{o.label}{o.note && <small>{o.note}</small>}</span></button>)}
+      {shown.map(o => <button key={o.id} title={o.note} aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.art}<span>{o.label}</span></button>)}
       {many && <button className="all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${options.length}`}</button>}
     </div>
   )
 }
 
-/** A big library in named groups. Only the open group is drawn, and it starts on the one in use. */
-export function Gallery<T extends string>({ label, groups, value, options, onPick }: {
+/** A big library in named groups. Only the open group is drawn, and it starts on the one in use. The search looks through all of them. */
+export function Gallery<T extends string>({ label, groups, value, options, onPick, words, find: open0 = false }: {
   label: string; groups: readonly { label: string; items: readonly T[] }[]; value: T | null
   options: (id: T) => { label: string; art?: ReactNode }; onPick: (v: T) => void
+  /** More words that should find this one, besides its name and its group. */ words?: (id: T) => string
+  /** Starts with the search box on show. */ find?: boolean
 }) {
-  const mine = groups.findIndex(g => value !== null && g.items.includes(value)), [open, setOpen] = useState(Math.max(0, mine))
-  const last = useRef(value)
+  const mine = groups.findIndex(g => value !== null && g.items.includes(value)), [open, setOpen] = useState(Math.max(0, mine)), [ask, setAsk] = useState<string | null>(open0 ? '' : null), [most, setMost] = useState(24)
+  const size = groups.reduce((n, g) => n + g.items.length, 0), last = useRef(value), box = useRef<HTMLInputElement>(null)
   if (last.current !== value) { last.current = value; if (mine >= 0 && mine !== open) setOpen(mine) }
+  const tile = (id: T) => { const o = options(id); return <button key={id} aria-pressed={id === value} onClick={() => onPick(id)}>{o.art}<span>{o.label}</span></button> }
+  const hits = ask?.trim() ? search(ask, groups.flatMap(g => g.items.map(id => ({ id, name: options(id).label, more: `${g.label} ${words?.(id) ?? ''}` })))) : null
+  const shut = () => { if (open0) { setAsk(''); box.current?.focus() } else setAsk(null) }
   return (
     <div className="gallery">
-      <div className="groups"><button aria-label="Group before" onClick={() => setOpen((open + groups.length - 1) % groups.length)}><Icon name="down" /></button>
-      <Pick bare label={`${label}, group`} value={String(open)} options={groups.map((g, i) => ({ id: String(i), label: `${g.label} (${g.items.length})` }))} onPick={i => setOpen(Number(i))} />
-      <button aria-label="Next group" onClick={() => setOpen((open + 1) % groups.length)}><Icon name="down" /></button></div>
-      <div className="choice art" key={open} role="group" aria-label={label}>
-        {groups[open].items.map(id => { const o = options(id); return <button key={id} aria-pressed={id === value} onClick={() => onPick(id)}>{o.art}<span>{o.label}</span></button> })}
-      </div>
+      {ask !== null && <div className="find"><Icon name="find" /><input ref={box} type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder={`Search ${size} ${label.toLowerCase()}`} value={ask} autoFocus={!open0} autoComplete="off" enterKeyHint="search"
+        onChange={e => { setAsk(e.target.value); setMost(24) }} onKeyDown={e => { if (e.key === 'Escape') shut(); if (e.key === 'Enter') e.currentTarget.blur() }} />
+        {(ask || !open0) && <button aria-label={ask ? 'Clear search' : 'Close search'} onClick={() => (ask ? (setAsk(''), box.current?.focus()) : shut())}><Icon name="close" /></button>}</div>}
+      {hits ? <>
+        <p role="status">{hits.length ? `${hits.length} found` : 'Nothing found'}</p>
+        <div className="choice art" key="found" role="group" aria-label={`${label} found`}>{hits.slice(0, most).map(x => tile(x.id))}
+          {hits.length > most && <button className="all" onClick={() => setMost(most + 24)}>Show more</button>}</div></> : <>
+        <div className="groups"><button aria-label="Group before" onClick={() => setOpen((open + groups.length - 1) % groups.length)}><Icon name="down" /></button>
+          <Pick bare label={`${label}, group`} value={String(open)} options={groups.map((g, i) => ({ id: String(i), label: `${g.label} (${g.items.length})` }))} onPick={i => setOpen(Number(i))} />
+          <button aria-label="Next group" onClick={() => setOpen((open + 1) % groups.length)}><Icon name="down" /></button>
+          {ask === null && size > 40 && <button className="seek" aria-label={`Search ${label.toLowerCase()}`} title="Search" onClick={() => setAsk('')}><Icon name="find" /></button>}</div>
+        <div className="choice art" key={open} role="group" aria-label={label}>{groups[open].items.map(tile)}</div></>}
     </div>
   )
 }
@@ -136,16 +148,19 @@ export const Thumb = memo(({ id, tint, make }: { id: string; /** The colours it 
   return <canvas ref={ref} width={TW} height={TH} aria-hidden="true" />
 }, (a, b) => a.id === b.id && a.tint === b.tint)
 
-/** Fine-tuning stays folded in a list until asked for, and only one row opens at a time. */
-export function More({ groups }: { groups: { id: string; icon: IconName; label: string; hint: string; now?: string; body: ReactNode }[] }) {
-  const [open, setOpen] = useState<string | null>(null)
-  return <ul className="more">{groups.map(g => <li key={g.id}>
-    <button aria-expanded={g.id === open} onClick={() => setOpen(g.id === open ? null : g.id)}><Icon name={g.icon} /><span>{g.label}<small>{g.hint}</small></span>{g.now && <b>{g.now}</b>}<Icon name="down" /></button>
-    {g.id === open && <div className="fold">{g.body}</div>}</li>)}</ul>
+const unfolded = new Set<string>()
+/** Fine-tuning stays behind one small button until asked for, then only one row opens at a time. Rows in use show on the button. Hints wait in the tooltip. */
+export function More({ label = 'More settings', groups }: { label?: string; groups: { id: string; icon: IconName; label: string; hint: string; now?: string; body: ReactNode }[] }) {
+  const me = groups.map(g => g.id).join(), [open, setOpen] = useState<string | null>(null), [all, setAll] = useState(unfolded.has(me)), on = groups.filter(g => g.now), one = groups.length === 1
+  return <div className="extra">
+    {!one && <button className="fine" aria-expanded={all} onClick={() => { all ? unfolded.delete(me) : unfolded.add(me); setAll(!all) }}><Icon name="tune" /><span>{label}{!!on.length && <small>{on.map(g => g.label).join(', ')}</small>}</span><Icon name="down" /></button>}
+    {(all || one) && <ul className="more">{groups.map(g => <li key={g.id}>
+      <button title={g.hint} aria-expanded={g.id === open} onClick={() => setOpen(g.id === open ? null : g.id)}><Icon name={g.icon} /><span>{g.label}</span>{g.now && <b>{g.now}</b>}<Icon name="down" /></button>
+      {g.id === open && <div className="fold">{g.body}</div>}</li>)}</ul>}</div>
 }
 
 export const Toggle = ({ label, note, on, onChange }: { label: string; note?: string; on: boolean; onChange: (v: boolean) => void }) => (
-  <label className="toggle"><span>{label}{note && <small>{note}</small>}</span><input type="checkbox" role="switch" checked={on} onChange={e => onChange(e.target.checked)} /><i /></label>
+  <label className="toggle" title={note}><span>{label}</span><input type="checkbox" role="switch" checked={on} onChange={e => onChange(e.target.checked)} /><i /></label>
 )
 
 /** The real form, stacked from its outlines, so petals, grooves and necks show. */

@@ -1,4 +1,4 @@
-import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type Trophy, type Insert, FLAME_SAFE, freshCandle, PATTERNS, PUFFS, SHAPES, STITCHES, defaultDesign, freshTrophy, presetShape, sectionOf } from '../engine/design.ts'
+import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type Trophy, type Insert, FLAME_SAFE, freshCandle, freshLamp, PATTERNS, PUFFS, SHAPES, STITCHES, defaultDesign, freshTrophy, presetShape, sectionOf } from '../engine/design.ts'
 import { fitTo } from '../engine/candle.ts'
 import { fitGlass } from '../engine/glass.ts'
 import { PARTS, PART_GROUPS, type PartKind, newPart } from '../engine/parts.ts'
@@ -40,6 +40,11 @@ const all = (kind: PartKind, around: number, rows: number, step: number, more: P
 
 /** Finished starting points. Each is built on an idea that no other one here uses, so none is another one with its sliders moved: see `idea`. */
 export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
+  { label: 'Pendants', items: [
+    moves('Honey hood', on('hood'), melt('#3d230c', '#9a5a1c', '#e09a3e', '#f9dca0'), { type: 'wave', count: 140, out: 1.4, cross: 8 }),
+    yarn('Linen tulip', on('tulipshade'), { type: 'bead', count: 110, out: 1.2, tall: 2, drift: 0.5 }, one('#efe7d8'), { type: 'lace', size: 7 }),
+    ribs('Ink drum', on('drum'), two('#1b1f33', '#c9a96a'), { out: 1, alt: 0.6 }),
+    moves('Coral globe', on('globe'), one('#e2765a'), { type: 'spike', count: 96, out: 1.8, sway: 4, swayCount: 2 }) ] },
   { label: 'Candle holders', items: [
     { ...moves('Amber storm', on('storm'), melt('#3b1d0e', '#8a4a1c', '#d98a3a', '#f6c879'), { type: 'wave', count: 120, out: 1.6, cross: 6 }), light: 'pillar' },
     { ...ribs('Ivory hurricane', on('hurricane'), one('#efe6d6'), { out: 1.2, slant: 0.6 }), light: 'pillar' },
@@ -220,6 +225,7 @@ export const about = ({ shape: S, stitch: T, pattern: P, glass }: Look) => [SHAP
 /** What a ready design is built on. No two may be the same. */
 export function idea({ shape: S, stitch: T, pattern: P, color: C, light }: Look) {
   if (S.trophy) return `trophy: ${S.preset}`
+  if (S.open) return `lamp: ${S.preset}`
   if (light) return `candle: ${S.preset} ${S.lobes} for ${light}`
   if (S.parts.length) return `on the wall: ${S.parts[0].kind}`
   if (S.puff !== 'none') return `raised: ${S.puff}`
@@ -237,6 +243,7 @@ export function openLook(l: Look, now: Design): Design {
   // a trophy's wall and floor are thick enough that it has no weak point
   if (l.shape.trophy) next.print = strong(next.print)
   if (l.glass) next.glass = fitGlass(next, l.glass.full)
+  if (l.shape.open) next.lamp = freshLamp()
   if (l.light) { const c = { ...freshCandle(l.light, FLAME_SAFE.includes(now.print.material)), cups: l.shape.preset === 'cluster' ? l.shape.lobes : 1 }; Object.assign(next, fitTo({ ...next, candle: c }, c)) }
   if (l.cast) next.pattern.image = story(l.cast, next)
   // thick lines need wider gaps

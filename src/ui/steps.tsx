@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { type Band, type Design, type FromType, type Part, type Material, type PlaqueForm, type Section, type Trophy, type Candle, type Insert, FLAME_SAFE, INSERTS, freshCandle, SECTIONS, freshTrophy, sectionOf, shapeGroups, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { type Band, type Design, type FromType, type Part, type Material, type PlaqueForm, type Section, type Trophy, type Candle, type Insert, type Lamp, type Mount, freshLamp, FLAME_SAFE, INSERTS, freshCandle, SECTIONS, freshTrophy, sectionOf, shapeGroups, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import type { Shown } from '../engine/thin.ts'
 import { PRINTERS, heat, line, setup, spool, dyed, inStep, places, type Spool } from '../engine/printers.ts'
@@ -17,6 +17,7 @@ import { Choice, Gallery, Icon, More, Pages, Pick, MotionArt, PartArt, ProfileEd
 import { LOOK_GROUPS, about, openLook, strong } from './looks.ts'
 import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
 import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
+import { HOLDERS, type HolderId, MOUNTS, lampFit } from '../engine/lamp.ts'
 import { saveDxf } from '../export.ts'
 import { MOTIFS, type Motif, dyesOf, fromFile, letters, story } from './pictures.ts'
 
@@ -67,12 +68,14 @@ export const onShape = (d: Design, id: string): Design => {
   const fresh = sectionOf(id) === 'candle' ? freshCandle(insertFor(id), FLAME_SAFE.includes(d.print.material)) : null
   const candle = fresh && (!d.candle || id === 'cluster') ? { ...fresh, cups: id === 'cluster' ? to.lobes : 1 } : d.candle && { ...d.candle, cups: d.candle.cups > 1 && to.lobes === d.candle.cups ? d.candle.cups : 1 }
   if (candle) return { ...next, section: 'candle', candle, glass: glassOf(next, candle) }
+  if (to.open) return { ...next, section: 'lamp', lamp: d.lamp ?? freshLamp() }
+  if (d.lamp) return { ...next, lamp: null }
   return d.glass.on ? { ...next, glass: fitGlass(next) } : next
 }
 /** The glass or candle a candle holder form is made for first. */
 export const insertFor = (preset: string): Insert => (preset === 'candlestick' ? 'taper' : ['tealight', 'cluster'].includes(preset) ? 'tealight' : ['storm', 'hurricane', 'sleeve'].includes(preset) ? 'pillar' : 'votive')
 
-export type SavePart = 'container' | 'body' | 'top' | 'seat'
+export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown'
 type Save = (kind: 'gcode' | '3mf', part?: SavePart) => void
 const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
 function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | null; busy: boolean; onSave: Save }) {
@@ -97,6 +100,27 @@ function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | 
       <button className="main" disabled={busy || stop} onClick={() => onSave(bambu ? '3mf' : 'gcode', 'container')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save container G-code'}</button>
       </> }]} />
     </>}
+  </>
+}
+
+/** The pendant's holder, how it holds on, and the crown plate the shade hangs from. */
+function LampPart({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Save }) {
+  const l = d.lamp!, set = (x: Partial<Lamp>, key = '') => commit({ ...d, lamp: { ...l, ...x } }, key && `lamp.${key}`)
+  const fit = useMemo(() => lampFit(d, l), [d.shape, d.print, l]) // eslint-disable-line
+  const kind = PRINTERS[d.print.printer].flavor === 'bambu' ? '3mf' : 'gcode', size = (k: keyof Lamp, label: string, min: number, max: number) => <Slider label={label} value={l[k] as number} min={min} max={max} step={0.5} unit=" mm" onChange={v => set({ [k]: v }, k)} />
+  return <>
+    <Choice label="Holder" value={l.holder} options={(Object.keys(HOLDERS) as HolderId[]).map(id => ({ id, label: HOLDERS[id].label }))} onPick={id => { const h = HOLDERS[id as HolderId]; set({ holder: id, skirt: h.skirt, body: h.body, length: h.length, nipple: h.nipple, cable: h.cable, bulbD: h.bulbD, bulbL: h.bulbL }) }} />
+    <Choice label="Holder fit" value={l.mount} options={MOUNTS} onPick={mount => set({ mount: mount as Mount })} />
+    <Choice label="Crown" value={l.spider ? 'spider' : 'plate'} options={[{ id: 'plate', label: 'Plate' }, { id: 'spider', label: 'Spider' }]} onPick={v => set({ spider: v === 'spider' })} />
+    {l.mount === 'ring' && size('skirt', 'Skirt thread', 20, 60)}
+    {l.mount === 'nipple' && size('nipple', 'Nipple tube', 6, 14)}
+    {l.mount === 'snap' && size('body', 'Holder body', 20, 60)}
+    {size('length', 'Holder length', 20, 120)}
+    {size('bulbD', 'Bulb width', 20, 140)}
+    {size('bulbL', 'Bulb length', 20, 220)}
+    {size('lip', 'Plate depth below the rim', 4, 60)}
+    <ul className="notes">{fit.say.length ? fit.say.map(t => <li key={t} className="stop">{t}</li>) : <li role="status">{`Crown plate ${Math.round(fit.plate)} mm, resting ${Math.round(l.lip)} mm below the rim. The bulb keeps ${Math.floor(fit.bulbRoom)} mm of air.`}</li>}</ul>
+    <button className="soft" disabled={busy || !fit.ok} onClick={() => onSave(kind, 'crown')}><Icon name="save" />{l.spider ? 'Save crown spider' : 'Save crown plate'}</button>
   </>
 }
 
@@ -200,6 +224,8 @@ export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest con
       onPick={id => commit(onShape(d, id))} adjust={() => <>
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
     <More groups={[
+      ...(d.lamp ? [
+        { id: 'lamp', icon: 'sun' as const, label: 'Lamp', hint: 'Holder, how it fits, and the crown plate', now: d.lamp.spider ? 'Spider' : 'Plate', body: <LampPart d={d} busy={busy} onSave={onSave} /> }] : []),
       ...(d.section === 'candle' || d.candle ? [
         { id: 'candle', icon: 'glass' as const, label: 'Candle', hint: 'Flame or LED, the glass or taper, and its seat', now: d.candle ? (d.candle.flame ? 'Flame' : 'LED') : '', body: <CandlePart d={d} free={free} busy={busy} onSave={onSave} /> }] : []),
       ...(d.section === 'trophy' || s.trophy ? [

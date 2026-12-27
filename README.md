@@ -22,6 +22,7 @@ npm run build  # one self-contained dist/index.html
 | `logo.ts` | The Nexify logo as print lines. It is left out of the lowest two floor layers of every piece, 30 to 50 mm wide |
 | `glass.ts` | Room for a container inside, and the container as a printable design |
 | `candle.ts` | Candle holders: the glass or taper inside, 8 mm of air and PETG for a real flame, fitting the piece to it, and the seat ring |
+| `lamp.ts` | Pendants: holder sizes (from Lumos), the crown plate or spider the open shade hangs on, and bulb and fit checks. Fitted parts print through the solid-part slicer in `path.ts` |
 | `trophy.ts` | A trophy's top printed by itself over a round plug, the room for weight, and the plaque as DXF. The plaque face and pocket are cut in `shape.ts` |
 | `design.ts` | What a design holds, and the libraries: shapes, stitches, `MOTIONS` (how columns travel) and patterns |
 | `path.ts` | The nozzle path, layer by layer, plus time, weight and warnings |

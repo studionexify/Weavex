@@ -49,6 +49,10 @@ export interface Shape {
   puffMix: number; puffEdge: number; puffFade: number; puffAt: number; puffPic: Picture | null
   /** Plaque face and separate top of a trophy, or null. */
   trophy: Trophy | null
+  /** A fitted part, printed solid from stacked outlines instead of woven. */
+  solid: Solid | null
+  /** No floor: a lamp shade open at the foot. Its logo goes on the fitted part. */
+  open: boolean
   /** Set only on a piece cut from a design to print by itself (see trophy.ts), never by hand. */
   win: Win | null
 }
@@ -139,7 +143,7 @@ export interface Print {
 /** A container that stands inside. Width is its outside at the rim in mm, foot the base width against it, sides 0 for round, gap the free space all round. Loops and slot are for printing one. */
 export interface Glass { on: boolean; width: number; height: number; foot: number; sides: number; gap: number; loops: number; slot: number }
 export interface Design {
-  v: 1; name: string; section: Section; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass; candle: Candle | null
+  v: 1; name: string; section: Section; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass; candle: Candle | null; lamp: Lamp | null
 }
 
 /** Paint grid: PAINT x PAINT cells, u across and height up. 0 untouched, 1 stitch, 2 no stitch. */
@@ -242,6 +246,10 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   candlestick: { label: 'Candlestick', set: { pts: [1, 0.72, 0.5, 0.4, 0.34, 0.31, 0.31], height: 150, width: 92 } },
   cluster: { label: 'Tealight cluster', set: { pts: [0.94, 1, 1, 1, 1, 1, 1], height: 62, width: 130, lobes: 3, lobeDepth: 0.22 } },
   sleeve: { label: 'Pillar sleeve', set: { pts: [1, 1, 1, 1, 1, 1, 1], height: 170, width: 118, sides: 6, soft: 0.2 } },
+  hood: { label: 'Dome pendant', set: { pts: [1, 0.97, 0.9, 0.8, 0.68, 0.56, 0.46], height: 210, width: 205, open: true } },
+  tulipshade: { label: 'Bell pendant', set: { pts: [1, 0.84, 0.72, 0.64, 0.58, 0.54, 0.48], height: 200, width: 200, open: true } },
+  drum: { label: 'Drum pendant', set: { pts: [1, 1, 1, 1, 1, 0.97, 0.84], height: 190, width: 220, open: true } },
+  globe: { label: 'Open globe', set: { pts: [0.62, 0.9, 1, 1, 0.92, 0.74, 0.5], height: 230, width: 205, open: true } },
   spire: { label: 'Faceted spire', set: { pts: [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4], height: 240, width: 96, sides: 6, soft: 0.1, swing: 18, swingCount: 1.5 } },
   blossom: { label: 'Open flower', set: { pts: [0.4, 0.46, 0.52, 0.6, 0.72, 0.86, 1], height: 130, width: 165, lobes: 6, lobeDepth: 0.2, lobeFade: 1, lobeSharp: 0.2 } },
 }
@@ -252,7 +260,7 @@ export const neutralShape: Omit<Shape, 'preset' | 'pts' | 'height' | 'width'> = 
   lobeSharp: 0, lobeFade: 0, sideFade: 0, ribs: 0, ribDepth: 1.5, ribTurn: 0, swing: 0, swingCount: 2,
   organic: 0, asym: 0, seed: 7,
   necks: 1, neckAt: 0.65, neckSpread: 0, neckThick: 0.7, legs: 1, legAt: 0.3, legSpread: 0, legThick: 0.7,
-  puff: 'none', puffOut: 8, puffAround: 8, puffUp: 5, puffSize: 1, puffFull: 0.6, puffTurn: 0, puffMix: 0, puffEdge: 0.05, puffFade: 0, puffAt: 0.6, puffPic: null, trophy: null, win: null,
+  puff: 'none', puffOut: 8, puffAround: 8, puffUp: 5, puffSize: 1, puffFull: 0.6, puffTurn: 0, puffMix: 0, puffEdge: 0.05, puffFade: 0, puffAt: 0.6, puffPic: null, trophy: null, win: null, solid: null, open: false,
 }
 /** Every raised form, with the numbers that suit it when it is first picked. */
 export const PUFFS: Record<PuffType, { label: string; set: Partial<Shape> }> = {
@@ -361,6 +369,7 @@ export const defaultDesign = (): Design => ({
   bands: [],
   glass: { on: false, width: 60, height: 180, foot: 1, sides: 0, gap: 1.5, loops: 3, slot: 1 },
   candle: null,
+  lamp: null,
   print: {
     printer: 'u1', material: 'PLA', at: [0, 1, 2, 3], types: [null, null, null, null], lh: 0.3, lw: 0.6, speed: 45, floor: 4,
     loops: 1, brim: 0, tower: true, nozzle: 220, bed: 65,
@@ -413,8 +422,19 @@ export const SHAPE_GROUPS = [
   { label: 'Trophy columns', items: ['monument', 'prism', 'blade', 'slab', 'helix'] },
   { label: 'Trophy cups and waists', items: ['pinch', 'crown', 'chalice', 'torch'] },
   { label: 'Trophy spires', items: ['flame', 'spire'] },
+  { label: 'Pendants', items: ['hood', 'tulipshade', 'drum', 'globe'] },
   { label: 'Candle holders', items: ['storm', 'hurricane', 'votive', 'tealight', 'candlestick', 'sleeve', 'cluster'] },
 ] as const
+/** One straight run of a solid part, from z to z mm: an outline and the holes through it, as x,y pairs. Each run must stand on the one below. */
+export interface Stage { from: number; to: number; outer: Float32Array; holes: Float32Array[] }
+export interface Solid { stages: Stage[] }
+
+/** How the holder holds on: its own shade ring screwed down, an M10 tube and nuts, or a printed cup it presses into. */
+export type Mount = 'ring' | 'nipple' | 'snap'
+/** A lamp's fitted parts, sizes in mm. The shade hangs on a crown plate that goes in from its open foot. */
+export interface Lamp { kind: 'pendant'; holder: string; mount: Mount; spider: boolean; skirt: number; body: number; length: number; nipple: number; cable: number; bulbD: number; bulbL: number; /** How far below the rim the crown plate rests. */ lip: number; thick: number }
+export const freshLamp = (): Lamp => ({ kind: 'pendant', holder: 'E27', mount: 'ring', spider: false, skirt: 40, body: 40, length: 60, nipple: 10, cable: 10, bulbD: 60, bulbL: 85, lip: 14, thick: 5 })
+
 /** What a candle holder holds. Sizes in mm; a taper is held by the neck and stands on the floor. */
 export type Insert = 'tealight' | 'votive' | 'pillar' | 'ledtea' | 'taper'
 export interface Candle { insert: Insert; flame: boolean; seat: boolean; width: number; height: number; /** Glasses in one piece, one in each lobe. */ cups: number }
@@ -434,14 +454,14 @@ export const freshCandle = (insert: Insert = 'votive', flame = true): Candle => 
 /** Which groups of base shapes each section offers. */
 const IN_SECTION: Record<Section, string[]> = {
   vase: ['Vases', 'Seen from above', 'Towers', 'Necks and legs'], planter: ['Pots and bowls', 'Seen from above', 'Necks and legs'], bowl: ['Pots and bowls'],
-  trophy: ['Trophy columns', 'Trophy cups and waists', 'Trophy spires', 'Towers'], lamp: ['Lamps and figures', 'Vases'], candle: ['Candle holders', 'Pots and bowls', 'Vases'],
+  trophy: ['Trophy columns', 'Trophy cups and waists', 'Trophy spires', 'Towers'], lamp: ['Pendants', 'Lamps and figures', 'Vases'], candle: ['Candle holders', 'Pots and bowls', 'Vases'],
 }
 export const shapeGroups = (s: Section) => SHAPE_GROUPS.filter(g => IN_SECTION[s].includes(g.label))
 /** The section a base shape belongs to first. */
 export function sectionOf(preset: string): Section {
   if (['bowl', 'dish', 'saucer', 'pebble', 'blossom'].includes(preset)) return 'bowl'
   const g = SHAPE_GROUPS.find(g => (g.items as readonly string[]).includes(preset))?.label ?? ''
-  return g.startsWith('Trophy') ? 'trophy' : g === 'Candle holders' ? 'candle' : g === 'Pots and bowls' ? 'planter' : g === 'Lamps and figures' ? 'lamp' : 'vase'
+  return g.startsWith('Trophy') ? 'trophy' : g === 'Candle holders' ? 'candle' : g === 'Pendants' ? 'lamp' : g === 'Pots and bowls' ? 'planter' : g === 'Lamps and figures' ? 'lamp' : 'vase'
 }
 /** The same for raised patterns. */
 export const PUFF_GROUPS = [

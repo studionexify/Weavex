@@ -9,6 +9,7 @@ import { touched } from './engine/parts.ts'
 import { profile } from './engine/shape.ts'
 import { liner } from './engine/glass.ts'
 import { cups, seat } from './engine/candle.ts'
+import { crown } from './engine/lamp.ts'
 import { pieces, plaqueDxf } from './engine/trophy.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
@@ -205,7 +206,7 @@ function App() {
     setBusy(true)
     await attempt(async () => {
       const now = dyed(current(), spoolsOf(current().print.printer)), two = pieces(now)
-      const designs = part === 'container' ? [liner(now)] : part === 'seat' ? [seat(now, now.candle!)!] : part ? [two![part]] : two ? [two.body, two.top] : [now], files: string[] = []
+      const designs = part === 'container' ? [liner(now)] : part === 'seat' ? [seat(now, now.candle!)!] : part === 'crown' ? [crown(now, now.lamp!)] : part ? [two![part]] : two ? [two.body, two.top] : [now], files: string[] = []
       for (const design of designs) {
         const a = await gcode(design), f = kind === '3mf' ? await save3mf(design, a.text, a.stats, await view.current!.photo()) : await saveGcode(design, a.text)
         if (f === false) return false

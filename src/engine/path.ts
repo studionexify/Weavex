@@ -4,7 +4,7 @@ import { type Plan, plan } from './support.ts'
 import { hugged, isRaised, outness } from './relief.ts'
 import { mended, patternAt } from './pattern.ts'
 import { PRINTERS, heat, spool } from './printers.ts'
-import { LOGO_MIN, around, placeLogo } from './logo.ts'
+import { HIGH, LOGO_MAX, LOGO_MIN, WIDE, around, placeLogo } from './logo.ts'
 import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
 import { rising, waveAt } from './rise.ts'
 import { room as glassRoom } from './glass.ts'
@@ -227,14 +227,15 @@ export const makePath = (d: Design): Toolpath => join(d, [makePart(d)])
 /** One share of the layers, so several processor cores can work on a path at once. Together the shares are exactly the whole path.
  *  With skip above 1 it is a quick preview, never to be printed: groups of layers are left out, and the others spread over their place. */
 export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
+  if (d.shape.solid) return solidPart(d, share, shares)
   const { shape: S, print: P } = d, T = steadied(d), drawing = d.pattern.image && { ...d.pattern, image: mended(d.pattern, (Math.PI * S.width) / Math.max(1, Math.round(d.pattern.size / 4)), S.height) }, pattern = drawing || d.pattern
   const printer = PRINTERS[P.printer], lh = P.lh, lw = P.lw
   const layers = plan(d, skip > 1), { L, H, top, mid } = layers, plump = (h: number) => beadArea(lw, h) / beadArea(lw, lh)
   // as thick as asked for, which takes more layers where they are thin
-  let floor = Math.max(4, P.floor); while (floor < L && top[floor - 1] < Math.max(4, P.floor) * lh - lh / 2) floor++
+  let floor = S.open ? 0 : Math.max(4, P.floor); while (floor && floor < L && top[floor - 1] < Math.max(4, P.floor) * lh - lh / 2) floor++
   floor = Math.min(floor, L - 2)
   // the lowest two layers leave the logo out, in a line as fine as the nozzle allows, and the ones above close it
-  const thin = thinLine(P), thinFlow = beadArea(thin, lh) / beadArea(lw, lh), margin = logoMargin(P), logo = logoSpot(d), mark = logo.fits && !share && !d.shape.win?.flip ? around(logo.width, thin / 2).sort((a, b) => a[0] - b[0]) : []
+  const thin = thinLine(P), thinFlow = beadArea(thin, lh) / beadArea(lw, lh), margin = logoMargin(P), logo = logoSpot(d), mark = logo.fits && !share && !d.shape.win?.flip && !S.open ? around(logo.width, thin / 2).sort((a, b) => a[0] - b[0]) : []
   const lc = Math.cos(logo.angle), ls = Math.sin(logo.angle)
   for (const o of mark) for (let i = 0; i < o.length; i += 2) { const x = o[i], y = o[i + 1]; o[i] = logo.x + x * lc - y * ls; o[i + 1] = logo.y + x * ls + y * lc }
   const slots = layerSlots(d, layers)
@@ -537,7 +538,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
     under: hidden, from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
     ends: { pos: Float32Array.of(...pos.slice(0, 3), ...pos.slice(-3)), meta: Uint16Array.of(...meta.slice(0, 4), ...meta.slice(-4)), flow: Float32Array.of(...flow.slice(0, 1), ...flow.slice(-1)) },
     facts: {
-      changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, floor, block, minPitch, lift: most, steady: steady(1), logo: logo.fits && !d.shape.win?.flip ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),
+      changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, floor, block, minPitch, lift: most, steady: steady(1), logo: logo.fits && !d.shape.win?.flip && !S.open ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),
       thinnest: top.reduce((a, z, j) => Math.min(a, z - (top[j - 1] ?? 0)), Infinity), lean: layers.angle, where: layers.where, eased: layers.eased, needs: layers.needs, glass: d.glass.on && !share ? glassRoom(d, d.glass, skip > 1) : null,
     },
   }
@@ -631,7 +632,7 @@ function judge(d: Design, m: Facts, { seconds, drawn, aside, primed, grams }: Su
   if (types.has('PLA') && types.has('PETG')) care('PLA and PETG hardly stick to each other, so the piece can split where they meet. Use one type for all colours.')
   if (types.has('TPU') && printer.flavor === 'bambu' && m.changes) care('Ordinary TPU is too soft for the AMS to feed. Use one made for the AMS.')
   if (m.changes > 40 && printer.changeSeconds > 60) care(`${m.changes} colour changes add about ${Math.round((m.changes * printer.changeSeconds) / 3600)} hours here. The Snapmaker U1 is much faster at this.`)
-  if (!m.logo && !S.win?.flip) stop(`The foot is too small for the Nexify logo, which is at least ${LOGO_MIN} mm wide. Make the piece about ${Math.ceil(S.width * m.widen * 1.03)} mm wide.`)
+  if (!m.logo && !S.win?.flip && !S.open) stop(`The foot is too small for the Nexify logo, which is at least ${LOGO_MIN} mm wide. Make the piece about ${Math.ceil(S.width * m.widen * 1.03)} mm wide.`)
   if (m.glass) {
     const r = m.glass, wide = d.glass.width
     if (r.width < wide) care(`The container inside is ${Math.round(wide)} mm wide, but only ${Math.floor(r.width)} mm fits, because of the wall ${Math.round(r.at)} mm up. Make it narrower, or the piece wider.`)
@@ -652,4 +653,77 @@ function judge(d: Design, m: Facts, { seconds, drawn, aside, primed, grams }: Su
   if (d.stitch.out > 5 && d.stitch.type !== 'plain') care('Stitches this long will droop. That can look good, but test a short piece first.')
   if (S.legs > 1 && !P.brim) care('Separate legs hold the bed better with a brim.')
   return { layers: m.L, speed, seconds, changes: m.changes, tower: primed, flush: (m.flush * mat.density) / 1000, grams, spiral: m.spiral, box: m.box, reach: m.reach, top: m.top, thinnest: m.thinnest, lean: angle, needs, logo: m.logo, widen: m.widen, glass: m.glass?.width ?? null, warnings }
+}
+
+/** Grows (out > 0) or shrinks an outline by out mm along each corner's middle direction. Fine for the smooth, round outlines fitted parts are made of. */
+export function offset(o: Float32Array, out: number): Float32Array {
+  const m = o.length / 2, r = new Float32Array(o.length)
+  let area = 0; for (let i = 0, j = m - 1; i < m; j = i++) area += o[2 * j] * o[2 * i + 1] - o[2 * i] * o[2 * j + 1]
+  const turn = area > 0 ? 1 : -1 // outward is to the right of the way round
+  for (let i = 0; i < m; i++) {
+    const a = (i + m - 1) % m, b = (i + 1) % m
+    const ax = o[2 * i] - o[2 * a], ay = o[2 * i + 1] - o[2 * a + 1], bx = o[2 * b] - o[2 * i], by = o[2 * b + 1] - o[2 * i + 1]
+    const la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1
+    let nx = ay / la + by / lb, ny = -ax / la - bx / lb; const ln = Math.hypot(nx, ny) || 1; nx /= ln; ny /= ln
+    const k = clamp(1 / Math.max(0.5, nx * (ay / la) + ny * (-ax / la)), 1, 2) // keep the wall even at corners
+    r[2 * i] = o[2 * i] + turn * nx * out * k; r[2 * i + 1] = o[2 * i + 1] + turn * ny * out * k
+  }
+  return r
+}
+
+/** A fitted part: walls round every outline and hole, then solid lines between, layer by layer, with the logo left out of the lowest two. */
+function solidPart(d: Design, share: number, shares: number): Part {
+  const S = d.shape, P = d.print, { stages } = S.solid!, lh = P.lh, lw = P.lw, H = Math.max(...stages.map(s => s.to))
+  const L = Math.max(2, Math.round(H / lh)), top = Float32Array.from({ length: L }, (_, j) => ((j + 1) * H) / L), from = Math.floor((L * share) / shares), to = Math.floor((L * (share + 1)) / shares)
+  const walls = Math.max(2, P.loops), slot = d.color.a, slots = new Uint8Array(L).fill(slot)
+  const thin = thinLine(P), thinFlow = beadArea(thin, lh) / beadArea(lw, lh), margin = logoMargin(P), base = stages[0], logo = solidLogo([base.outer, ...base.holes], margin)
+  const mark = logo.fits && !share ? around(logo.width, thin / 2).sort((a, b) => a[0] - b[0]) : []
+  const lc = Math.cos(logo.angle), ls = Math.sin(logo.angle)
+  for (const o of mark) for (let i = 0; i < o.length; i += 2) { const x = o[i], y = o[i + 1]; o[i] = logo.x + x * lc - y * ls; o[i + 1] = logo.y + x * ls + y * lc }
+  const p = new Points(), layerStart = new Uint32Array(L + 1), box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const st of stages) for (let i = 0; i < st.outer.length; i += 2) { box[0] = Math.min(box[0], st.outer[i]); box[1] = Math.min(box[1], st.outer[i + 1]); box[2] = Math.max(box[2], st.outer[i]); box[3] = Math.max(box[3], st.outer[i + 1]) }
+  const line = (o: Float32Array, z: number, flow: number) => { for (let i = 0; i <= o.length; i += 2) p.add(o[i % o.length], o[(i + 1) % o.length], z, 0, 0, slot, 0, flow); p.travel() }
+  for (let j = from; j < to; j++) {
+    layerStart[j] = p.n
+    const z = top[j], here = z - lh / 2, st = stages.find(s => here >= s.from && here < s.to) ?? stages[stages.length - 1]
+    // inside walls first, so the outside one is laid against them and stays true to size
+    let outer = st.outer, holes = st.holes
+    const rings: Float32Array[] = []
+    for (let w = 0; w < walls; w++) { rings.push(offset(st.outer, -(w + 0.5) * lw), ...st.holes.map(h => offset(h, (w + 0.5) * lw))) }
+    for (const r of rings.reverse()) line(r, z, 1)
+    outer = offset(st.outer, -(walls - 0.5) * lw); holes = st.holes.map(h => offset(h, (walls - 0.5) * lw))
+    const logoHoles = j < 2 && st === base ? mark : []
+    for (const h of logoHoles) line(h, z, thinFlow)
+    fill(p, [outer, ...holes, ...logoHoles], [lw, ...holes.map(() => lw), ...logoHoles.map(() => thin)], z, lw, lh, j % 2 ? Math.PI / 4 : -Math.PI / 4, slot)
+  }
+  layerStart[to] = p.n
+  p.travel()
+  const pos = p.pos.slice(0, 3 * p.n), meta = p.meta.slice(0, 4 * p.n), flow = p.flow.slice(0, p.n)
+  return {
+    under: [], from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip: 1, sums: tally(d, pos, meta, flow),
+    ends: { pos: Float32Array.of(...pos.slice(0, 3), ...pos.slice(-3)), meta: Uint16Array.of(...meta.slice(0, 4), ...meta.slice(-4)), flow: Float32Array.of(...flow.slice(0, 1), ...flow.slice(-1)) },
+    facts: {
+      changes: 0, flush: 0, tower: false, slots: 1, spiral: false, box, reach: Math.max(-box[0], -box[1], box[2], box[3]), top: H, L, floor: L, block: 1, minPitch: Infinity, lift: 0, steady: 1e9,
+      logo: logo.fits ? logo.width : 0, widen: 1.2, thinnest: H / L, lean: 0, where: 0, eased: null, needs: 0, glass: null,
+    },
+  }
+}
+
+/** Where the logo goes on a part's foot, clear of its edge and every hole: tried at the middle and all round it. */
+export function solidLogo(outlines: Float32Array[], margin: number) {
+  const [o] = outlines
+  let cx = 0, cy = 0, R = 0; for (let i = 0; i < o.length; i += 2) { cx += o[i]; cy += o[i + 1] } cx /= o.length / 2; cy /= o.length / 2
+  for (let i = 0; i < o.length; i += 2) R = Math.max(R, Math.hypot(o[i] - cx, o[i + 1] - cy))
+  const inside = (x: number, y: number) => outlines.reduce((n, q) => { let c = false; for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) if ((q[i + 1] > y) !== (q[j + 1] > y) && x < q[j] + ((y - q[j + 1]) / (q[i + 1] - q[j + 1])) * (q[i] - q[j])) c = !c; return n + (c ? 1 : 0) }, 0) === 1
+  let best = { x: cx, y: cy, angle: 0, width: 0 }
+  for (let ring = 0; ring <= 6; ring++) for (let a = 0; a < (ring ? 24 : 1); a++) {
+    const x = cx + (R * ring * Math.cos((a * Math.PI) / 12)) / 7, y = cy + (R * ring * Math.sin((a * Math.PI) / 12)) / 7
+    if (!inside(x, y)) continue
+    for (let q = 0; q < 12; q++) {
+      const angle = (q * Math.PI) / 12, c = Math.cos(angle), s = Math.sin(angle); let room = Infinity
+      for (const k of outlines) for (let i = 0; i < k.length; i += 2) { const u = k[i] - x, v = k[i + 1] - y; room = Math.min(room, Math.max(Math.abs(u * c + v * s) - margin, (Math.abs(v * c - u * s) - margin) * (WIDE / HIGH))) }
+      if (2 * room > best.width) best = { x, y, angle, width: 2 * room }
+    }
+  }
+  return { ...best, fits: best.width >= LOGO_MIN, width: Math.max(LOGO_MIN, Math.min(LOGO_MAX, best.width * 0.7)) }
 }

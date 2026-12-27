@@ -1,4 +1,4 @@
-import { type Candle, type Design, type FromType, type Insert, type Part, type Picture, type PlaqueForm, type StitchType, type Trophy, OLD_PATTERNS, OLD_STITCHES, PAINT, PATTERNS, PUFFS, SECTIONS, STITCHES, INSERTS, clamp, defaultDesign, freshCandle, freshTrophy } from './design.ts'
+import { type Candle, type Design, type Lamp, type FromType, type Insert, type Part, type Picture, type PlaqueForm, type StitchType, type Trophy, OLD_PATTERNS, OLD_STITCHES, PAINT, PATTERNS, PUFFS, SECTIONS, STITCHES, INSERTS, clamp, defaultDesign, freshCandle, freshLamp, freshTrophy } from './design.ts'
 import { PARTS } from './parts.ts'
 import { PRINTERS, heat } from './printers.ts'
 import { md5 } from '../md5.ts'
@@ -58,9 +58,10 @@ export function fromJSON(raw: any): Design {
   S.puffOut = clamp(S.puffOut, 0, 20); S.puffAround = clamp(Math.round(S.puffAround), 1, 24); S.puffUp = clamp(S.puffUp, 1, 20); S.puffSize = clamp(S.puffSize, 0, 1.6)
   S.puffFull = clamp(S.puffFull, 0, 1); S.puffTurn = clamp(S.puffTurn, -2, 2); S.puffMix = clamp(S.puffMix, 0, 1); S.puffEdge = clamp(S.puffEdge, 0, 0.25); S.puffFade = clamp(S.puffFade, -1, 1); S.puffAt = clamp(S.puffAt, 0, 1)
   S.puffPic = picture(raw.shape.puffPic)
-  S.trophy = trophyOf(raw.shape.trophy); S.win = null
+  S.trophy = trophyOf(raw.shape.trophy); S.win = null; S.solid = null; S.open = raw.shape.open === true
   if (SECTIONS.some(x => x.id === raw.section)) d.section = raw.section
   d.candle = candleOf(raw.candle)
+  d.lamp = lampOf(raw.lamp)
   d.stitch.count = clamp(Math.round(d.stitch.count), 6, 400); d.stitch.every = clamp(Math.round(d.stitch.every), 1, 12); d.stitch.tall = clamp(Math.round(d.stitch.tall), 1, 20)
   d.stitch.extra = clamp(d.stitch.extra, 0, 1.5)
   d.stitch.sides = clamp(d.stitch.sides, 0, 1); d.stitch.sway = clamp(d.stitch.sway, -12, 12); d.stitch.swayCount = clamp(d.stitch.swayCount, 0.5, 6); S.sideFade = clamp(S.sideFade, -1, 1)
@@ -110,6 +111,15 @@ export function fromJSON(raw: any): Design {
   d.pattern.paint = unpack(raw.pattern?.paint, PAINT * PAINT)
   d.pattern.image = picture(raw.pattern?.image)
   return d
+}
+
+function lampOf(l: any): Lamp | null {
+  if (!l || typeof l !== 'object') return null
+  const f = freshLamp(), n = (k: keyof Lamp, a: number, b: number) => (typeof l[k] === 'number' && Number.isFinite(l[k]) ? clamp(l[k], a, b) : f[k] as number)
+  return {
+    kind: 'pendant', holder: typeof l.holder === 'string' ? l.holder.slice(0, 8) : f.holder, mount: ['ring', 'nipple', 'snap'].includes(l.mount) ? l.mount : f.mount, spider: l.spider === true,
+    skirt: n('skirt', 10, 80), body: n('body', 10, 80), length: n('length', 5, 150), nipple: n('nipple', 4, 20), cable: n('cable', 3, 20), bulbD: n('bulbD', 0, 200), bulbL: n('bulbL', 0, 300), lip: n('lip', 3, 30), thick: n('thick', 3, 12),
+  }
 }
 
 function candleOf(c: any): Candle | null {

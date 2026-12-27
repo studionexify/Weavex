@@ -1,4 +1,4 @@
-import { type FromType, type PlaqueForm, type Shape, clamp, hash, lerp, smooth } from './design.ts'
+import { type FromType, type Knot, type PlaqueForm, type Shape, clamp, hash, lerp, smooth } from './design.ts'
 import { isRaised, relief } from './relief.ts'
 
 const TAU = Math.PI * 2
@@ -11,6 +11,34 @@ function curve(p: number[], t: number) {
   const b = p[i], c = p[i + 1], a = p[i - 1] ?? 2 * b - c, d = p[i + 2] ?? 2 * c - b
   return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)))
 }
+/** The drawn outline at height t: straight where a run is a line, else a smooth curve that never swings past its two ends (Fritsch-Carlson), so a step stays a step. */
+export function knotAt(k: Knot[], t: number) {
+  t = clamp(t, 0, 1)
+  let i = 0; while (i < k.length - 2 && k[i + 1].z < t) i++
+  const a = k[i], b = k[i + 1], h = b.z - a.z || 1e-6, f = clamp((t - a.z) / h, 0, 1), slope = (b.r - a.r) / h
+  if (a.line) return a.r + (b.r - a.r) * f
+  const tangent = (j: number) => {
+    const p = k[j - 1], q = k[j], n = k[j + 1]
+    // next to a straight run the curve takes on its slope, so the two meet without a kink
+    if (p?.line && n) return (q.r - p.r) / (q.z - p.z || 1e-6)
+    if (q.line && n) return (n.r - q.r) / (n.z - q.z || 1e-6)
+    if (!p || !n) return p ? (q.r - p.r) / (q.z - p.z || 1e-6) : (n.r - q.r) / (n.z - q.z || 1e-6)
+    const s0 = (q.r - p.r) / (q.z - p.z || 1e-6), s1 = (n.r - q.r) / (n.z - q.z || 1e-6)
+    return s0 * s1 <= 0 ? 0 : (2 * s0 * s1) / (s0 + s1)
+  }
+  let m0 = tangent(i), m1 = tangent(i + 1)
+  if (slope === 0) { m0 = 0; m1 = 0 } else { const x = m0 / slope, y = m1 / slope; if (x < 0) m0 = 0; if (y < 0) m1 = 0; const r = Math.hypot(x, y); if (r > 3) { m0 *= 3 / r; m1 *= 3 / r } }
+  const f2 = f * f, f3 = f2 * f
+  return (2 * f3 - 3 * f2 + 1) * a.r + (f3 - 2 * f2 + f) * h * m0 + (-2 * f3 + 3 * f2) * b.r + (f3 - f2) * h * m1
+}
+/** The outline of any shape as points to draw: its own, or one read off its curve settings. */
+export function knotsOf(s: Shape): Knot[] {
+  if (s.knots) return s.knots
+  const n = Math.max(6, s.pts.length - 1), out: Knot[] = []
+  for (let i = 0; i <= n; i++) out.push({ z: i / n, r: Math.round(((2 * profile({ ...s, win: null }, i / n)) / s.width) * 1000) / 1000, line: false })
+  return out
+}
+
 const bump = (x: number, w: number) => Math.exp(-(x * x) / (w * w))
 
 /** For height t of this piece: height 0..1 of the whole piece it is cut from, and mm up the whole piece. */
@@ -31,6 +59,7 @@ export function wholeOf(s: Shape) {
 /** Radius in mm at height t (0..1), before the cross-section is applied. */
 export function profile(s: Shape, t: number) {
   t = frame(s, t).T
+  if (s.knots) return Math.max(s.trophy ? 12 : 6, (knotAt(s.knots, t) * s.width) / 2)
   let k = curve(s.pts, t) * (1 + (s.foot - 1) * (1 - t) ** 2 + (s.top - 1) * t * t)
   k += s.belly * bump(t - s.bellyPos, 0.25) - s.neck * bump(t - s.neckPos, 0.16) + s.flare * smooth(0.72, 1, t) ** 1.5
   if (s.bulges) k += s.bulgeDepth * (0.5 - 0.5 * Math.cos(TAU * s.bulges * t)) - s.bulgeDepth / 2

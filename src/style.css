@@ -134,8 +134,14 @@ form.word{display:grid;gap:6px;min-height:0}.word input{min-height:var(--tap);bo
 .toggle i{width:32px;height:18px;border-radius:9px;background:light-dark(#cdb6c8,#6b4a57);flex:none;position:relative;transition:background .15s}
 .toggle i::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .15s}
 .toggle input:checked+i{background:var(--hot)}.toggle input:checked+i::after{left:16px}.toggle input:focus-visible+i{outline:2px solid var(--ink)}
-.profile{width:100%;max-height:calc(100cqh - 70px);touch-action:none;background:var(--press);border-radius:8px}
-.profile polygon{fill:var(--card);stroke:var(--ink);stroke-width:1.5}.profile circle{fill:var(--hot);cursor:ew-resize}
+.graph{display:grid;gap:8px;margin-bottom:10px}
+.graph svg{width:100%;max-height:34cqh;touch-action:none;background:var(--press);border-radius:10px;user-select:none}
+.graph .area{fill:color-mix(in srgb,var(--hot) 14%,transparent)}.graph .edge{fill:none;stroke:var(--hot);stroke-width:2}.graph .ghost{fill:none;stroke:var(--ink);opacity:.25;stroke-width:1.2}
+.graph .steep{fill:none;stroke:#d9480f;stroke-width:3.5}.graph .axis{stroke:var(--ink);opacity:.35;stroke-dasharray:3 3}
+.graph .tick line{stroke:var(--ink);opacity:.08}.graph .tick text,.graph .tag{font-size:9px;fill:var(--ink);opacity:.55;text-anchor:end}.graph .tag{text-anchor:start;opacity:.9;font-weight:600}
+.graph circle{fill:var(--card);stroke:var(--hot);stroke-width:2;cursor:grab}.graph circle.on{fill:var(--hot)}
+.graph-row{display:flex;gap:8px}.num{flex:1;display:flex;align-items:center;gap:6px;background:var(--press);border-radius:8px;padding:4px 8px;font-size:13px}
+.num input{width:100%;min-width:0;border:0;background:transparent;font:inherit;color:inherit}.num span{flex:none;opacity:.7}.num i{font-style:normal;opacity:.6}
 .filaments{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .reel{padding:0;height:40px;cursor:pointer;display:grid;place-items:center;background:var(--c);box-shadow:inset 0 0 0 1px #0002}.reel span{font-size:11px;font-weight:600;line-height:18px;min-width:18px;border-radius:9px;background:var(--card);color:var(--ink);text-align:center}
 .dyebox{position:fixed;inset:auto;margin:0;width:232px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);box-shadow:0 8px 28px #0003}.dyebox:popover-open{display:grid;gap:8px}
@@ -185,7 +191,7 @@ aside:not(:has(>.tabs)) .bar:has(>i:first-child){right:98px;top:2px}.walk{displa
 footer{inset:auto 0 0;top:auto;width:auto;height:var(--foot);border:0;flex-direction:row;gap:2px;padding:5px 5px calc(5px + env(safe-area-inset-bottom))}footer button{flex:1;height:auto;min-height:50px;font-size:12px;gap:2px;border-radius:14px}footer svg{width:26px;height:26px}footer .minor{height:auto;font-size:12px}footer b{display:none}footer button:nth-child(4){margin:0}footer button:nth-child(4)::after{display:none}
 .app.photo .stage{inset:calc(var(--bar)*var(--k) + 8px) 8px calc(50% + 8px)}.app.photo aside{bottom:0;height:50%}.shots{grid-template-columns:1fr 1fr;margin-inline:-12px;padding:8px 12px 2px}
 .toast{bottom:calc(var(--foot) + 12px);right:12px;left:12px;max-width:none}
-.profile{max-width:300px;justify-self:center}.above{max-width:260px;justify-self:center}
+.above{max-width:260px;justify-self:center}
 input,select{font-size:16px}.value input,.pick select{font-size:14px}
 }
 /* a phone with the interface set large */

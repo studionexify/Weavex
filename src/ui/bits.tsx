@@ -5,7 +5,7 @@ import { type Steady, bunchAt, forkAt, swayAt } from '../engine/motion.ts'
 import { isTile, patternAt } from '../engine/pattern.ts'
 import { stitchPoints } from '../engine/path.ts'
 import { form, isSingle } from '../engine/relief.ts'
-import { outlines, profile } from '../engine/shape.ts'
+import { outlines } from '../engine/shape.ts'
 import { search } from './search.ts'
 import { TH, TW, later, paintThumb } from './thumb.ts'
 
@@ -266,26 +266,6 @@ export const patternOption = (p: Pattern, id: PatternType) => ({
 })
 
 /** Side view of the piece with seven beads to drag. */
-export function ProfileEditor({ shape, onChange }: { shape: Shape; onChange: (pts: number[]) => void }) {
-  const svg = useRef<SVGSVGElement>(null), [held, hold] = useState(-1)
-  const n = shape.pts.length - 1, y = (t: number) => 190 - t * 170, X = (k: number) => 130 + k * 72
-  const line = (dir: number) => Array.from({ length: 41 }, (_, i) => `${130 + dir * (profile(shape, i / 40) / shape.width) * 144},${y(i / 40)}`)
-  const move = (i: number, v: number) => onChange(shape.pts.map((p, k) => (k === i ? clamp(Math.round(v * 100) / 100, 0.15, 1.5) : p)))
-  return (
-    <svg ref={svg} className="profile" viewBox="0 0 260 210" role="group" aria-label="Side view. Drag the beads to change the outline."
-      onPointerMove={e => { if (held >= 0) { const r = svg.current!.getBoundingClientRect(); move(held, (((e.clientX - r.left) / r.width) * 260 - 130) / 72) } }}
-      onPointerUp={() => hold(-1)} onPointerCancel={() => hold(-1)}>
-      <polygon points={[...line(1), ...line(-1).reverse()].join(' ')} />
-      {shape.pts.map((p, i) => (
-        <circle key={i} cx={X(p)} cy={y(i / n)} r={held === i ? 11 : 8} tabIndex={0} role="slider" aria-label={`Width at ${Math.round((i / n) * 100)}% height`}
-          aria-valuenow={Math.round(p * 100)} aria-valuemin={15} aria-valuemax={150}
-          onPointerDown={e => { svg.current!.setPointerCapture(e.pointerId); hold(i) }}
-          onKeyDown={e => { const d = { ArrowRight: 0.03, ArrowUp: 0.03, ArrowLeft: -0.03, ArrowDown: -0.03 }[e.key]; if (d) { e.preventDefault(); move(i, p + d) } }} />
-      ))}
-    </svg>
-  )
-}
-
 export function useKeys(f: (e: KeyboardEvent) => void) {
   const r = useRef(f); r.current = f
   useEffect(() => { const h = (e: KeyboardEvent) => r.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h) }, [])

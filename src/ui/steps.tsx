@@ -13,12 +13,13 @@ import { PARTS, PART_GROUPS, type PartKind, newPart, refit } from '../engine/par
 import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch, inFilaments, load, spoolsOf, useLoaded } from '../store.ts'
 import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
-import { Choice, Gallery, Icon, More, Pages, Pick, MotionArt, PartArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
+import { Choice, Gallery, Icon, More, Pages, Pick, MotionArt, PartArt, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
 import { LOOK_GROUPS, about, openLook, strong } from './looks.ts'
 import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
 import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
 import { HOLDERS, type HolderId, MOUNTS, lampFit } from '../engine/lamp.ts'
 import { saveDxf } from '../export.ts'
+import { ShapeGraph } from './graph.tsx'
 import { MOTIFS, type Motif, dyesOf, fromFile, letters, story } from './pictures.ts'
 
 const BAD_PICTURE = 'That picture could not be opened. Try a JPG or PNG.'
@@ -220,9 +221,9 @@ export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest con
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
   return <>
+    <ShapeGraph shape={s} bed={bed} onChange={set => patch('shape', set, 'knots')} />
     <Gallery<string> label="Base shapes" value={s.preset} groups={shapeGroups(d.section)} sections={sectionsOf(d)} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
       onPick={id => commit(onShape(d, id))} adjust={() => <>
-    {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
     <More groups={[
       ...(d.lamp ? [
         { id: 'lamp', icon: 'sun' as const, label: 'Lamp', hint: 'Holder, how it fits, and the crown plate', now: d.lamp.spider ? 'Spider' : 'Plate', body: <LampPart d={d} busy={busy} onSave={onSave} /> }] : []),
@@ -233,15 +234,11 @@ export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest con
         { id: 'top', icon: 'layers' as const, label: 'Separate top', hint: 'A top that prints by itself, and room for weight', now: s.trophy?.top ? 'On' : '', body: <TrophyPart part="top" d={d} busy={busy} onSave={onSave} /> }] : []),
       { id: 'loops', icon: 'loops', label: 'Wall loops', hint: 'For a thicker, stronger wall', now: d.print.loops > 1 ? String(d.print.loops) : '', body: <WallLoops d={d} /> },
       ...d.candle ? [] : [{ id: 'glass', icon: 'glass' as const, label: 'Container inside', hint: 'Holds water, bought or printed', now: d.glass.on ? 'On' : '', body: <GlassInside d={d} widest={free} busy={busy} onSave={onSave} /> }],
-      { id: 'draw', icon: 'pen', label: 'Draw the side', hint: 'Drag the outline by hand', body: <><ProfileEditor shape={s} onChange={pts => patch('shape', { pts }, 'pts')} /></> },
-      { id: 'curve', icon: 'curve', label: 'Curves', hint: 'Foot, top, waist, lip, bulges', body: rows('shape', s, [
-        pct('foot', 'Foot', 0.4, 1.6, 1), pct('top', 'Top', 0.4, 1.6, 1), pct('bellyPos', 'Belly height', 0.1, 0.9, 0.4), pct('neck', 'Waist', 0, 0.5), pct('neckPos', 'Waist height', 0.1, 0.95, 0.75),
-        pct('flare', 'Lip flare', -0.3, 0.6), ['bulges', 'Bulges', 0, 8, 1, '', 1, 0], pct('bulgeDepth', 'Bulge depth', 0.02, 0.4, 0.12)]) },
       { id: 'cross', icon: 'above', label: 'Shape from above', hint: 'Heart, leaf, petals, flat sides', now: s.from === 'round' ? '' : FROM.find(f => f.id === s.from)!.label, body: <><Choice label="Outline from above" value={s.from} options={FROM} onPick={from => patch('shape', { from })} />{rows('shape', s, [
         ['lobes', 'Petals', 0, 16, 1, '', 1, 0], pct('lobeDepth', 'Petal depth', 0, 0.35, 0.12), pct('lobeSharp', 'Petal point', 0, 1), pct('lobeFade', 'Petals towards the top', -1, 1), ['sides', 'Flat sides', 0, 8, 1, '', 1, 0], pct('soft', 'Corner softness', 0.1, 0.9, 0.3), pct('sideFade', 'Flat sides towards the top', -1, 1), pct('oval', 'Oval', -0.35, 0.35)])}</> },
       { id: 'ribs', icon: 'ribs', label: 'Grooves', hint: 'Upright or spiral channels', now: s.ribs ? String(s.ribs) : '', body: rows('shape', s, [['ribs', 'Grooves', 0, 60, 1, '', 1, 0], ['ribDepth', 'Groove depth', 0, 6, 0.1, ' mm', 1, 1.5], ['ribTurn', 'Groove spiral', -360, 360, 1, '°', 1, 0]]) },
-      { id: 'move', icon: 'move', label: 'Movement', hint: 'Lean, bend, sway, wobble', body: rows('shape', s, [
-        ['swing', 'Twist back and forth', 0, 60, 1, '°', 1, 0], ['swingCount', 'Times', 0.5, 6, 0.5, '', 1, 2],
+      { id: 'move', icon: 'move', label: 'Movement', hint: 'Twist, lean, bend, sway, wobble', body: rows('shape', s, [
+        ['twist', 'Twist', -360, 360, 1, '°', 1, 0], ['swing', 'Twist back and forth', 0, 60, 1, '°', 1, 0], ['swingCount', 'Times', 0.5, 6, 0.5, '', 1, 2],
         pct('lean', 'Lean', -0.4, 0.4), pct('bend', 'Bend', -0.5, 0.5), pct('sway', 'Sway', -0.2, 0.2), pct('organic', 'Handmade wobble', 0, 0.25), pct('asym', 'Lopsided', 0, 0.3), ['seed', 'Wobble version', 1, 99, 1]]) },
       { id: 'necks', icon: 'necks', label: 'Necks', hint: 'Split the top', now: s.necks > 1 ? String(s.necks) : '', body: <>{split('necks')}{s.necks > 1 && rows('shape', s, [pct('neckAt', 'Split height', 0.25, 0.9, 0.65), pct('neckSpread', 'Spread', 0, 0.6), pct('neckThick', 'Thickness', 0.35, 0.9, 0.7)])}</> },
       { id: 'legs', icon: 'legs', label: 'Legs', hint: 'Split the foot', now: s.legs > 1 ? String(s.legs) : '', body: <>{split('legs')}{s.legs > 1 && rows('shape', s, [pct('legAt', 'Join height', 0.1, 0.7, 0.3), pct('legSpread', 'Spread', 0, 0.6), pct('legThick', 'Thickness', 0.35, 0.9, 0.7)])}</> },

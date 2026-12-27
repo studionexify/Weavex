@@ -54,6 +54,12 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
     { ...ribs('Brass candlestick', on('candlestick'), one('#b08d3c'), { out: 0.8, alt: 0.6 }), light: 'taper' },
     { ...moves('Indigo sleeve', on('sleeve'), two('#1f2a5a', '#d9c9a0'), { type: 'wave', count: 108, out: 1.4, bunch: 0.9, bunchForm: 'ripple', bunchCount: 3 }), light: 'pillar' },
     { ...moves('Saffron trio', on('cluster'), melt('#5a2a0c', '#c2621a', '#f0a23a', '#fbe3a0'), { type: 'wave', count: 90, out: 1.4, stream: 2, streamCount: 3 }), light: 'tealight' },
+    { ...ribs('Berry tiers', on('tier'), one('#7a1f35'), { out: 0.6, alt: 0.3 }), light: 'tealight' },
+    { ...moves('Cocoa bubbles', on('bubbles', { twist: 90 }), one('#5b3427'), { type: 'wave', count: 110, out: 1, cross: 6 }), light: 'pillar' },
+    { ...yarn('Oat donuts', on('donuts'), { type: 'bead', count: 120, out: 1.2, tall: 2, drift: 0.5 }, one('#d9c6a5')), light: 'tealight' },
+    { ...moves('Lilac ruffle', on('ruffle'), one('#a998d6'), { type: 'spike', count: 112, out: 1, sway: 2, swayCount: 3 }), light: 'tealight' },
+    { ...ribs('Sage squat', on('squat'), two('#7f9a86', '#c9d4c4'), { out: 0.8, alt: 0.5 }), light: 'tealight' },
+    { ...yarn('Plum facets', on('facet'), { type: 'gem', count: 96, out: 1.4, tall: 3, drift: 0.5 }, two('#4a2350', '#b07cb6')), light: 'pillar' },
     { ...yarn('Lotus five', on('cluster', { lobes: 5, lobeDepth: 0.2, width: 160 }), { type: 'gem', count: 80, out: 1.6, tall: 2, drift: 0.5 }, two('#f3d9de', '#b4475e')), light: 'tealight' } ] },
   { label: 'Trophies', items: [
     ribs('Obsidian turn', award('monument', {}, { w: 46, h: 30, at: 0.2 }), one('#1d1d22'), { out: 1.1 }),

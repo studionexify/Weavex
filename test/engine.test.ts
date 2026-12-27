@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { MOTIONS, MOTION_GROUPS, RISES, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { MOTIONS, MOTION_GROUPS, RISES, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, type Shape, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
+import { PARTS, PART_GROUPS, type PartKind, newPart, refit, touched } from '../src/engine/parts.ts'
 import { relief } from '../src/engine/relief.ts'
 import { distance, outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
@@ -177,11 +178,28 @@ test('raised forms print without support, close around the piece and keep a plai
   for (const id of Object.keys(PUFFS) as (keyof typeof PUFFS)[]) for (const base of ['cylinder', 'totem']) {
     const s = { ...presetShape(base), puff: id, ...PUFFS[id].set, puffOut: 20, puffUp: 9 }
     if (id === 'picture') s.puffPic = { w: 8, h: 8, data: new Uint8Array(64).map((_, i) => (i % 3 ? 0 : 255)) }
-    assert.ok(steepest(s).angle < 56, `${id} on ${base}: ${steepest(s).angle}`)
+    const { angle } = steepest(s); assert.ok(angle < 56, `${id} on ${base}: ${angle}`)
     for (const t of [0.31, 0.58]) assert.ok(Math.abs(relief(s, 0.0001, t) - relief(s, Math.PI * 2 - 0.0001, t)) < 0.05, `${id} seam`)
     if (id !== 'none' && id !== 'picture') assert.ok(Math.max(...Array.from({ length: 4000 }, (_, i) => relief(s, i * 0.7, (i % 97) / 97))) > 1.5, `${id} is flat`)
     if (s.puffEdge) assert.ok(id === 'picture' || Math.abs(relief(s, 1, 1)) < 1e-6 || ['skull', 'face'].includes(id))
   }
+})
+
+test('elements on the wall: each one shows, prints without support and closes around the piece', () => {
+  for (const [n, kind] of (Object.keys(PARTS) as PartKind[]).entries()) {
+    const base = n % 2 ? 'totem' : 'cylinder', s = { ...presetShape(base), parts: [{ ...newPart(kind, 0, 0.5), out: Math.sign(PARTS[kind][3]) * 22, rows: 3, around: 3, mix: 0.6 }] }
+    const { angle } = steepest(s); assert.ok(angle < 52, `${kind} on ${base}: ${angle}`)
+    assert.ok(Array.from({ length: 6000 }, (_, i) => Math.abs(relief(s, i * 0.7, (i % 97) / 97))).some(x => x > 1.5), `${kind} is flat`)
+    for (const t of [0.31, 0.5, 0.58]) assert.ok(Math.abs(relief(s, 0.0001, t) - relief(s, Math.PI * 2 - 0.0001, t)) < 0.05, `${kind} seam`)
+  }
+  const bad = toJSON(defaultDesign()) as any; bad.shape.parts = [{ kind: 'toString' }, null, { kind: 'horn', size: 1e9, around: NaN, rows: 1e9 }]
+  const p = fromJSON(bad).shape.parts; assert.equal(p.length, 1); assert.ok(p[0].size <= 250 && p[0].around === 1 && p[0].rows <= 30)
+})
+
+test('cords that bend round raised forms never cross, and shares of a path still equal the whole', () => {
+  const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; d.shape = { ...presetShape('cylinder'), height: 60, parts: [{ ...newPart('horn', 0.1, 0.5), around: 5, rows: 2, step: 30, size: 30 }] }; Object.assign(d.stitch, { type: 'wave', out: 1.2, tall: 1, every: 1, drift: 0, count: 110, hug: 1, rough: 1, calm: 0.2 }) })
+  const { pos, layerStart, stats } = makePath(d); assert.ok(stats.spiral)
+  for (let j = 10; j < stats.layers - 2; j += 9) { let back = 0; for (let i = layerStart[j] + 1; i < layerStart[j + 1]; i++) { const turn = Math.atan2(pos[3 * i - 3] * pos[3 * i + 1] - pos[3 * i - 2] * pos[3 * i], pos[3 * i - 3] * pos[3 * i] + pos[3 * i - 2] * pos[3 * i + 1]); if (turn < -0.004) back++ } assert.ok(back < 12, `${back} steps back in layer ${j}`) }
 })
 
 test('smooth line: the two colours trade places, and each layer still rests on the last', () => {
@@ -211,9 +229,9 @@ test('extra plastic swells the line where it comes out, and the print slows to s
   assert.equal(fromJSON({ ...toJSON(d), print: { ...d.print, loops: undefined, liner: true } }).print.loops, 2)
 })
 
-test('every shape, form and pattern is in one group, and drawings are not ragged', () => {
-  assert.deepEqual(SHAPE_GROUPS.flatMap(g => [...g.items] as string[]).sort(), Object.keys(SHAPES).sort())
-  assert.deepEqual(PUFF_GROUPS.flatMap(g => [...g.items] as string[]).sort(), Object.keys(PUFFS).sort())
+test('every shape, form, element and pattern offered exists and is offered once, and drawings are not ragged', () => {
+  const once = (groups: readonly { items: readonly string[] }[], all: object, some = true) => { const ids = groups.flatMap(g => [...g.items]); assert.equal(new Set(ids).size, ids.length); for (const id of ids) assert.ok(id in all, id); if (!some) assert.equal(ids.length, Object.keys(all).length) }
+  once(SHAPE_GROUPS, SHAPES); once(PUFF_GROUPS, PUFFS); once(PART_GROUPS, PARTS, false)
   assert.equal(new Set(PATTERNS.map(p => p[0])).size, PATTERNS.length)
   for (const [id, t] of Object.entries(TILES)) assert.equal(new Set(t.map(l => l.length)).size, 1, id)
 })
@@ -643,4 +661,24 @@ test('colours changed in the design leave the loaded filaments alone, and the pr
   assert.match(makeGcode(dyed(other, loaded), makePath(other), machine('u1')), /^; filament_colour = #FFFFFF;#CC2222;#1F5A3A;#111111$/m)
   // a design with other types gets those of its places
   assert.deepEqual(places(wear({ ...other, print: { ...other.print, material: 'TPU', types: [null, null, null, null] } }, loaded)).map(s => s.type), loaded.map(s => s.type))
+})
+
+test('placing: a tap finds the element under it, on any copy, and a new base shape keeps as many as fit', () => {
+  const s: Shape = { ...presetShape('cylinder'), parts: [{ ...newPart('horn', 0.1, 0.5), around: 4 }, newPart('star', 0.6, 0.3)] }, r = s.width / 2
+  assert.equal(touched(s, 0.6, 0.3, r), 1); assert.equal(touched(s, 0.35, 0.5, r), 0); assert.equal(touched(s, 0.98, 0.95, r), -1)
+  assert.equal(touched(s, 1.1, 0.5, r), 0, 'the same place one turn on')
+  const twice = refit(s, { ...s, width: s.width * 2 }); assert.equal(twice.parts[0].around, 8); assert.equal(twice.parts[1].around, 1)
+  assert.deepEqual(refit(s, s).parts, s.parts)
+})
+
+test('raised parts in colour: the first colour comes out on them, the second on the wall between', () => {
+  const d = defaultDesign(); d.shape = { ...presetShape('cylinder'), height: 80, parts: [{ ...newPart('ball', 0.25, 0.5), size: 40 }] }
+  Object.assign(d.stitch, { type: 'bead', count: 100, out: 1.1, tall: 1, drift: 0, both: true }); d.pattern.type = 'all'; Object.assign(d.color, { mode: 'duet', raise: true })
+  const p = makePath(d), out = [0, 1].map(() => [0, 0]) // furthest out, by colour, on the ball and opposite it
+  for (let i = 0; i < p.count; i++) {
+    const slot = p.meta[4 * i + 2], u = p.meta[4 * i] / 65535, v = p.meta[4 * i + 1] / 65535
+    if (slot < 2 && p.meta[4 * i + 1] !== 65535 && Math.abs(v - 0.5) < 0.04) for (const [k, at] of [0.25, 0.75].entries()) if (Math.abs(u - at) < 0.04) out[k][slot] = Math.max(out[k][slot], p.meta[4 * i + 3])
+  }
+  const [a, b] = [d.color.a, d.color.b]
+  assert.ok(out[0][a] > 60000 && out[0][b] < 6000, `on it ${out[0]}`); assert.ok(out[1][b] > 60000 && out[1][a] < 6000, `beside it ${out[1]}`)
 })

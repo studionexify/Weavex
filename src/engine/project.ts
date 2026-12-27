@@ -1,4 +1,5 @@
-import { type Design, type Picture, PAINT, PATTERNS, PUFFS, STITCHES, clamp, defaultDesign } from './design.ts'
+import { type Design, type FromType, type Part, type Picture, type StitchType, OLD_PATTERNS, OLD_STITCHES, PAINT, PATTERNS, PUFFS, STITCHES, clamp, defaultDesign } from './design.ts'
+import { PARTS } from './parts.ts'
 import { PRINTERS, heat } from './printers.ts'
 import { md5 } from '../md5.ts'
 
@@ -12,6 +13,15 @@ const keep = (m: Picture | null) => m && { ...m, data: pack(m.data) }
 const picture = (m: any): Picture | null => {
   if (!(m && m.w > 0 && m.h > 0 && m.w * m.h <= 262144)) return null
   const data = unpack(m.data, m.w * m.h); return data && { w: m.w, h: m.h, data }
+}
+const STITCH_IDS = [...STITCHES.map(s => s[0]), ...OLD_STITCHES], PATTERN_IDS: string[] = [...PATTERNS, ...OLD_PATTERNS].map(p => p[0]), FROM: FromType[] = ['round', 'heart', 'drop', 'leaf', 'cross', 'cloud', 'gear', 'bean', 'house']
+/** Most sets of elements on one piece. */
+export const MOST_PARTS = 24
+const part = (p: any): Part[] => {
+  if (!p || !Object.hasOwn(PARTS, p.kind)) return []
+  const n = (k: string, low: number, high: number, or: number) => (typeof p[k] === 'number' && Number.isFinite(p[k]) ? clamp(p[k], low, high) : or), size = n('size', 5, 250, 30)
+  return [{ kind: p.kind, u: n('u', 0, 1, 0.8), t: n('t', 0, 1, 0.5), size, out: n('out', -20, 30, 8), wide: n('wide', 0.3, 3, 1), turn: n('turn', -180, 180, 0), full: n('full', 0, 1, 0.5), around: Math.round(n('around', 1, 40, 1)), rows: Math.round(n('rows', 1, 30, 1)),
+    step: n('step', 3, 200, size), shift: n('shift', 0, 1, 0.5), arc: n('arc', 0.05, 1, 1), grow: n('grow', -1, 1, 0), mix: n('mix', 0, 1, 0), flip: p.flip === true }]
 }
 export const toJSON = (d: Design) => ({
   ...d, shape: { ...d.shape, puffPic: keep(d.shape.puffPic) }, pattern: { ...d.pattern, paint: d.pattern.paint && pack(d.pattern.paint), image: keep(d.pattern.image) },
@@ -43,6 +53,8 @@ export function fromJSON(raw: any): Design {
   S.ribs = clamp(Math.round(S.ribs), 0, 60); S.ribDepth = clamp(S.ribDepth, 0, 6); S.swingCount = clamp(S.swingCount, 0.5, 6)
   S.necks = clamp(S.necks, 1, 6); S.legs = clamp(S.legs, 1, 6)
   if (!Object.hasOwn(PUFFS, S.puff)) S.puff = 'none'
+  if (!FROM.includes(S.from)) S.from = 'round'
+  if (Array.isArray(raw.shape.parts)) S.parts = raw.shape.parts.slice(0, MOST_PARTS).flatMap(part)
   S.puffOut = clamp(S.puffOut, 0, 20); S.puffAround = clamp(Math.round(S.puffAround), 1, 24); S.puffUp = clamp(S.puffUp, 1, 20); S.puffSize = clamp(S.puffSize, 0, 1.6)
   S.puffFull = clamp(S.puffFull, 0, 1); S.puffTurn = clamp(S.puffTurn, -2, 2); S.puffMix = clamp(S.puffMix, 0, 1); S.puffEdge = clamp(S.puffEdge, 0, 0.25); S.puffFade = clamp(S.puffFade, -1, 1); S.puffAt = clamp(S.puffAt, 0, 1)
   S.puffPic = picture(raw.shape.puffPic)
@@ -53,7 +65,8 @@ export function fromJSON(raw: any): Design {
   T.cross = clamp(T.cross, -40, 40); T.moire = clamp(Math.round(T.moire), 0, 24); T.stream = clamp(T.stream, 0, 8); T.streamCount = clamp(Math.round(T.streamCount), 1, 16); T.streamUp = clamp(T.streamUp, 0, 8); T.streamTurn = clamp(T.streamTurn, -3, 3); T.fork = clamp(Math.round(T.fork), -3, 3)
   T.bunch = clamp(T.bunch, 0, 1); T.bunchCount = clamp(Math.round(T.bunchCount), 1, 24); T.bunchTurn = clamp(T.bunchTurn, -3, 3); T.bunchUp = clamp(T.bunchUp, 1, 24)
   if (!['round', 'zigzag', 'steps', 'wander'].includes(T.swayForm)) T.swayForm = 'round'
-  if (!['groups', 'weave', 'ripple', 'whirl', 'scallop', 'fan'].includes(T.bunchForm)) T.bunchForm = 'groups'
+  if (!['groups', 'weave', 'ripple', 'whirl', 'scallop', 'fan', 'petal', 'braid', 'ball', 'stairs', 'spray'].includes(T.bunchForm)) T.bunchForm = 'groups'
+  T.hug = clamp(T.hug, 0, 1); T.on = clamp(T.on, -1, 1); T.rough = clamp(T.rough, 0, 1); T.calm = clamp(T.calm, 0, 0.45)
   T.lift = clamp(T.lift, 0, 6); T.liftCount = clamp(Math.round(T.liftCount), 1, 24); T.liftTurn = clamp(T.liftTurn, -3, 3); T.liftBeat = clamp(T.liftBeat, 0, 12); T.tie = clamp(T.tie, 0, 1); T.climb = clamp(T.climb, -4, 4); T.climbWide = clamp(Math.round(T.climbWide), 1, 8)
   if (!['round', 'peaks', 'arches', 'leaning', 'terraces', 'twin'].includes(T.liftForm)) T.liftForm = 'round'
   const G = d.glass
@@ -76,19 +89,20 @@ export function fromJSON(raw: any): Design {
     const m = /^(\w+)\.(?:(tip)|(wide)|(PLA|PETG|TPU)\.flow)$/.exec(k)
     if (m && m[1] in PRINTERS && typeof v === 'number' && Number.isFinite(v)) P.machines[k] = m[2] ? clamp(v, 0.2, 1.2) : m[3] ? clamp(v, 1, 3) : clamp(v, 1, 60)
   }
-  if (!STITCHES.some(s => s[0] === d.stitch.type)) d.stitch.type = 'bead'
-  if (!PATTERNS.some(s => s[0] === d.pattern.type)) d.pattern.type = 'all'
-  if (!PATTERNS.some(s => s[0] === d.pattern.also)) d.pattern.also = 'none'
+  if (!STITCH_IDS.includes(d.stitch.type)) d.stitch.type = 'bead'
+  if (!PATTERN_IDS.includes(d.pattern.type)) d.pattern.type = 'all'
+  if (!PATTERN_IDS.includes(d.pattern.also)) d.pattern.also = 'none'
   if (!['add', 'cut', 'swap', 'edge'].includes(d.pattern.how)) d.pattern.how = 'cut'
   d.pattern.edge = clamp(d.pattern.edge, 0, 0.45); d.pattern.stretch = clamp(d.pattern.stretch, 0.25, 4)
   if (!['solid', 'stripes', 'duet', 'blend', 'mosaic', 'sunset'].includes(d.color.mode)) d.color.mode = 'solid'
   const slot = (x: any) => clamp(Math.round(Number(x) || 0), 0, 3)
   d.color.a = slot(d.color.a); d.color.b = slot(d.color.b)
   if (Array.isArray(raw.color?.palette) && raw.color.palette.length === 4 && raw.color.palette.every((c: any) => /^#[0-9a-f]{6}$/i.test(c))) d.color.palette = [...raw.color.palette]
+  if (Array.isArray(raw.color?.own) && raw.color.own.length === 4 && raw.color.own.every((c: any) => /^#[0-9a-f]{6}$/i.test(c))) d.color.own = [...raw.color.own]
   if (Array.isArray(raw.color?.stripes) && raw.color.stripes.length) d.color.stripes = raw.color.stripes.slice(0, 99).map((s: any) => ({ slot: slot(s?.slot), h: clamp(Number(s?.h) || 5, 0.5, 200) }))
   if (Array.isArray(raw.bands)) d.bands = raw.bands.slice(0, 24).map((b: any, id: number) => ({
     id, from: clamp(Number(b?.from) || 0, 0, 1), to: clamp(Number(b?.to) || 0, 0, 1), size: clamp(Number(b?.size ?? 1) || 0, 0, 3),
-    type: STITCHES.some(s => s[0] === b?.type) ? b.type : null, slot: b?.slot == null ? null : slot(b.slot),
+    type: STITCH_IDS.includes(b?.type as StitchType) ? b.type : null, slot: b?.slot == null ? null : slot(b.slot),
   }))
   d.pattern.paint = unpack(raw.pattern?.paint, PAINT * PAINT)
   d.pattern.image = picture(raw.pattern?.image)

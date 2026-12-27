@@ -1,5 +1,5 @@
-import { type Shape, clamp, hash, lerp, smooth } from './design.ts'
-import { relief } from './relief.ts'
+import { type FromType, type Shape, clamp, hash, lerp, smooth } from './design.ts'
+import { isRaised, relief } from './relief.ts'
 
 const TAU = Math.PI * 2
 /** Steepest rise of a split: 0.85 mm sideways per mm of height, about 40 degrees. */
@@ -24,9 +24,33 @@ export function profile(s: Shape, t: number) {
 /** How much of something is there at height t: f = 1 only at the top, -1 only at the foot, 0 everywhere. */
 const only = (f: number, t: number) => (f > 0 ? lerp(1, smooth(0, 1, t), f) : lerp(1, 1 - smooth(0, 1, t), -f))
 
+const hyp = Math.hypot, rim: Partial<Record<FromType, Float32Array>> = {}, RIM = 720
+/** Outlines as what lies inside them, about 1 out from the middle. */
+const INSIDE: Record<FromType, (x: number, y: number) => boolean> = {
+  round: () => false,
+  heart: (x, y) => { const c = x * x * 1.05 + (y + 0.12) ** 2 - 0.72; return c ** 3 < 0.62 * x * x * (y + 0.12) ** 3 },
+  drop: (x, y) => hyp(x, y + 0.3) < 0.7 || (y > -0.05 && Math.abs(x) < (1 - y) * 0.62),
+  leaf: (x, y) => hyp(Math.abs(x) + 0.55, y) < 1.14,
+  cross: (x, y) => (Math.abs(x) < 0.42 && Math.abs(y) < 0.98) || (Math.abs(y) < 0.42 && Math.abs(x) < 0.98),
+  cloud: (x, y) => [[0.52, 0.1, 0.46], [0.18, 0.48, 0.46], [-0.4, 0.38, 0.45], [-0.6, -0.12, 0.4], [-0.2, -0.45, 0.46], [0.36, -0.4, 0.46]].some(([a, b, r]) => hyp(x - a, y - b) < r) || hyp(x, y) < 0.4,
+  gear: (x, y) => hyp(x, y) < 0.9 + 0.1 * Math.tanh(3 * Math.cos(10 * Math.atan2(y, x))),
+  bean: (x, y) => (x / 1) ** 2 + ((y - 0.32 * x * x + 0.08) / 0.62) ** 2 < 1,
+  house: (x, y) => Math.abs(x) < 0.72 && y > -0.72 && y + 0.75 * Math.abs(x) < 0.92,
+}
+/** The same as how far out it reaches at each angle, with its corners rounded for the nozzle. */
+function rimOf(f: FromType) {
+  let r = rim[f]
+  if (!r) {
+    r = rim[f] = Float32Array.from({ length: RIM }, (_, i) => { const a = (i / RIM) * TAU, c = Math.cos(a), s = Math.sin(a); let lo = 0, hi = 1.5; for (let k = 0; k < 18; k++) { const m = (lo + hi) / 2; if (INSIDE[f](m * c, m * s)) lo = m; else hi = m } return lo })
+    for (let k = 0; k < 40; k++) { const w = r.slice(); for (let i = 0; i < RIM; i++) r[i] = (w[(i + RIM - 2) % RIM] + 2 * w[i] + w[(i + 2) % RIM]) / 4 }
+  }
+  return r
+}
+
 /** Multiplier on the radius around the piece. */
 function section(s: Shape, a: number, t: number) {
   let k = 1
+  if (s.from !== 'round') { const r = rimOf(s.from), x = (a / TAU - Math.floor(a / TAU)) * RIM, i = Math.floor(x) % RIM; k = lerp(1, lerp(r[i], r[(i + 1) % RIM], x - Math.floor(x)), only(s.sideFade, t)) }
   if (s.sides >= 3) {
     const w = TAU / s.sides, m = (((a % w) + w) % w) - w / 2
     k = lerp(1, lerp(Math.cos(w / 2) / Math.cos(m), 1, s.soft) * lerp(1.12, 1, s.soft), only(s.sideFade, t))
@@ -49,8 +73,8 @@ function section(s: Shape, a: number, t: number) {
  * from a circle through a clover to n separate ovals, so necks and legs separate smoothly.
  */
 export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
-  const puffs = s.puff !== 'none' && s.puffOut !== 0
-  const detail = Math.max(least, s.ribs * 10, s.lobes * 12, puffs ? Math.min(360, least * 2) : 0)
+  const puffs = isRaised(s)
+  const detail = Math.max(least, s.ribs * 10, s.lobes * 12, s.from === 'round' ? 0 : 240, puffs ? Math.min(360, least * 2) : 0)
   const z = t * s.height, r0 = profile(s, t)
   const turn = ((s.twist * t + s.swing * Math.sin(TAU * s.swingCount * t)) * Math.PI) / 180
   const cx = s.lean * z + s.bend * t * t * s.width + s.sway * s.width * Math.sin(TAU * t) * smooth(0, 0.3, t)

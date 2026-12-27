@@ -5,6 +5,7 @@ import { type Piece, type Shown, gather } from './engine/thin.ts'
 import type { Answer, Ask } from './engine/worker.ts'
 import { PRINTERS, dyed } from './engine/printers.ts'
 import { fromJSON, toJSON } from './engine/project.ts'
+import { touched } from './engine/parts.ts'
 import { profile } from './engine/shape.ts'
 import { liner } from './engine/glass.ts'
 import { surprise } from './engine/surprise.ts'
@@ -13,7 +14,7 @@ import { boxed, save3mf, saveGcode, savePicture, saveProject } from './export.ts
 import { keepDesign } from './library.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFilaments, spoolsOf } from './store.ts'
-import { type Brush, ColorStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, clock, freshPrint } from './ui/steps.tsx'
+import { type Brush, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
 import { Icon, useKeys } from './ui/bits.tsx'
 import { RenderStep } from './ui/render.tsx'
 import { type Look, freshLook } from './studio.ts'
@@ -21,7 +22,7 @@ import { Viewer } from './viewer.ts'
 import './style.css'
 
 const STEPS = [
-  ['shape', 'Shape', 'Form, size and wall'], ['stitch', 'Stitch', 'How the line moves'], ['pattern', 'Pattern', 'Where the stitches go'],
+  ['design', 'Design', 'Start from something finished'], ['shape', 'Shape', 'Put it on any base shape'], ['stitch', 'Stitch', 'How the line moves'], ['pattern', 'Pattern', 'What goes on the wall'],
   ['colour', 'Colour', 'Filaments and stripes'], ['layers', 'Layers', 'Bands with their own look'], ['print', 'Print', 'Printer and G-code'],
 ] as const
 type Step = typeof STEPS[number][0]
@@ -37,7 +38,7 @@ function useEngine(design: Design) {
   const ask = useCallback((d: Design, whole = false) => {
     const s = state.current; clearTimeout(s.timer)
     // a design that takes long gets a lighter preview first, and all its lines once nothing has changed for a moment
-    s.skip = whole || s.full < 60 ? 1 : s.full < 150 ? 2 : s.full < 350 ? 3 : 4; s.sent = performance.now()
+    s.skip = whole || s.full < 60 ? 1 : s.full < 150 ? 2 : s.full < 350 ? 3 : s.full < 700 ? 4 : s.full < 1200 ? 6 : 8; s.sent = performance.now()
     if (d.shape !== s.now.shape) s.form++
     s.busy = w.current.length; s.now = d; s.next = null; s.bad = ''
     w.current.forEach((e, share) => e.postMessage({ kind: 'path', id: 0, design: d, form: s.form, share, shares: w.current.length, skip: s.skip, tol: s.skip > 1 ? (TOUCH ? 0.2 : 0.1) : 0.06 } satisfies Ask))
@@ -83,7 +84,7 @@ function useEngine(design: Design) {
 
 function App() {
   const d = useDesign(), { path, error, gcode, settled } = useEngine(d)
-  const [step, setStep] = useState<Step | null>('shape'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
+  const [step, setStep] = useState<Step | null>('design'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
   const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
   const [look, setLook] = useState<Look>(() => startLook(d.print.material)), [photo, setPhoto] = useState(false), [done, setDone] = useState(0)
@@ -91,6 +92,7 @@ function App() {
   const [life, setLife] = useState(0), tries = useRef(0)
   const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
   const tab = STEPS.find(x => x[0] === step)
+  const [wall, setWall] = useState<Wall>('parts'), [part, setPart] = useState(0), placing = !photo && step === 'pattern' && wall === 'parts', nth = STEPS.findIndex(x => x[0] === step), next = STEPS[nth + 1]
   const painting = !photo && step === 'pattern' && brush.on
 
   useEffect(() => {
@@ -132,6 +134,33 @@ function App() {
     const tick = (t: number) => { const k = Math.min(1, from + (t - t0) / 6000); setUpto(k); if (k < 1) f = requestAnimationFrame(tick); else setPlaying(false) }
     f = requestAnimationFrame(tick); return () => cancelAnimationFrame(f)
   }, [playing])
+
+  // elements are dragged on the piece itself; anywhere else turns it
+  useEffect(() => { view.current?.setMarks(placing ? d.shape : null, part) }, [placing, part, d.shape, life])
+  useEffect(() => {
+    const v = view.current, el = host.current!; if (!v || !placing) return
+    let held: { id: number; i: number; du: number; dt: number; key: string } | null = null
+    const at = (e: PointerEvent) => v.find(e.clientX, e.clientY, current().shape)
+    const over = (e: PointerEvent) => { const S = current().shape, p = at(e); return p && p[2] < 60 ? { p, i: touched(S, p[0], p[1], profile(S, p[1])) } : null }
+    const start = (e: PointerEvent) => {
+      if (held) { e.stopPropagation(); return }
+      const hit = e.button === 0 && e.isPrimary ? over(e) : null; if (!hit || hit.i < 0) return
+      e.stopPropagation(); v.canvas.setPointerCapture(e.pointerId); const q = current().shape.parts[hit.i]
+      held = { id: e.pointerId, i: hit.i, du: q.u - hit.p[0], dt: q.t - hit.p[1], key: `part${hit.i}.${Date.now()}.paint` }; setPart(hit.i); v.canvas.style.cursor = 'grabbing'
+    }
+    const move = (e: PointerEvent) => {
+      if (!held) { if (e.pointerType === 'mouse' && !e.buttons) v.canvas.style.cursor = (over(e)?.i ?? -1) < 0 ? 'grab' : 'move'; return }
+      if (e.pointerId !== held.id) return
+      e.stopPropagation(); const p = at(e), S = current().shape; if (!p || !S.parts[held.i]) return
+      const u = p[0] + held.du, t = Math.min(1, Math.max(0, p[1] + held.dt)), i = held.i
+      patch('shape', { parts: S.parts.map((x, k) => (k === i ? { ...x, u: u - Math.floor(u), t } : x)) }, held.key)
+    }
+    const end = (e: PointerEvent) => { if (held?.id === e.pointerId) { held = null; v.canvas.style.cursor = 'grab' } }
+    el.addEventListener('pointerdown', start, true); el.addEventListener('pointermove', move, true); addEventListener('pointerup', end); addEventListener('pointercancel', end)
+    return () => { el.removeEventListener('pointerdown', start, true); el.removeEventListener('pointermove', move, true); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); v.canvas.style.cursor = 'grab' }
+  }, [placing, life])
+  /** How far round the side is that faces the viewer now. */
+  const front = () => { const r = host.current!.getBoundingClientRect(); return view.current?.find(r.left + r.width / 2, r.top + r.height / 2, current().shape)?.[0] ?? 0.816 }
 
   // painting on the piece
   useEffect(() => {
@@ -183,10 +212,10 @@ function App() {
   const reset = () => {
     const now = current(), b = defaultDesign()
     commit({
-      shape: { ...now, shape: b.shape, glass: b.glass, print: { ...now.print, loops: b.print.loops } }, stitch: { ...now, stitch: b.stitch }, pattern: { ...now, pattern: b.pattern },
+      design: inFilaments({ ...b, print: now.print, glass: now.glass }), shape: { ...onShape(now, b.shape.preset), glass: b.glass, print: { ...now.print, loops: b.print.loops } }, stitch: { ...now, stitch: b.stitch }, pattern: { ...now, pattern: b.pattern, shape: { ...now.shape, puff: 'none' as const, puffPic: null, parts: [] } },
       colour: inFilaments({ ...now, color: PRINTERS[now.print.printer].multi ? b.color : { ...b.color, mode: 'solid' as const } }), layers: { ...now, bands: [] }, print: { ...now, print: freshPrint(now.print) },
     }[step!])
-    setBrush({ ...brush, on: false }); setBand(null); setResets(resets + 1); say(`${tab![1]} is reset. Undo brings your settings back.`)
+    setBrush({ ...brush, on: false }); setBand(null); setPart(0); setResets(resets + 1); say(`${tab![1]} is reset. Undo brings your settings back.`)
   }
   const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(inFilaments(surprise(n, current()))); setBand(null); setUpto(1) }
   useKeys(e => {
@@ -230,15 +259,17 @@ function App() {
       <RenderStep look={look} set={x => setLook({ ...look, ...x })} view={v => view.current?.view(v)} busy={busy} done={done} onShoot={shoot} onStop={() => view.current?.stopShoot()} ready={!!shot} onBack={() => setShot(null)}
         onSave={() => attempt(() => savePicture(shot!.of, shot!.picture, shot!.solid), file => `Saved as ${file}.`)} /></aside>}
     {!photo && tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
-      <div className="head"><Icon name={tab[0]} /><h2>{tab[1]}<small>{tab[2]}</small></h2>
+      <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 ? `${nth + 1}. ` : ''}{tab[1]}<small>{tab[2]}</small></h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
-      {step === 'shape' && <ShapeStep d={d} free={path?.stats.glass ?? null} say={say} busy={busy} onSave={save} onKeep={shelve} />}
+      {step === 'design' && <DesignStep d={d} say={say} onKeep={shelve} />}
+      {step === 'shape' && <ShapeStep d={d} free={path?.stats.glass ?? null} busy={busy} onSave={save} />}
       {step === 'stitch' && <StitchStep d={d} />}
-      {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} />}
-      {step === 'colour' && <ColorStep d={d} />}
+      {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} wall={wall} setWall={setWall} part={part} pick={setPart} front={front} />}
+      {step === 'colour' && <ColorStep d={d} say={say} toLayers={() => setStep('layers')} />}
       {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
       {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} />}
+      {next && <button className="next" onClick={() => setStep(next[0])}>Next: {next[1]}<Icon name="down" /></button>}
     </aside>}
 
     {!photo && <div className="rail">
@@ -247,7 +278,7 @@ function App() {
       <output>{layer}</output>
       {(['home', 'side', 'top', 'under'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}
     </div>}
-    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label]) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><Icon name={id} />{label}</button>)}</footer>}
+    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label], i) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}>{i < 4 && <b>{i + 1}</b>}<Icon name={id} />{label}</button>)}</footer>}
     <p className="toast" role="status">{toast}</p>
   </div>
 }

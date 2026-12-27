@@ -1,5 +1,10 @@
 import { type PuffType, type Shape, clamp, hash, smooth } from './design.ts'
+import { soft } from './fields.ts'
+import { press } from './parts.ts'
 import { profile } from './shape.ts'
+
+/** Whether anything at all stands out from the wall, or is pressed into it. */
+export const isRaised = (s: Shape) => (s.puff !== 'none' && s.puffOut !== 0) || s.parts.length > 0
 
 const TAU = Math.PI * 2, frac = (x: number) => x - Math.floor(x), odd = (i: number) => ((i % 2) + 2) % 2
 const dome = (d2: number) => (d2 < 1 ? Math.sqrt(1 - d2) : 0)
@@ -99,6 +104,40 @@ function tiled(s: Shape, X: number, Y: number, n: number): number {
     case 'plait': { let k = 0; for (let i = 0; i < 3; i++) { const p = TAU * (Y / 2 + i / 3); k = Math.max(k, dome(((u - 0.27 * Math.sin(p)) / (0.24 * size)) ** 2) * (0.72 + 0.28 * Math.cos(2 * p))) } return k }
     case 'cushions': return (Math.abs(Math.sin(Math.PI * X)) * Math.abs(Math.sin(Math.PI * Y))) ** (1 - 0.5 * size)
     case 'ruffles': return frac(Y + 0.22 * size * Math.sin(TAU * X)) ** 1.2
+    // fat leaves that lean over and lap across each other, two rows deep
+    case 'twistleaf': return near((x, y) => { const v = y / 1.12, w = 0.6 * size * Math.max(0, 1 - Math.abs(v) ** 1.7) ** 0.9; return w > 0.01 ? dome(((x - 0.42 * Math.sin((Math.PI / 2) * v)) / w) ** 2) ** 0.8 * (1 - 0.35 * v * v) : 0 })
+    case 'curls': { // thin fins that swing to and fro, each swelling where its neighbours draw in
+      const p = X + 0.3 * size * Math.sin(TAU * Y / 2), i = Math.floor(p), f = Math.abs(p - i - 0.5) * 2
+      return (1 - f) ** 0.8 * (0.42 + 0.58 * (0.5 + 0.5 * Math.cos(TAU * (Y / 2 + (((i % n) + n) % n) * (n % 2 ? (n - 1) / 2 / n : 0.5) + 0.25))))
+    }
+    case 'pits': { const m = 2 * Math.max(Math.abs(u), Math.abs(v)), p = 0.42 * Math.min(1.6, size); return m > p ? (1 - m) / (1 - p) : 1 - 0.85 * smooth(p, p * 0.45, m) }
+    case 'sparkle': return near((x, y) => clamp(1 - (Math.abs(x) / 0.62) ** 0.62 - (Math.abs(y) / (0.95 * size)) ** 0.62, 0, 1) ** 0.75)
+    case 'discs': { // flat discs on top of one another, at three heights
+      let k = 0
+      for (let r = Math.floor(Y) - 2; r <= Math.floor(Y) + 1; r++) for (let i = Math.floor(X) - 1; i <= Math.floor(X) + 1; i++) {
+        const c = ((i % n) + n) % n, h = (1 + Math.floor(3 * hash(c, r, s.seed + 2))) / 3, d = Math.hypot(X - i - hash(c, r, s.seed), (Y - r - 0.5 - hash(c, r, s.seed + 9)) * 0.9)
+        k = Math.max(k, h * smooth(0, 0.1, (0.55 + 0.35 * hash(c, r, s.seed + 5)) * size - d))
+      }
+      return k
+    }
+    case 'panels': return smooth(0.02, 0.1, 0.4 * Math.min(1.2, size) - Math.abs(u))
+    case 'melt': return smooth(0.42, 0.6 + 0.1 * (1.6 - size), 0.72 * soft(X, Y * 0.9, n, s.seed) + 0.28 * soft(2 * X, Y * 2, 2 * n, s.seed + 1))
+    case 'eggcrate': return 0.5 + 0.5 * Math.cos(TAU * X) * Math.cos(TAU * Y / 2) * Math.min(1, 0.4 + 0.6 * size)
+    case 'lumps': { const q = 0.62 * soft(X, Y, n, s.seed) + 0.38 * soft(2 * X + 0.5, 1.8 * Y, 2 * n, s.seed + 3); return clamp((q - 0.22) * 1.6 * size, 0, 1) }
+    case 'swirls': return near((x, y) => { const r = Math.hypot(x, y); return (0.5 + 0.5 * Math.cos(Math.atan2(y, x) - 17 * r)) * clamp((0.56 * size - r) / 0.12, 0, 1) })
+    case 'origami': return Math.abs(2 * frac(X + 0.45 * size * Math.abs(2 * frac(Y / 2) - 1)) - 1)
+    case 'drips': { // glaze that ran down from the rim
+      const i = Math.floor(X), c = ((i % n) + n) % n, end = 0.12 + 0.72 * hash(c, 1, s.seed), t = Y / Math.max(1, s.puffUp), w = 0.5 * size * (0.55 + 0.35 * hash(c, 2, s.seed)), y = (t - end) * 7
+      return y > 0 ? Math.max(dome((u / w) ** 2) * 0.78, y < 1.2 ? dome((u / (w * 1.15)) ** 2 + (y / 1.1 - 0.5) ** 2 * 1.4) : 0, smooth(0.86, 0.94, t) * 0.8) : y > -0.5 ? dome((u / (w * 1.15)) ** 2 + ((y + 0.02) / 1.1 - 0.5) ** 2 * 1.4) : 0
+    }
+    case 'bark': { const w = X + 0.7 * soft(X / 2, Y * 0.8, Math.max(1, Math.round(n / 2)), s.seed), a = Math.abs(2 * frac(w) - 1), b = soft(X, Y * 1.6, n, s.seed + 4); return clamp(a ** 0.7 * (0.55 + 0.6 * b) * (0.6 + 0.4 * size), 0, 1) }
+    case 'chain': { const y = frac(Y) - 0.5, ring = dome(((Math.hypot(u / 0.34, y / 0.42) - 0.78) / (0.4 * size)) ** 2), y2 = Math.abs(frac(Y + 0.5) - 0.5); return Math.max(ring, 0.8 * dome((u / 0.12) ** 2 + (Math.max(0, y2 - 0.16) / 0.1) ** 2)) }
+    case 'donuts': return near((x, y) => dome(((Math.hypot(x, y) - 0.32 * size) / 0.19) ** 2))
+    case 'ziggurat': { const m = 2 * Math.max(Math.abs(u), Math.abs(v)); return Math.min(4, Math.floor((1 - m) * 4.6 * Math.min(1.4, size) + 0.35)) / 4 }
+    case 'facets': { // three-sided pyramids that fill the wall
+      const p = X + Y / 2, q = X - Y / 2, a = frac(p), b = frac(q), c = frac(Y), m = Math.min(a, 1 - a, b, 1 - b, Math.max(c, 1 - c) - 0.18)
+      return clamp((2.6 * m) / size, 0, 1)
+    }
     case 'hearts': return near((x, y) => { const a = x * 2.5 / size, z = y * 2.5 / size + 0.1, c = a * a + z * z - 1, f = c * c * c - a * a * z * z * z; return clamp(-f, 0, 1) ** 0.4 })
   }
   return 0
@@ -129,14 +168,18 @@ export function form(s: Shape, a: number, t: number): number {
 const AROUND = 288
 /** Steepest wall the raised forms may add up to: about 48 degrees, in or out. */
 const SLOPE = 1.1
-const maps = new WeakMap<Shape, { rows: number; h: Float32Array }>()
+interface Map2 { rows: number; h: Float32Array; /** Furthest out, mm. */ peak: number; /** A calmer copy that cords can bend round, and its steepest slope across. */ calm?: Float32Array; steep: number }
+const maps = new WeakMap<Shape, Map2>()
 
 /** All pushes in mm, with every slope eased until each layer can rest on the one below. */
-function build(s: Shape) {
+function build(s: Shape): Map2 {
   const rows = clamp(Math.round(s.height / 0.8), 24, 500), dz = s.height / rows, h = new Float32Array(AROUND * (rows + 1))
-  for (let j = 0; j <= rows; j++) for (let i = 0; i < AROUND; i++) h[j * AROUND + i] = s.puffOut * form(s, (i / AROUND) * TAU, j / rows)
+  if (s.puff !== 'none' && s.puffOut) for (let j = 0; j <= rows; j++) for (let i = 0; i < AROUND; i++) h[j * AROUND + i] = s.puffOut * form(s, (i / AROUND) * TAU, j / rows)
+  const wall = Float32Array.from({ length: rows + 1 }, (_, j) => profile(s, j / rows)), over = s.parts.length ? press(s, AROUND, rows, wall) : null
+  // nothing goes so far in that the piece closes
+  if (over) for (let i = 0; i < h.length; i++) h[i] = Math.max(h[i] + over[0][i] + over[1][i], -0.5 * wall[Math.floor(i / AROUND)])
   // the wall's own lean uses up part of the slope
-  const lean = Array.from({ length: rows + 1 }, (_, j) => (j ? profile(s, j / rows) - profile(s, (j - 1) / rows) : 0)), least = 0.12 * dz
+  const lean = Array.from({ length: rows + 1 }, (_, j) => (j ? wall[j] - wall[j - 1] : 0)), least = 0.12 * dz
   for (let j = 1; j <= rows; j++) { const up = Math.max(least, SLOPE * dz - lean[j]); for (let i = 0; i < AROUND; i++) h[j * AROUND + i] = Math.min(h[j * AROUND + i], h[(j - 1) * AROUND + i] + up) }
   for (let j = rows; j >= 1; j--) { const down = Math.max(least, SLOPE * dz + lean[j]); for (let i = 0; i < AROUND; i++) h[(j - 1) * AROUND + i] = Math.min(h[(j - 1) * AROUND + i], h[j * AROUND + i] + down) }
   // Rounds edges to what these columns can hold, or an edge that leans would climb in steps. Every slope stays as gentle as it was.
@@ -144,13 +187,36 @@ function build(s: Shape) {
     const row = h.subarray(j * AROUND, (j + 1) * AROUND), first = row[0]; let was = row[AROUND - 1]
     for (let i = 0; i < AROUND; i++) { const now = row[i]; row[i] = (was + 2 * now + (i + 1 < AROUND ? row[i + 1] : first)) / 4; was = now }
   }
-  return { rows, h }
+  let peak = 0.01; for (const x of h) if (x > peak) peak = x
+  return { rows, h, peak, steep: 0 }
+}
+const mapOf = (s: Shape) => { let m = maps.get(s); if (!m) maps.set(s, m = build(s)); return m }
+
+/** How much of the way out the wall stands here, 0..1. */
+export const outness = (s: Shape, a: number, t: number) => clamp(relief(s, a, t) / (0.8 * mapOf(s).peak), 0, 1)
+
+/** How far a cord moves sideways, mm, to run round what is raised here. Never so much that two cords would meet or slide off the layer below. */
+export function hugged(s: Shape, a: number, t: number) {
+  const m = mapOf(s)
+  if (!m.calm) {
+    const c = m.calm = m.h.slice(), row = new Float32Array(AROUND)
+    for (let j = 0; j <= m.rows; j++) for (let pass = 0; pass < 3; pass++) {
+      row.set(c.subarray(j * AROUND, (j + 1) * AROUND)); let sum = 0
+      for (let i = -5; i <= 5; i++) sum += row[(i + AROUND) % AROUND]
+      for (let i = 0; i < AROUND; i++) { c[j * AROUND + i] = sum / 11; sum += row[(i + 6) % AROUND] - row[(i - 5 + AROUND) % AROUND] }
+    }
+    const dz = s.height / m.rows
+    for (let j = 0; j <= m.rows; j++) { const per = (profile(s, j / m.rows) * TAU) / AROUND; for (let i = 0; i < AROUND; i++) { const x = c[j * AROUND + i]; m.steep = Math.max(m.steep, Math.abs(c[j * AROUND + ((i + 1) % AROUND)] - x) / per / 0.7, j ? Math.abs(x - c[(j - 1) * AROUND + i]) / dz / 1.2 : 0) } }
+  }
+  return read(m, m.calm, a, t) / Math.max(1, m.steep)
 }
 
 /** Push in mm at angle a and height t. A shape must not be changed in place once this has been called for it. */
 export function relief(s: Shape, a: number, t: number) {
-  let m = maps.get(s)
-  if (!m) maps.set(s, m = build(s))
-  const x = frac(a / TAU) * AROUND, y = clamp(t, 0, 1) * m.rows, i = Math.floor(x) % AROUND, j = Math.min(m.rows - 1, Math.floor(y)), f = x - Math.floor(x), g = y - j, q = (i + 1) % AROUND, h = m.h
+  const m = mapOf(s)
+  return read(m, m.h, a, t)
+}
+function read(m: Map2, h: Float32Array, a: number, t: number) {
+  const x = frac(a / TAU) * AROUND, y = clamp(t, 0, 1) * m.rows, i = Math.floor(x) % AROUND, j = Math.min(m.rows - 1, Math.floor(y)), f = x - Math.floor(x), g = y - j, q = (i + 1) % AROUND
   return (h[j * AROUND + i] * (1 - f) + h[j * AROUND + q] * f) * (1 - g) + (h[(j + 1) * AROUND + i] * (1 - f) + h[(j + 1) * AROUND + q] * f) * g
 }

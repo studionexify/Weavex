@@ -49,6 +49,11 @@ export function bunchAt(T: Stitch, u: number, t: number) {
     case 'whirl': { const [d, dx, dy] = nearest(x, y); a = crisp(Math.cos(2 * Math.atan2(dy, dx) + 11 * d) * smooth(0, 0.12, d) * (1 - smooth(0.45, 0.65, d))); break }
     case 'scallop': a = frac(y + 0.25 * Math.cos(TAU * x)); break
     case 'fan': a = frac(x); break
+    case 'petal': { const [d, dx, dy] = nearest(x, y); a = d < 0.12 ? 1 - 0.7 * smooth(0.05, 0.1, d) : smooth(0, 0.16, 0.2 + 0.32 * Math.abs(Math.cos(3 * Math.atan2(dy, dx))) - d); break }
+    case 'braid': { const f = frac(x) - 0.5; a = 0; for (let i = 0; i < 3; i++) { const p = TAU * (y / 2 + i / 3); a = Math.max(a, (1 - Math.min(1, ((f - 0.3 * Math.sin(p)) / 0.24) ** 2)) * (0.65 + 0.35 * Math.cos(2 * p))) } break }
+    case 'ball': { const d = nearest(x, y)[0] / 0.56; a = d < 1 ? Math.sqrt(1 - d * d) : 0; break }
+    case 'stairs': a = crisp(Math.cos(TAU * (x + Math.floor(y) / 4))); break
+    case 'spray': { const Y = frac(y), f = 2 * Math.abs(frac(x + (Math.floor(y) & 1) / 2) - 0.5); a = crisp(Math.cos(TAU * 1.5 * (f / (0.25 + 0.75 * Y ** 0.7)))) * smooth(1.15, 0.9, f / (0.25 + 0.75 * Y ** 0.7)); break }
     default: {
       const c = Math.abs(Math.cos(Math.PI * x))
       a = T.bunchBoth ? (c * Math.abs(Math.cos(Math.PI * n * (u - T.bunchTurn * t)))) ** 0.6 : c * c

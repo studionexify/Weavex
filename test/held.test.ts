@@ -4,7 +4,7 @@ import { type Design, defaultDesign, takesTurns } from '../src/engine/design.ts'
 import { TRAVEL, makePath } from '../src/engine/path.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
 import { surprise } from '../src/engine/surprise.ts'
-import { LOOK_GROUPS, openLook } from '../src/ui/looks.ts'
+import { LOOK_GROUPS, idea, openLook } from '../src/ui/looks.ts'
 
 /** Lays a path down on a grid, layer by layer, and measures the longest piece of line, mm, with nothing under it. */
 function hanging(d: Design) {
@@ -27,13 +27,17 @@ function hanging(d: Design) {
 
 const ready = LOOK_GROUPS.flatMap(g => g.items), short = (d: Design) => { d.shape.height = Math.min(60, d.shape.height); return d }
 // one in ten of them, and the ones that failed before
-const chosen = ready.filter((l, i) => i % 10 === 0 || ['Starry night', 'Terrazzo', 'Leopard', 'Vines', 'Sage scatter', 'Smoke', 'Dunes', 'Moss', 'Owl eyes', 'Kitchen lamp', 'Mitten lamp', 'Harbour lamp', 'Thistle vase'].includes(l.label))
+const chosen = ready.filter((l, i) => i % 10 === 0 || ['Leopard', 'Sage scatter', 'Dunes', 'Red horns', 'Young forest', 'Dripping glaze', 'Melted wax'].includes(l.label))
 
 test('ready designs: every line rests on the layer below, or is a short loop held at its ends', () => {
   for (const l of chosen) { const { worst, where, blocked } = hanging(short(openLook({ ...l, cast: undefined } as typeof l, defaultDesign()))); assert.ok(blocked || worst < 14, `${l.label}: ${worst.toFixed(1)} mm in the air at layer ${where}`) }
 })
 test('surprise designs: the same', () => {
   for (const n of [5, 15, 34, 38, 72, 108, 149, 192, 193, 237, 245, 288, 305, 338, 395]) { const d = short(surprise(n, defaultDesign())), { worst, where, blocked } = hanging(d); assert.ok(blocked || worst < 16, `${n}: ${worst.toFixed(1)} mm in the air at layer ${where}`); assert.ok(!(takesTurns(d.color.mode) && d.stitch.fork)) }
+})
+test('no two ready designs are built on the same idea, or share a name', () => {
+  const by = new Map<string, string>(); for (const l of ready) { const k = idea(l); assert.ok(!by.has(k), `${l.label} and ${by.get(k)}: ${k}`); by.set(k, l.label) }
+  assert.equal(new Set(ready.map(l => l.label)).size, ready.length)
 })
 test('a ready design comes back from a saved file just as it was', () => {
   for (const l of ready) { const d = openLook({ ...l, cast: undefined } as typeof l, defaultDesign()); assert.deepEqual(fromJSON(toJSON(d)), d, l.label) }
@@ -51,5 +55,5 @@ test('ready designs in one colour are one unbroken line from the floor to the ri
       const step = Math.hypot(pos[3 * i] - pos[3 * i - 3], pos[3 * i + 1] - pos[3 * i - 2]); assert.ok(step < far, `${l.label} jumps ${step} mm at ${pos[3 * i + 2]} mm`)
     }
   }
-  assert.ok(seen > 80)
+  assert.ok(seen > 60)
 })

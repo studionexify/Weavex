@@ -8,6 +8,17 @@ function draw(w: number, h: number, f: (g: CanvasRenderingContext2D) => void): P
   return { w, h, data: Uint8Array.from({ length: w * h }, (_, i) => 0.3 * p[4 * i] + 0.59 * p[4 * i + 1] + 0.11 * p[4 * i + 2]) }
 }
 
+/** The four colours that stand for a picture. */
+export async function dyesOf(file: File): Promise<string[]> {
+  const b = new Image(), url = URL.createObjectURL(file); b.src = url
+  try { await b.decode() } finally { URL.revokeObjectURL(url) }
+  const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d')!; g.drawImage(b, 0, 0, 48, 48)
+  const d = g.getImageData(0, 0, 48, 48).data, px = Array.from({ length: 2304 }, (_, i) => [d[4 * i], d[4 * i + 1], d[4 * i + 2]]).filter((_, i) => d[4 * i + 3] > 128), far = (a: number[], b: number[]) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+  if (!px.length) throw new Error('empty')
+  const mid = [px[0]]; while (mid.length < 4) mid.push(px.reduce((a, x) => (Math.min(...mid.map(m => far(m, x))) > Math.min(...mid.map(m => far(m, a))) ? x : a))) // each start as far from the others as it gets
+  for (let k = 0; k < 8; k++) { const sum = mid.map(() => [0, 0, 0, 0]); for (const x of px) { let q = 0; for (let i = 1; i < 4; i++) if (far(mid[i], x) < far(mid[q], x)) q = i; for (let e = 0; e < 3; e++) sum[q][e] += x[e]; sum[q][3]++ } sum.forEach((s, i) => { if (s[3]) mid[i] = s.slice(0, 3).map(v => v / s[3]) }) }
+  return mid.map(m => '#' + m.map(v => Math.round(v).toString(16).padStart(2, '0')).join(''))
+}
 export async function fromFile(file: File, most: number) {
   const b = new Image(), url = URL.createObjectURL(file); b.src = url
   try { await b.decode() } finally { URL.revokeObjectURL(url) }

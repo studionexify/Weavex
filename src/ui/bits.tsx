@@ -1,5 +1,6 @@
 import { type PointerEvent, type ReactNode, memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { type Design, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type StitchType, MOTIONS, PATTERNS, PUFFS, clamp, defaultDesign, presetShape } from '../engine/design.ts'
+import { PARTS, type PartKind } from '../engine/parts.ts'
 import { bunchAt, forkAt, swayAt } from '../engine/motion.ts'
 import { isTile, patternAt } from '../engine/pattern.ts'
 import { stitchPoints } from '../engine/path.ts'
@@ -12,6 +13,7 @@ const ICONS = {
   colour: 'M16 4c6 7 9 11 9 15a9 9 0 0 1-18 0c0-4 3-8 9-15z', layers: 'M5 9h22M5 14h22M5 19h22M5 24h22', print: 'M7 5h18v7l-6 5v4h-6v-4l-6-5zM16 24v4',
   undo: 'M12 8 6 14l6 6M7 14h12a7 7 0 0 1 0 12h-4', redo: 'm20 8 6 6-6 6M25 14H13a7 7 0 0 0 0 12h4', dice: 'M7 7h18v18H7zM12 12h.1M20 12h.1M16 16h.1M12 20h.1M20 20h.1', dots: 'M8 16h.1M16 16h.1M24 16h.1', play: 'M11 7v18l14-9z', pause: 'M12 8v16M20 8v16',
   reset: 'M8 10a10 10 0 1 1-2 6M8 4v6h6', close: 'M9 9l14 14M23 9 9 23', down: 'm10 13 6 6 6-6', plus: 'M16 7v18M7 16h18', bin: 'M7 10h18M13 10V6h6v4M9 10l1 16h12l1-16', save: 'M16 5v14M10 14l6 6 6-6M6 27h20', open: 'M4 25V8h8l3 4h13v13z',
+  design: 'M16 4l3.500 8.500L28 16l-8.500 3.500L16 28l-3.500-8.500L4 16l8.500-3.500z', horn: 'M8 27C6 14 12 6 25 4c-6 5-4 14-5 23z', copy: 'M6 6h14v14H6zM12 20v6h14V12h-6',
   ready: 'M16 4l3.500 8.500L28 16l-8.500 3.500L16 28l-3.500-8.500L4 16l8.500-3.500z', size: 'M16 4v24M11 9l5-5 5 5M11 23l5 5 5-5', loops: 'M16 5a11 11 0 1 0 .1 0M16 11a5 5 0 1 0 .1 0', raised: 'M11 7a5 5 0 1 0 .1 0M21 15a5 5 0 1 0 .1 0', pen: 'M6 26l2-7L21 6l5 5-13 13z', curve: 'M8 27C8 16 24 16 24 5',
   above: 'M16 16c-8-3-6-11 0-11s8 8 0 11c8-3 11 3 8 8s-8 1-8-8c0 9-5 13-8 8s0-11 8-8', ribs: 'M8 6v20M16 6v20M24 6v20', move: 'M4 20c4-12 8 5 12-5 2-5 6-5 11-4M22 6l5 5-5 5', necks: 'M8 5v6l8 6 8-6V5M16 17v10', legs: 'M8 27v-6l8-6 8 6v6M16 15V5',
   glass: 'M8 5h16l-2 22H10zM9 13h14', form: 'M4 23h5c0-16 14-16 14 0h5', vary: 'M6 26V15M12 26V6M18 26V18M24 26V9', wave: 'M4 16c4-10 8-10 12 0s8 10 12 0', rhythm: 'M6 8h20M6 14h9M6 20h20M6 26h9', heart: 'M16 26C6 18 5 13 7 9c3-4 8-2 9 2 1-4 6-6 9-2 2 4 1 9-9 17z', word: 'M8 8h16M16 8v17',
@@ -113,7 +115,9 @@ export function Gallery<T extends string>({ label, groups, value, options, onPic
   if (last.current !== value) { last.current = value; if (mine >= 0 && mine !== open) setOpen(mine) }
   return (
     <div className="gallery">
+      <div className="groups"><button aria-label="Group before" onClick={() => setOpen((open + groups.length - 1) % groups.length)}><Icon name="down" /></button>
       <Pick bare label={`${label}, group`} value={String(open)} options={groups.map((g, i) => ({ id: String(i), label: `${g.label} (${g.items.length})` }))} onPick={i => setOpen(Number(i))} />
+      <button aria-label="Next group" onClick={() => setOpen((open + 1) % groups.length)}><Icon name="down" /></button></div>
       <div className="choice art" key={open} role="group" aria-label={label}>
         {groups[open].items.map(id => { const o = options(id); return <button key={id} aria-pressed={id === value} onClick={() => onPick(id)}>{o.art}<span>{o.label}</span></button> })}
       </div>
@@ -155,18 +159,31 @@ const Rings = memo(({ s }: { s: Shape }) => {
 })
 const PRESETS = new Map<string, Shape>()
 export const ShapeArt = ({ id }: { id: string }) => { let s = PRESETS.get(id); if (!s) PRESETS.set(id, s = presetShape(id)); return <Rings s={s} /> }
-/** A patch of the wall, with bigger marks where it comes out further. */
-export const PuffArt = memo(({ id }: { id: PuffType }) => {
-  const s: Shape = { ...presetShape('cylinder'), puff: id, ...PUFFS[id].set, puffEdge: 0, puffAt: 0.5 }, n = 22, w = 48 / n, one = isSingle(id)
-  let d = ''
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-    const x = (c + 0.5) / n - 0.5, y = (r + 0.5) / n - 0.5
-    const k = id === 'none' ? 0 : id === 'picture' ? Number(y < -0.1 + 0.25 * Math.abs(Math.sin(x * 7 + 1)) || Math.hypot(x - 0.22, y - 0.3) < 0.1) : form(s, one ? x * 3 - Math.PI / 2 : (x * 3 * Math.PI * 2) / s.puffAround, one ? 0.5 + y * 0.7 : 0.5 + (y * 3) / s.puffUp)
-    const e = 0.3 + 2 * clamp(k, 0, 1)
-    d += `M${((c + 0.5) * w - e / 2).toFixed(2)} ${(48 - (r + 0.5) * w - e / 2).toFixed(2)}h${e.toFixed(2)}v${e.toFixed(2)}h-${e.toFixed(2)}z`
-  }
-  return <svg viewBox="0 0 48 48" aria-hidden="true" className="motif"><path d={d} /></svg>
-})
+const LIT = 56
+/** What a raised thing looks like with light from the top left. `f` gives its height over a square from -1 to 1. */
+const Lit = memo(({ f }: { id: string; f: (x: number, y: number) => number }) => {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => later(() => {
+    const g = ref.current?.getContext('2d'); if (!g) return
+    const p = g.createImageData(LIT, LIT), n = LIT + 1, h = Float32Array.from({ length: n * n }, (_, i) => f((2 * ((i % n) + 0.5)) / LIT - 1, 1 - (2 * (Math.floor(i / n) + 0.5)) / LIT))
+    for (let y = 0; y < LIT; y++) for (let x = 0; x < LIT; x++) {
+      const a = h[y * n + x], light = clamp((h[y * n + x + 1] - a) * 1.5 + (h[(y + 1) * n + x] - a) * 1.5, -0.62, 0.62) + 0.2 * a - 0.08, i = 4 * (y * LIT + x)
+      p.data[i] = p.data[i + 1] = p.data[i + 2] = light > 0 ? 255 : 0; p.data[i + 3] = 255 * Math.min(0.8, Math.abs(light))
+    }
+    g.putImageData(p, 0, 0)
+  }), [])
+  return <canvas ref={ref} width={LIT} height={LIT} className="lit" aria-hidden="true" />
+}, (a, b) => a.id === b.id)
+/** A patch of the wall. */
+export const PuffArt = ({ id }: { id: PuffType }) => <Lit id={id} f={(x, y) => {
+  if (id === 'none') return 0
+  if (id === 'picture') return Number(y < -0.2 + 0.5 * Math.abs(Math.sin(x * 3.5 + 1)) || Math.hypot(x - 0.44, y - 0.6) < 0.2)
+  const s: Shape = { ...presetShape('cylinder'), puff: id, ...PUFFS[id].set, puffEdge: 0, puffAt: 0.5 }
+  return isSingle(id) ? form(s, x * 1.5 - Math.PI / 2, 0.5 + y * 0.35) : form(s, (x * 1.5 * Math.PI * 2) / s.puffAround, s.puffUp === 1 ? 0.5 + y / 2 : 0.5 + (y * 1.5) / s.puffUp)
+}} />
+/** Alike from the front, so these are drawn from the side, standing out from the wall. */
+const THIN: PartKind[] = ['fin', 'shark', 'plate']
+export const PartArt = ({ id }: { id: PartKind }) => <Lit id={`part ${id}`} f={(x, y) => (Math.abs(x) > 0.92 || Math.abs(y) > 0.92 ? 0 : THIN.includes(id) ? Number(x < -0.7 || x + 0.7 < 1.4 * PARTS[id][1](0, y * 1.08)) : PARTS[id][1](x * 1.08, y * 1.08))} />
 export function StitchArt({ type, width }: { type: StitchType; width: number }) {
   const u = type === 'line' ? Array.from({ length: 12 }, (_, i): [number, number] => [i / 12, 0.4 - 0.4 * Math.cos((i / 12) * Math.PI)]) : stitchPoints(type, width), p: string[] = []
   for (let c = 0; c < 4; c++) for (const [x, y] of u) p.push(`${(4 + (c + x) * 14).toFixed(1)},${(30 - y * 16).toFixed(1)}`)

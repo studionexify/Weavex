@@ -107,6 +107,15 @@ export const FIELDS = {
     return f
   }],
   confetti: [0, s => { const [x, y, r] = cell(s, 1.6), c = Math.floor(frac(s.u) * s.wide(1.6) + odd(r) / 2) % s.wide(1.6), a = Math.PI * hash(c, r, s.seed), p = x * Math.cos(a) + y * Math.sin(a), q = y * Math.cos(a) - x * Math.sin(a); return clamp(1.5 * Math.max(Math.abs(p), 2.4 * Math.abs(q)), 0, 1) }],
+  barcode: [0, s => { const n = s.wide(0.5), c = Math.floor(frac(s.u) * n), long = 5 + 9 * hash(c, 2, s.seed); return hash(c, Math.floor(s.y / long + hash(c, 7, s.seed)), s.seed) }],
+  gems: [0, s => { const [x, y] = cell(s, 4), a = Math.abs(x) * 2, b = Math.abs(y) * 2, d = a + b; return d > 0.94 ? 1 : a < 0.05 || b < 0.05 || Math.abs(d - 0.6) < 0.05 ? 0.9 : 0.1 + 0.5 * d }],
+  rays: [0, s => { const x = frac(s.u * s.wide(8)) - 0.5, y = frac(s.y / 9) + 0.08; return y < 0.1 ? 1 : Math.hypot(x * 1.6, y) < 0.3 ? 0.1 : tri((7 * Math.atan2(x, y)) / Math.PI) }],
+  ladder: [0, s => { const X = s.u * 2 * s.wide(6.4), x = Math.abs(frac(X) - 0.5), y = tri(s.y / 1.8 + 0.5 * odd(Math.floor(X))); return x > 0.36 ? 1 : x > 0.24 ? 0.1 : y }],
+  orbit: [0, s => { const [x, y] = cell(s, 5), r = (a: number) => { const c = Math.cos(a), q = Math.sin(a); return Math.abs(Math.hypot((x * c + y * q) / 0.46, (y * c - x * q) / 0.17) - 1) }; return Math.hypot(x, y) < 0.08 ? 0 : clamp(2.2 * Math.min(r(0), r(TAU / 6), r(-TAU / 6)), 0, 1) }],
+  drips: [0, s => { const n = s.wide(1.3), c = Math.floor(frac(s.u) * n), x = Math.abs(frac(s.u * n) - 0.5) * 2, e = 0.15 + 0.7 * hash(c, 1, s.seed), y = (s.v - e) * 14; return y > 0 ? clamp(x * 0.8, 0, 1) : clamp(Math.hypot(x * 0.62, y * 0.62), 0, 1) }],
+  // a drop whose tip curls over to one side, drawn as nested lines
+  paisley: [0, s => { const [x, y, r] = cell(s, 5), X = odd(r) ? -x : x, q = clamp((y + 0.2) / 0.62, 0, 1), d = Math.hypot(X + 0.1 - 0.42 * q ** 2.2, y < -0.2 ? y + 0.2 : 0) / (0.3 * (1 - q) ** 0.7 + 0.02); return d > 1 || q === 1 ? 1 : d > 0.72 ? 0.12 : d > 0.45 ? 0.55 + 0.35 * d : 0.1 + 0.4 * d }],
+  eyes: [0, s => { const [x, y] = cell(s, 3), in_ = 0.34 * (1 - (2.1 * x) ** 2) - Math.abs(y), r = Math.hypot(x, y); return in_ < 0 ? 1 : clamp(Math.min(in_ / 0.17, r < 0.09 ? 0.1 : Math.abs(r - 0.2) / 0.07), 0.08, 0.95) }],
   grass: [0, s => { const n = s.wide(0.35), c = Math.floor(frac(s.u) * n); return clamp((0.9 * frac(s.y / 6)) / (0.3 + 0.7 * hash(c, Math.floor(s.y / 6), s.seed)), 0, 1) }],
   vines: [0, s => {
     const X = s.u * s.wide(3), Y = s.y / 4, x = frac(X) - 0.5 - 0.2 * Math.sin(TAU * Y), h = Y * 4, side = odd(Math.floor(h)) ? 1 : -1, f = frac(h) - 0.5

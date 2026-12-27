@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { type Design, type Glass, PAINT } from './engine/design.ts'
+import { type Design, type Glass, type Shape, PAINT, clamp } from './engine/design.ts'
 import { tube } from './engine/glass.ts'
-import { outlines } from './engine/shape.ts'
+import { spots } from './engine/parts.ts'
+import { outlines, profile } from './engine/shape.ts'
 import { type Lines } from './engine/settle.ts'
 import { type Shown, fewer } from './engine/thin.ts'
 import { FRAMES, type Look, Studio } from './studio.ts'
@@ -166,7 +167,7 @@ export class Viewer {
     this.bed.position.z = -0.1; this.bed.visible = false
     const pane = new THREE.MeshBasicMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), edge = new THREE.MeshBasicMaterial({ color: 0xf4ffff, transparent: true, opacity: 0.75 })
     this.glass.add(new THREE.Mesh(new THREE.BufferGeometry(), pane), new THREE.Mesh(new THREE.BufferGeometry(), edge), new THREE.Mesh(new THREE.BufferGeometry(), edge)); this.glass.visible = false
-    this.scene.add(this.table, this.shade, this.bed, this.glass)
+    this.marks.visible = false; this.scene.add(this.table, this.shade, this.bed, this.glass, this.marks)
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host)
     this.resize(); this.loop()
   }
@@ -326,12 +327,60 @@ export class Viewer {
     this.goal = new THREE.Vector3(...(dir as [number, number, number])).normalize().multiplyScalar(fit).add(t)
     if (which === 'home' && !this.path) this.cam.position.copy(this.goal)
   }
+  private wall: { of: string; rows: (Float32Array | null)[]; mid: number[][]; h: number } | null = null
+  private marks = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 2.6 * Math.min(2.5, devicePixelRatio), sizeAttenuation: false, color: 0x5a35c8 }))
+  /** The plain wall under all that is raised, as rows of points. */
+  private wallOf(s: Shape) {
+    const bare: Shape = { ...s, puff: 'none', parts: [], puffPic: null }, of = JSON.stringify(bare)
+    if (this.wall?.of !== of) {
+      const rows = Array.from({ length: 49 }, (_, j) => { const o = outlines(bare, j / 48, 180); return o.length === 1 ? o[0] : null })
+      this.wall = { of, rows, h: s.height, mid: rows.map(o => { let x = 0, y = 0; for (let i = 0; o && i < o.length; i += 2) { x += o[i]; y += o[i + 1] } const n = o ? o.length / 2 : 1; return [x / n, y / n] }) }
+    }
+    return this.wall
+  }
+  /** The place on the wall nearest to the pointer: around (0..1), up (0..1), and how many pixels off. Null where the piece is split. */
+  find(clientX: number, clientY: number, s: Shape): [number, number, number] | null {
+    const w = this.wallOf(s), r = this.gl.domElement.getBoundingClientRect(), p = new THREE.Vector3(), c = this.cam.position; let best: [number, number, number] | null = null, least = Infinity
+    this.cam.updateMatrixWorld()
+    const see = (o: Float32Array, i: number, z: number) => { p.set(o[2 * i], o[2 * i + 1], z).project(this.cam); return [r.left + ((p.x + 1) / 2) * r.width - clientX, r.top + ((1 - p.y) / 2) * r.height - clientY] }
+    w.rows.forEach((o, j) => {
+      if (!o) return
+      const n = o.length / 2, z = (j / 48) * w.h, [mx, my] = w.mid[j]
+      for (let i = 0; i < n; i++) {
+        if ((o[2 * i] - mx) * (c.x - o[2 * i]) + (o[2 * i + 1] - my) * (c.y - o[2 * i + 1]) <= 0) continue // on the far side
+        const [x, y] = see(o, i, z), d = Math.hypot(x, y)
+        if (d < least) {
+          least = d
+          // between the points, by the steps to the next ones around and up
+          const up = w.rows[j + 1] ?? w.rows[j - 1], way = w.rows[j + 1] ? 1 : -1, [ax, ay] = see(o, (i + 1) % n, z), [bx, by] = up && up.length === o.length ? see(up, i, z + (way * w.h) / 48) : [x, y - 1]
+          const e = ax - x, f = ay - y, g = bx - x, h = by - y, det = e * h - f * g, q = Math.abs(det) > 1e-3 ? clamp((-x * h + y * g) / det, -0.6, 0.6) : 0, k = Math.abs(det) > 1e-3 ? clamp((-e * y + f * x) / det, -0.6, 0.6) : 0
+          best = [(i + q) / n, clamp((j + k * way) / 48, 0, 1), d]
+        }
+      }
+    })
+    return best
+  }
+  /** Dots around every copy of one element, or none. */
+  setMarks(s: Shape | null, index = -1) {
+    const part = s?.parts[index]; this.marks.visible = !!part
+    if (s && part) {
+      const w = this.wallOf(s), dots: number[] = []
+      for (const c of spots(part, s.height).slice(0, 60)) for (let q = 0; q < 36; q++) {
+        const b = (q / 36) * Math.PI * 2, x = (c.size / 2) * part.wide * Math.cos(b) * 1.06, y = (c.size / 2) * Math.sin(b) * 1.06, z = c.z + y * Math.cos(c.turn) + x * Math.sin(c.turn), side = x * Math.cos(c.turn) - y * Math.sin(c.turn)
+        const o = w.rows[Math.round((z / s.height) * 48)]; if (!o) continue
+        const u = c.a / (Math.PI * 2) + side / (Math.PI * 2 * profile(s, z / s.height)), n = o.length / 2, i = Math.floor((u - Math.floor(u)) * n) % n, [mx, my] = w.mid[Math.round((z / s.height) * 48)], l = Math.hypot(o[2 * i] - mx, o[2 * i + 1] - my), k = 1 + 3 / l
+        dots.push(mx + (o[2 * i] - mx) * k, my + (o[2 * i + 1] - my) * k, z)
+      }
+      this.marks.geometry.dispose(); this.marks.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(dots, 3))
+    }
+    this.dirty = true
+  }
   /** Which spot of the piece is under the pointer: around (0..1) and up (0..1). */
   pick(clientX: number, clientY: number): [number, number] | null {
     const r = this.gl.domElement.getBoundingClientRect()
     if (!this.path) return null
     this.use(this.quick, STEPS[step][0])
-    const others = [this.table, this.shade, this.bed, this.glass], was = others.map(o => o.visible)
+    const others = [this.table, this.shade, this.bed, this.glass, this.marks], was = others.map(o => o.visible)
     others.forEach(o => { o.visible = false })
     this.cam.setViewOffset(r.width, r.height, clientX - r.left, clientY - r.top, 1, 1)
     this.mat.uniforms.pick.value = true

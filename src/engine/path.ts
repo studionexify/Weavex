@@ -1,5 +1,5 @@
 import { type Design, type StitchType, MATERIALS, clamp, hash, lerp, smooth, takesTurns } from './design.ts'
-import { outlines, placeAround, profile } from './shape.ts'
+import { outlines, placeAround, plain, profile } from './shape.ts'
 import { type Plan, plan } from './support.ts'
 import { hugged, isRaised, outness } from './relief.ts'
 import { mended, patternAt } from './pattern.ts'
@@ -234,7 +234,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   let floor = Math.max(4, P.floor); while (floor < L && top[floor - 1] < Math.max(4, P.floor) * lh - lh / 2) floor++
   floor = Math.min(floor, L - 2)
   // the lowest two layers leave the logo out, in a line as fine as the nozzle allows, and the ones above close it
-  const thin = thinLine(P), thinFlow = beadArea(thin, lh) / beadArea(lw, lh), margin = logoMargin(P), logo = logoSpot(d), mark = logo.fits && !share ? around(logo.width, thin / 2).sort((a, b) => a[0] - b[0]) : []
+  const thin = thinLine(P), thinFlow = beadArea(thin, lh) / beadArea(lw, lh), margin = logoMargin(P), logo = logoSpot(d), mark = logo.fits && !share && !d.shape.win?.flip ? around(logo.width, thin / 2).sort((a, b) => a[0] - b[0]) : []
   const lc = Math.cos(logo.angle), ls = Math.sin(logo.angle)
   for (const o of mark) for (let i = 0; i < o.length; i += 2) { const x = o[i], y = o[i + 1]; o[i] = logo.x + x * lc - y * ls; o[i + 1] = logo.y + x * ls + y * lc }
   const slots = layerSlots(d, layers)
@@ -469,7 +469,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(pattern, u, look, Math.floor(u * cols + 1e-6), row, cols, rows, aspect)
         // a neck holds a slice of the pattern, so its two ends melt together on the hidden side, between the necks
         const melt = loops.length > 1 ? clamp((su - 0.5) / meltWide + 1, 0, 1) * Number(su < 0.5) : 0
-        const strength = tinted ? tint(centred, look) : melt ? lerp(print(place), print(frac(place - 1 / loops.length)), melt) : print(place)
+        const strength = (tinted ? tint(centred, look) : melt ? lerp(print(place), print(frac(place - 1 / loops.length)), melt) : print(place)) * plain(S, angle(su), look)
         // inside a crease the stitches fan in towards each other, so they stop before they touch
         const fold = bend(comb(place0(c - 0.5), t0), comb(place0(c + 1.5), t0)) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
         const tight = T.stream ? clamp((pitch * (1 + partAt(t0, cords) * TAU * K * Math.cos(TAU * K * raw + turn * t0)) - lw) / (lw * 0.9), 0, 1) : 1
@@ -537,7 +537,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
     under: hidden, from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
     ends: { pos: Float32Array.of(...pos.slice(0, 3), ...pos.slice(-3)), meta: Uint16Array.of(...meta.slice(0, 4), ...meta.slice(-4)), flow: Float32Array.of(...flow.slice(0, 1), ...flow.slice(-1)) },
     facts: {
-      changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, floor, block, minPitch, lift: most, steady: steady(1), logo: logo.fits ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),
+      changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, floor, block, minPitch, lift: most, steady: steady(1), logo: logo.fits && !d.shape.win?.flip ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),
       thinnest: top.reduce((a, z, j) => Math.min(a, z - (top[j - 1] ?? 0)), Infinity), lean: layers.angle, where: layers.where, eased: layers.eased, needs: layers.needs, glass: d.glass.on && !share ? glassRoom(d, d.glass, skip > 1) : null,
     },
   }
@@ -631,7 +631,7 @@ function judge(d: Design, m: Facts, { seconds, drawn, aside, primed, grams }: Su
   if (types.has('PLA') && types.has('PETG')) care('PLA and PETG hardly stick to each other, so the piece can split where they meet. Use one type for all colours.')
   if (types.has('TPU') && printer.flavor === 'bambu' && m.changes) care('Ordinary TPU is too soft for the AMS to feed. Use one made for the AMS.')
   if (m.changes > 40 && printer.changeSeconds > 60) care(`${m.changes} colour changes add about ${Math.round((m.changes * printer.changeSeconds) / 3600)} hours here. The Snapmaker U1 is much faster at this.`)
-  if (!m.logo) stop(`The foot is too small for the Nexify logo, which is at least ${LOGO_MIN} mm wide. Make the piece about ${Math.ceil(S.width * m.widen * 1.03)} mm wide.`)
+  if (!m.logo && !S.win?.flip) stop(`The foot is too small for the Nexify logo, which is at least ${LOGO_MIN} mm wide. Make the piece about ${Math.ceil(S.width * m.widen * 1.03)} mm wide.`)
   if (m.glass) {
     const r = m.glass, wide = d.glass.width
     if (r.width < wide) care(`The container inside is ${Math.round(wide)} mm wide, but only ${Math.floor(r.width)} mm fits, because of the wall ${Math.round(r.at)} mm up. Make it narrower, or the piece wider.`)

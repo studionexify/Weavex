@@ -35,6 +35,15 @@ export function saveGcode(d: Design, text: string) {
   return save(name.replace('.gcode', '.zip'), new Blob([zipSync({ [name]: strToU8(text) }, { level: 6 }) as BlobPart]))
 }
 
+/** The plaque drawing. Inside an artifact it travels in a zip, like G-code. */
+export function saveDxf(d: Design, text: string) {
+  const name = `${fileName(d)}-plaque.dxf`
+  return boxed ? save(name.replace('.dxf', '.zip'), new Blob([zipSync({ [name]: strToU8(text) }, { level: 6 }) as BlobPart])) : save(name, new Blob([text]))
+}
+/** Many files in one zip. */
+export const saveZip = (name: string, files: Record<string, string>) =>
+  save(`${name}.zip`, new Blob([zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])), { level: 6 }) as BlobPart]))
+
 export const savePicture = (d: Design, picture: Blob, solid: boolean) => save(`${fileName(d)}${solid ? '' : '-no-background'}.png`, picture)
 
 /** The package Bambu printers read AMS colours from. Built from the BambuStudio format; not yet tried on a printer. */

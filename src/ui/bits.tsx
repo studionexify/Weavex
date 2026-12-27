@@ -132,33 +132,38 @@ export function Pages({ lead, edge, end, children }: { /** Stands before the pag
 export const Back = ({ children, onClick }: { children: ReactNode; onClick: () => void }) => <button className="back" onClick={onClick}><Icon name="down" />{children}</button>
 
 /** A big library in named groups, a page at a time. The arrows lead on into the next group, the search looks through all of them, and Adjust opens the settings of the one in use. */
-export function Gallery<T extends string>({ label, groups, value, options, onPick, words, find = false, big = false, adjust, foot }: {
+export function Gallery<T extends string>({ label, groups, value, options, onPick, words, find = false, big = false, adjust, foot, sections, every = groups }: {
   label: string; groups: readonly { label: string; items: readonly T[] }[]; value: T | null
   options: (id: T) => { label: string; art?: ReactNode }; onPick: (v: T) => void
   /** More words that should find this one, besides its name and its group. */ words?: (id: T) => string
   /** The search box always shows, where there is room. */ find?: boolean; /** Two large pictures in a row. */ big?: boolean
   /** Settings of the one in use. */ adjust?: (close: () => void) => ReactNode; /** Beside the Adjust button. */ foot?: ReactNode
+  /** Kinds of piece, each with its own groups. */ sections?: { value: string; options: readonly { id: string; label: string }[]; onPick: (id: any) => void }; /** Searched, when that is more than the groups on offer. */ every?: readonly { label: string; items: readonly T[] }[]
 }) {
   const mine = groups.findIndex(g => value !== null && g.items.includes(value)), [open, setOpen] = useState(Math.max(0, mine)), [ask, setAsk] = useState<string | null>(null), [list, setList] = useState(false), [end, setEnd] = useState(false), [full, setFull] = useState(false), [here, setHere] = useState<T | null>(null), [tune, setTune] = useState(false)
-  const size = groups.reduce((n, g) => n + g.items.length, 0), last = useRef(value), box = useRef<HTMLInputElement>(null), always = find && !matchMedia('(max-width:760px)').matches
+  // the groups on offer change when another section is picked
+  const at = open < groups.length ? open : Math.max(0, mine), section = sections?.options.find(x => x.id === sections.value)?.label, lists = !!sections || groups.length > 1
+  const count = (l: readonly { items: readonly T[] }[]) => l.reduce((n, g) => n + g.items.length, 0), size = count(groups), whole = count(every), last = useRef(value), box = useRef<HTMLInputElement>(null), always = find && !matchMedia('(max-width:760px)').matches
   if (last.current !== value) { last.current = value; if (mine >= 0 && mine !== open) { setOpen(mine); setEnd(false) } }
   const tile = (id: T) => { const o = options(id); return <button key={id} aria-pressed={id === value} data-here={full && id === here || undefined} onClick={() => { onPick(id); setFull(false) }}>{o.art}<span>{o.label}</span></button> }
-  const hits = ask?.trim() ? search(ask, groups.flatMap(g => g.items.map(id => ({ id, name: options(id).label, more: `${g.label} ${words?.(id) ?? ''}` })))) : null
-  const shut = () => { setAsk(null); if (always) box.current?.focus() }, flip = (way: 1 | -1) => { setEnd(way < 0); setOpen((open + way + groups.length) % groups.length) }
-  const field = <div className="find"><Icon name="find" /><input ref={box} type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder={`Search ${size} ${label.toLowerCase()}`} value={ask ?? ''} autoFocus={!always} autoComplete="off" enterKeyHint="search"
+  const hits = ask?.trim() ? search(ask, every.flatMap(g => g.items.map(id => ({ id, name: options(id).label, more: `${g.label} ${words?.(id) ?? ''}` })))) : null
+  const shut = () => { setAsk(null); if (always) box.current?.focus() }, flip = (way: 1 | -1) => { setEnd(way < 0); setOpen((at + way + groups.length) % groups.length) }
+  const field = <div className="find"><Icon name="find" /><input ref={box} type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder={`Search ${whole} ${label.toLowerCase()}`} value={ask ?? ''} autoFocus={!always} autoComplete="off" enterKeyHint="search"
     onChange={e => { setAsk(e.target.value); setList(false) }} onKeyDown={e => { if (e.key === 'Escape') shut(); if (e.key === 'Enter') e.currentTarget.blur() }} />
     {ask !== null && <button aria-label="Clear search" onClick={shut}><Icon name="close" /></button>}</div>
   if (tune && adjust) return <Pages key="tune" lead={<Back onClick={() => setTune(false)}>{label}</Back>}>{adjust(() => setTune(false))}</Pages>
   return (
     <div className={`gallery ${big ? 'big' : ''} ${full ? 'full' : ''}`}>
       {always && field}
-      <Pages key={`${hits ? `found ${ask}` : list ? 'groups' : full ? here : open} ${full}`} end={end && !hits && !list} edge={hits || list || full || groups.length < 2 ? undefined : flip} lead={<>
-        {ask !== null && !always ? field : <>{groups.length > 1 ? <button className="group" aria-expanded={list} title="Groups" onClick={() => { setList(!list); setAsk(null) }}><span>{hits ? `${hits.length} found` : full ? `All ${size} ${label.toLowerCase()}` : groups[open].label}</span><Icon name="down" /></button> : <b className="group">{hits ? `${hits.length} found` : `${size} ${label.toLowerCase()}`}</b>}
-          {!always && size > 24 && <button className="only" aria-label={`Search ${label.toLowerCase()}`} title="Search" onClick={() => setAsk('')}><Icon name="find" /></button>}</>}
+      <Pages key={`${hits ? `found ${ask}` : list ? 'groups' : full ? here : at} ${full} ${section}`} end={end && !hits && !list} edge={hits || list || full || groups.length < 2 ? undefined : flip} lead={<>
+        {ask !== null && !always ? field : <>{lists ? <button className="group" aria-expanded={list} title="Groups" onClick={() => { setList(!list); setAsk(null) }}><span>{section && !hits && <small>{section}</small>}{hits ? `${hits.length} found` : full ? `All ${size} ${label.toLowerCase()}` : groups[at]?.label ?? label}</span><Icon name="down" /></button> : <b className="group">{hits ? `${hits.length} found` : `${size} ${label.toLowerCase()}`}</b>}
+          {!always && whole > 24 && <button className="only" aria-label={`Search ${label.toLowerCase()}`} title="Search" onClick={() => setAsk('')}><Icon name="find" /></button>}</>}
         {size > 12 && <button className="only grow" aria-label={full ? 'Smaller' : 'Full screen'} title={full ? 'Smaller' : 'Full screen'} aria-pressed={full} onClick={() => { setHere(null); setFull(!full) }}><Icon name={full ? 'close' : 'grow'} /></button>}</>}>
         {hits ? hits.length ? <div className="choice art tiles" role="group" aria-label={`${label} found`}>{hits.slice(0, 60).map(x => tile(x.id))}</div> : <p role="status">Nothing found</p>
-          : list ? <div className="grouplist" role="group" aria-label={`${label}, group`}>{groups.map((g, i) => <button key={g.label} aria-pressed={i === open} onClick={() => { setHere(g.items[0]); setOpen(i); setEnd(false); setList(false) }}>{g.label}<small>{g.items.length}</small></button>)}</div>
-          : <div className="choice art tiles" role="group" aria-label={label}>{(full ? groups.flatMap(g => g.items) : groups[open].items).map(tile)}</div>}
+          : list ? <>{sections && <div className="sections" role="group" aria-label="What you are making">{sections.options.map(x => <button key={x.id} aria-pressed={x.id === sections.value} onClick={() => { sections.onPick(x.id); setOpen(0); setHere(null); setEnd(false); setList(false) }}>{x.label}</button>)}</div>}
+            <div className="grouplist" role="group" aria-label={`${label}, group`}>{groups.map((g, i) => <button key={g.label} aria-pressed={i === at} onClick={() => { setHere(g.items[0]); setOpen(i); setEnd(false); setList(false) }}>{g.label}<small>{g.items.length}</small></button>)}</div></>
+          : !groups.length ? <p role="status">No {label.toLowerCase()} here yet</p>
+          : <div className="choice art tiles" role="group" aria-label={label}>{(full ? groups.flatMap(g => g.items) : groups[at].items).map(tile)}</div>}
       </Pages>
       {(adjust || foot) && <div className="foot">{adjust && <button className="soft" onClick={() => { setTune(true); setFull(false) }}><Icon name="tune" />Adjust{value && mine >= 0 ? ` ${options(value).label}` : ''}</button>}{foot}</div>}
     </div>

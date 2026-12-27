@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { type Design, PAINT, defaultDesign } from './engine/design.ts'
 import { type Piece, type Shown, gather } from './engine/thin.ts'
@@ -15,7 +15,7 @@ import { keepDesign } from './library.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFilaments, spoolsOf } from './store.ts'
 import { type Brush, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
-import { Icon, useKeys } from './ui/bits.tsx'
+import { Icon, type IconName, useKeys } from './ui/bits.tsx'
 import { RenderStep } from './ui/render.tsx'
 import { type Look, freshLook } from './studio.ts'
 import { Viewer } from './viewer.ts'
@@ -26,6 +26,12 @@ const STEPS = [
   ['colour', 'Colour'], ['layers', 'Layers'], ['print', 'Print'],
 ] as const
 type Step = typeof STEPS[number][0]
+
+/** Interface sizes. A window offers those that leave room for all the buttons. */
+const SIZES = [0.8, 0.9, 1, 1.1, 1.25, 1.4], sizesHere = () => SIZES.filter(s => s <= 1 || (innerWidth / s >= 312 && innerHeight / s >= 480)), SIZE = 'weavex.size'
+const startSize = () => { try { const n = Number(localStorage.getItem(SIZE)); return SIZES.includes(n) ? n : 1 } catch { return 1 } }
+const Item = ({ icon, keys, children, ...rest }: { icon: IconName; keys?: string; children: ReactNode; disabled?: boolean; onClick: () => void }) => <button role="menuitem" {...rest}><Icon name={icon} /><span>{children}</span>{keys && <kbd>{keys}</kbd>}</button>
+const MOD = /Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl '
 
 /** Several processor cores share each path, with one left for the page itself. */
 const TOUCH = matchMedia('(pointer:coarse)').matches, CORES = Math.max(1, Math.min(TOUCH ? 4 : 6, (navigator.hardwareConcurrency || 4) - 1))
@@ -86,10 +92,10 @@ function App() {
   const d = useDesign(), { path, error, gcode, settled } = useEngine(d)
   const [step, setStep] = useState<Step | null>('design'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
-  const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState(false), [fail, setFail] = useState('')
+  const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState<'File' | 'Edit' | 'View' | ''>(''), [wanted, setSize] = useState(startSize), [sizes, setSizes] = useState(sizesHere), size = Math.min(wanted, sizes[sizes.length - 1]), [fail, setFail] = useState('')
   const [look, setLook] = useState<Look>(() => startLook(d.print.material)), [photo, setPhoto] = useState(false), [done, setDone] = useState(0)
   const [shot, setShot] = useState<{ url: string; picture: Blob; solid: boolean; of: Design } | null>(null)
-  const [views, setViews] = useState(false), [life, setLife] = useState(0), tries = useRef(0)
+  const [life, setLife] = useState(0), tries = useRef(0)
   const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
   const tab = STEPS.find(x => x[0] === step)
   const [wall, setWall] = useState<Wall>('parts'), [part, setPart] = useState(0), placing = !photo && step === 'pattern' && wall === 'parts', nth = STEPS.findIndex(x => x[0] === step), next = STEPS[nth + 1]
@@ -127,6 +133,8 @@ function App() {
   useEffect(() => { view.current?.setGlass(d.glass.on && upto >= 1 ? d.glass : null, Math.max(4, d.print.floor) * d.print.lh) }, [d.glass, d.print.floor, d.print.lh, upto, life])
   useEffect(() => { const b = !photo && step === 'layers' && d.bands.find(x => x.id === band); view.current?.setFocus(b ? [b.from, b.to] : null) }, [photo, step, band, d.bands, life])
   useEffect(() => { view.current?.setBed(!photo && step === 'print' ? [PRINTERS[d.print.printer].bed[0], PRINTERS[d.print.printer].bed[1]] : null, path?.stats.box) }, [photo, step, d.print.printer, path, life])
+  useEffect(() => { try { localStorage.setItem(SIZE, String(wanted)) } catch { /* storage off or full */ } }, [wanted])
+  useEffect(() => { const f = () => setSizes(sizesHere()); addEventListener('resize', f); return () => removeEventListener('resize', f) }, [])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => say(''), 5000); return () => clearTimeout(t) }, [toast])
   useEffect(() => {
     if (!playing) return
@@ -222,31 +230,43 @@ function App() {
     if (photo && busy) return // the picture being saved must not change
     if ((e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox])')) return
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
-    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (k === 'escape') setMenu(false)
+    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (mod && k === 's') { e.preventDefault(); shelve() } else if (mod && k === 'o') { e.preventDefault(); file.current!.click() } else if (k === 'escape') setMenu('')
   })
+  const fresh = () => { commit(inFilaments({ ...defaultDesign(), print: current().print })); setStep('design'); setBand(null); setPart(0); setUpto(1); setPhoto(false) }
+  const pick = (f: () => void) => () => { setMenu(''); f() }, bambu = PRINTERS[d.print.printer].flavor === 'bambu'
   const s = path?.stats, stop = s?.warnings.filter(w => w.level === 'stop').length ?? 0, layer = s ? Math.max(1, Math.round(upto * s.layers)) : 0
 
-  return <div className={`app ${photo ? 'open photo' : step ? 'open' : ''}`}>
+  return <div className={`app ${photo ? 'open photo' : step ? 'open' : ''} ${innerWidth / size < 370 ? 'narrow' : ''}`} style={{ '--k': size } as CSSProperties}>
     <div className="stage" ref={host} aria-label="3D view of the piece" role="img" />
     {shot && <div className="stage shot"><img className={shot.solid ? '' : 'clear'} src={shot.url} alt={`Rendered picture of ${shot.of.name}`} /></div>}
     {fail && <p className="broken">{fail}</p>}
+    {menu && <div className="veil" onClick={() => setMenu('')} />}
     <header inert={photo && busy}>
       <h1>Weavex</h1>
+      <div className="menus" role="menubar" aria-label="Menu">{(['File', 'Edit', 'View'] as const).map(m => <div key={m}>
+        <button role="menuitem" aria-haspopup="menu" aria-expanded={menu === m} onClick={() => setMenu(menu === m ? '' : m)} onPointerEnter={e => { if (menu && e.pointerType === 'mouse') setMenu(m) }}>{m}</button>
+        {menu === m && <div className="menu" role="menu" aria-label={m}>
+          {m === 'File' && <><Item icon="plus" onClick={pick(fresh)}>New design</Item><Item icon="open" keys={`${MOD}O`} onClick={pick(() => file.current!.click())}>Open a design file</Item><hr />
+            <Item icon="heart" keys={`${MOD}S`} onClick={pick(shelve)}>Save to My designs</Item><Item icon="save" onClick={pick(keep)}>Save as a design file</Item><hr />
+            <Item icon="print" disabled={!s || !!stop || busy} onClick={pick(() => save(bambu ? '3mf' : 'gcode'))}>Save G-code</Item></>}
+          {m === 'Edit' && <><Item icon="undo" keys={`${MOD}Z`} disabled={!canUndo()} onClick={undo}>Undo</Item><Item icon="redo" keys={`${MOD}Y`} disabled={!canRedo()} onClick={redo}>Redo</Item><hr />
+            <Item icon="reset" disabled={photo || !tab} onClick={pick(reset)}>{tab && !photo ? `Reset ${tab[1]}` : 'Reset'}</Item><hr />
+            <Item icon="dice" onClick={pick(() => roll())}>Surprise me</Item>
+            <form onSubmit={e => { e.preventDefault(); const n = Number(new FormData(e.currentTarget).get('n')); if (n > 0) { roll(Math.floor(n)); setMenu('') } }}>
+              <label htmlFor="design-number">Surprise number</label><input id="design-number" name="n" inputMode="numeric" placeholder="48213" /><button>Go</button></form></>}
+          {m === 'View' && <><div className="sides">{(['home', 'side', 'top', 'under'] as const).map(v => <button key={v} role="menuitem" onClick={pick(() => view.current?.view(v))}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}</div>
+            <Item icon={playing ? 'pause' : 'play'} disabled={photo} onClick={pick(() => setPlaying(!playing))}>{playing ? 'Pause' : 'Watch it print'}</Item>
+            <Item icon={step ? 'close' : 'tune'} disabled={photo} onClick={pick(() => setStep(step ? null : 'design'))}>{step ? 'Hide the panel' : 'Show the panel'}</Item><hr />
+            <div className="scale" role="group" aria-label="Interface size"><span>Interface size</span>
+              <button aria-label="Smaller interface" disabled={size === sizes[0]} onClick={() => setSize(sizes[sizes.indexOf(size) - 1])}>−</button><button aria-label="Normal size" onClick={() => setSize(1)}>{Math.round(size * 100)}%</button><button aria-label="Larger interface" disabled={size === sizes[sizes.length - 1]} onClick={() => setSize(sizes[sizes.indexOf(size) + 1])}>+</button></div></>}
+        </div>}</div>)}</div>
       <input id="design-name" aria-label="Design name" value={d.name} maxLength={60} size={Math.max(6, d.name.length)} onChange={e => commit({ ...d, name: e.target.value }, 'name')} />
       <nav aria-label="Design">
         <button aria-label="Undo" title="Undo" disabled={!canUndo()} onClick={undo}><Icon name="undo" /></button>
         <button aria-label="Redo" title="Redo" disabled={!canRedo()} onClick={redo}><Icon name="redo" /></button>
-        <button className="render" aria-pressed={photo} disabled={!path || busy} onClick={() => setPhoto(!photo)}><Icon name="camera" />Render</button>
         <button className="roll" aria-label="Surprise me" title="Surprise me" onClick={() => roll()}><Icon name="dice" /></button>
-        <button aria-label="Files" title="Files" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icon name="dots" /></button>
+        <button className="render" aria-label="Render" aria-pressed={photo} disabled={!path || busy} onClick={() => setPhoto(!photo)}><Icon name="camera" /><span>Render</span></button>
       </nav>
-      {menu && <div className="menu">
-        <button onClick={() => { shelve(); setMenu(false) }}><Icon name="heart" />Save to My designs</button>
-        <button onClick={() => { keep(); setMenu(false) }}><Icon name="save" />Save as a file</button>
-        <button onClick={() => { file.current!.click(); setMenu(false) }}><Icon name="open" />Open a design file</button>
-        <form onSubmit={e => { e.preventDefault(); const n = Number(new FormData(e.currentTarget).get('n')); if (n > 0) { roll(Math.floor(n)); setMenu(false) } }}>
-          <label htmlFor="design-number">Bring back a surprise by its number</label><input id="design-number" name="n" inputMode="numeric" placeholder="48213" /><button>Go</button></form>
-      </div>}
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
     </header>
     {!photo && <button className={`status ${stop || error ? 'bad' : ''}`} onClick={() => setStep('print')}>
@@ -276,8 +296,6 @@ function App() {
       <button aria-label={playing ? 'Pause' : 'Watch it print'} title={playing ? 'Pause' : 'Watch it print'} onClick={() => setPlaying(!playing)}><Icon name={playing ? 'pause' : 'play'} /></button>
       <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
       <output>{layer}</output>
-      <button className="word" aria-expanded={views} title="Look from another side" onClick={() => setViews(!views)}>View</button>
-      {views && (['home', 'side', 'top', 'under'] as const).map(v => <button key={v} className="word" onClick={() => view.current?.view(v)}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}
     </div>}
     {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label], i) => <button key={id} className={id === 'layers' || (id === 'colour' && !PRINTERS[d.print.printer].multi) ? 'minor' : ''} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}>{i < 4 && <b>{i + 1}</b>}<Icon name={id} />{label}</button>)}</footer>}
     <p className="toast" role="status">{toast}</p>

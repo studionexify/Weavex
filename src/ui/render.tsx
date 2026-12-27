@@ -1,5 +1,5 @@
 import { BACKDROPS, FINISHES, FRAMES, LIGHTS, type Look, SIZES, TABLES } from '../studio.ts'
-import { Choice, Icon, More, Pick, Slider, Title, Toggle, Dye } from './bits.tsx'
+import { Choice, Icon, More, Pages, Pick, Slider, Title, Toggle, Dye } from './bits.tsx'
 
 const list = <T extends string>(all: Record<T, { label: string }>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id].label }))
 
@@ -10,7 +10,7 @@ export function RenderStep({ look, set, view, busy, done, onShoot, onStop, ready
   if (ready) return <div className="stack"><p role="status">Picture ready</p>
     <button className="main" onClick={onSave}><Icon name="save" />Save image</button>
     <button className="soft" onClick={onBack}><Icon name="undo" />Change the scene</button></div>
-  return <>
+  return <><Pages>
     <Title icon="sun">Light</Title>
     <Choice label="Light" value={look.light} onPick={light => set({ light })} options={list(LIGHTS)} />
     <Title icon="brush">Plastic</Title>
@@ -34,7 +34,7 @@ export function RenderStep({ look, set, view, busy, done, onShoot, onStop, ready
       { id: 'size', icon: 'cut', label: 'Picture size', hint: 'Shape and pixels', now: `${FRAMES[look.frame][1]}, ${SIZES[look.size]}`, body: <>
         <Choice label="Shape" value={look.frame} onPick={frame => set({ frame })} options={(Object.keys(FRAMES) as (keyof typeof FRAMES)[]).map(id => ({ id, label: FRAMES[id][1] }))} />
         <Pick label="Longest side" value={String(look.size)} onPick={v => set({ size: Number(v) as Look['size'] })} options={Object.entries(SIZES).map(([id, label]) => ({ id, label: `${label}, ${id} pixels` }))} /></> },
-    ]} />
+    ]} /></Pages>
     <div className="shots">
       <button className="main" onClick={() => onShoot(true)}><Icon name="camera" />Render picture</button>
       <button className="soft" onClick={() => onShoot(false)}><Icon name="cut" />No background</button>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { type Band, type Design, type FromType, type Part, type Material, type PlaqueForm, type Section, type Trophy, SECTIONS, freshTrophy, sectionOf, shapeGroups, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { type Band, type Design, type FromType, type Part, type Material, type PlaqueForm, type Section, type Trophy, type Candle, type Insert, FLAME_SAFE, INSERTS, freshCandle, SECTIONS, freshTrophy, sectionOf, shapeGroups, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import type { Shown } from '../engine/thin.ts'
 import { PRINTERS, heat, line, setup, spool, dyed, inStep, places, type Spool } from '../engine/printers.ts'
@@ -16,6 +16,7 @@ import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
 import { Choice, Gallery, Icon, More, Pages, Pick, MotionArt, PartArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
 import { LOOK_GROUPS, about, openLook, strong } from './looks.ts'
 import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
+import { fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
 import { saveDxf } from '../export.ts'
 import { MOTIFS, type Motif, dyesOf, fromFile, letters, story } from './pictures.ts'
 
@@ -63,10 +64,14 @@ export const onShape = (d: Design, id: string): Design => {
   const s = d.shape, to = presetShape(id), k = to.width / s.width
   const trophy = s.trophy ?? (sectionOf(id) === 'trophy' ? freshTrophy() : null)
   const next: Design = { ...d, print: trophy ? strong(d.print) : d.print, shape: { ...to, ...Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('puff'))), ...refit(s, to), trophy }, stitch: { ...d.stitch, count: clamp(2 * Math.round((d.stitch.count * k) / 2), 12, 240) } }
+  const candle = d.candle ?? (sectionOf(id) === 'candle' ? freshCandle(insertFor(id), FLAME_SAFE.includes(d.print.material)) : null)
+  if (candle) return { ...next, section: 'candle', candle, glass: glassOf(next, candle) }
   return d.glass.on ? { ...next, glass: fitGlass(next) } : next
 }
+/** The glass or candle a candle holder form is made for first. */
+export const insertFor = (preset: string): Insert => (preset === 'candlestick' ? 'taper' : preset === 'tealight' ? 'tealight' : ['storm', 'hurricane', 'sleeve'].includes(preset) ? 'pillar' : 'votive')
 
-export type SavePart = 'container' | 'body' | 'top'
+export type SavePart = 'container' | 'body' | 'top' | 'seat'
 type Save = (kind: 'gcode' | '3mf', part?: SavePart) => void
 const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
 function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | null; busy: boolean; onSave: Save }) {
@@ -91,6 +96,27 @@ function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | 
       <button className="main" disabled={busy || stop} onClick={() => onSave(bambu ? '3mf' : 'gcode', 'container')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save container G-code'}</button>
       </> }]} />
     </>}
+  </>
+}
+
+const LIGHTS = [{ id: 'flame', label: 'Real flame' }, { id: 'led', label: 'LED' }]
+/** What the holder holds, whether it burns, and how the glass sits. */
+function CandlePart({ d, free, busy, onSave }: { d: Design; free: number | null; busy: boolean; onSave: Save }) {
+  const c = d.candle
+  if (!c) return <button className="soft" onClick={() => { const n = freshCandle(insertFor(d.shape.preset), FLAME_SAFE.includes(d.print.material)); commit({ ...d, section: 'candle', candle: n, glass: glassOf(d, n) }) }}><Icon name="plus" />Make it a candle holder</button>
+  const set = (x: Partial<Candle>, key = '') => { const n = { ...c, ...x }; commit({ ...d, candle: n, glass: glassOf(d, n) }, key && `candle.${key}`) }
+  const v = verdict(d, c, free), taper = c.insert === 'taper', ring = useMemo(() => seat(d, c), [d.shape, d.print, c]) // eslint-disable-line
+  const kind = PRINTERS[d.print.printer].flavor === 'bambu' ? '3mf' : 'gcode'
+  const inserts = (Object.keys(INSERTS) as Insert[]).filter(i => !c.flame || INSERTS[i].flame).map(id => ({ id, label: INSERTS[id].label }))
+  return <>
+    <Choice label="Light" value={c.flame ? 'flame' : 'led'} options={LIGHTS} onPick={v => set(v === 'flame' ? { ...(INSERTS[c.insert].flame ? {} : freshCandle('tealight')), flame: true } : { flame: false })} />
+    <Choice label="Holds" value={c.insert} options={inserts} onPick={i => { const n = freshCandle(i as Insert, c.flame); set({ ...n, seat: n.seat && c.seat }) }} />
+    <Slider label={taper ? 'Candle width' : 'Glass width'} value={c.width} min={taper ? 10 : 20} max={taper ? 40 : 200} step={0.5} unit=" mm" home={INSERTS[c.insert].width} onChange={width => set({ width }, 'w')} />
+    {!taper && <Slider label="Glass height" value={c.height} min={15} max={PRINTERS[d.print.printer].bed[2] - 6} step={1} unit=" mm" home={INSERTS[c.insert].height} onChange={height => set({ height }, 'h')} />}
+    {!taper && <Choice label="Glass sits" value={c.seat ? 'seat' : 'loose'} options={[{ id: 'seat', label: 'In a seat ring' }, { id: 'loose', label: 'Loose' }]} onPick={v => set({ seat: v === 'seat' })} />}
+    <ul className="notes"><li className={v.ok ? '' : 'stop'} role="status">{v.say}</li>{c.seat && !taper && !ring && <li>The glass fits snugly, so it needs no seat ring.</li>}</ul>
+    <div className="row"><button className="soft" onClick={() => commit(fitTo(d, c))}><Icon name="size" />Fit the piece to it</button>
+      {c.seat && !taper && <button className="soft" disabled={busy || !ring} onClick={() => onSave(kind, 'seat')}><Icon name="save" />Save seat ring</button>}</div>
   </>
 }
 
@@ -171,10 +197,11 @@ export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest con
     <Gallery<string> label="Base shapes" value={s.preset} groups={shapeGroups(d.section)} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
       onPick={id => commit(onShape(d, id))} adjust={() => <>
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
+    {(d.section === 'candle' || d.candle) && <section className="stack"><Title icon="glass">Candle</Title><CandlePart d={d} free={free} busy={busy} onSave={onSave} /></section>}
     {(d.section === 'trophy' || s.trophy) && <section className="stack"><Title icon="ready">Trophy</Title><TrophyPart d={d} busy={busy} onSave={onSave} /></section>}
     <More groups={[
       { id: 'loops', icon: 'loops', label: 'Wall loops', hint: 'For a thicker, stronger wall', now: d.print.loops > 1 ? String(d.print.loops) : '', body: <WallLoops d={d} /> },
-      { id: 'glass', icon: 'glass', label: 'Container inside', hint: 'Holds water, bought or printed', now: d.glass.on ? 'On' : '', body: <GlassInside d={d} widest={free} busy={busy} onSave={onSave} /> },
+      ...d.candle ? [] : [{ id: 'glass', icon: 'glass' as const, label: 'Container inside', hint: 'Holds water, bought or printed', now: d.glass.on ? 'On' : '', body: <GlassInside d={d} widest={free} busy={busy} onSave={onSave} /> }],
       { id: 'draw', icon: 'pen', label: 'Draw the side', hint: 'Drag the outline by hand', body: <><ProfileEditor shape={s} onChange={pts => patch('shape', { pts }, 'pts')} /></> },
       { id: 'curve', icon: 'curve', label: 'Curves', hint: 'Foot, top, waist, lip, bulges', body: rows('shape', s, [
         pct('foot', 'Foot', 0.4, 1.6, 1), pct('top', 'Top', 0.4, 1.6, 1), pct('bellyPos', 'Belly height', 0.1, 0.9, 0.4), pct('neck', 'Waist', 0, 0.5), pct('neckPos', 'Waist height', 0.1, 0.95, 0.75),

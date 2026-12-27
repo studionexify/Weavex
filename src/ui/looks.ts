@@ -1,11 +1,12 @@
-import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type Trophy, PATTERNS, PUFFS, SHAPES, STITCHES, defaultDesign, freshTrophy, presetShape, sectionOf } from '../engine/design.ts'
+import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type Trophy, type Insert, FLAME_SAFE, freshCandle, PATTERNS, PUFFS, SHAPES, STITCHES, defaultDesign, freshTrophy, presetShape, sectionOf } from '../engine/design.ts'
+import { fitTo } from '../engine/candle.ts'
 import { fitGlass } from '../engine/glass.ts'
 import { PARTS, PART_GROUPS, type PartKind, newPart } from '../engine/parts.ts'
 import { type Motif, story } from './pictures.ts'
 
 /** The container a design opens with: its flat sides, and full for one with a narrower base that fills more of the piece. */
 interface Hold { sides?: 4 | 6; full?: true }
-export interface Look { label: string; bands?: Design['bands']; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold }
+export interface Look { label: string; bands?: Design['bands']; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold; /** A candle holder, and what it holds. */ light?: Insert }
 const on = (preset: string, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), ...more })
 const puffy = (preset: string, puff: PuffType, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), puff, ...PUFFS[puff].set, ...more })
 const pal = (a: string, b: string, c = '#2b2b30', d = '#e8b84a') => ({ palette: [a, b, c, d] })
@@ -39,6 +40,14 @@ const all = (kind: PartKind, around: number, rows: number, step: number, more: P
 
 /** Finished starting points. Each is built on an idea that no other one here uses, so none is another one with its sliders moved: see `idea`. */
 export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
+  { label: 'Candle holders', items: [
+    { ...moves('Amber storm', on('storm'), melt('#3b1d0e', '#8a4a1c', '#d98a3a', '#f6c879'), { type: 'wave', count: 120, out: 1.6, cross: 6 }), light: 'pillar' },
+    { ...ribs('Ivory hurricane', on('hurricane'), one('#efe6d6'), { out: 1.2, slant: 0.6 }), light: 'pillar' },
+    { ...yarn('Moss votive', on('votive'), { type: 'bead', count: 72, out: 1.4, tall: 2, drift: 0.5 }, two('#4c5e3a', '#c8b98a'), { type: 'honeycomb', size: 6 }), light: 'votive' },
+    { ...moves('Rose tealight', on('tealight'), one('#c98a8f'), { type: 'spike', count: 48, out: 2, sway: 3 }), light: 'tealight' },
+    { ...moves('Glow drop', on('tealight', { width: 58, height: 40 }), one('#f2e7d0'), { type: 'wave', count: 60, out: 1.2, lift: 2, liftCount: 3 }), light: 'ledtea' },
+    { ...ribs('Brass candlestick', on('candlestick'), one('#b08d3c'), { out: 0.8, alt: 0.6 }), light: 'taper' },
+    { ...moves('Indigo sleeve', on('sleeve'), two('#1f2a5a', '#d9c9a0'), { type: 'wave', count: 108, out: 1.4, bunch: 0.9, bunchForm: 'ripple', bunchCount: 3 }), light: 'pillar' } ] },
   { label: 'Trophies', items: [
     ribs('Obsidian turn', award('monument', {}, { w: 46, h: 30, at: 0.2 }), one('#1d1d22'), { out: 1.1 }),
     moves('Gold prism', award('prism', {}, { form: 'cut', w: 44, h: 28, at: 0.18 }), one('#c9a23c'), { type: 'line', count: 150, out: 0.6, sway: 3, swayCount: 1.5 }),
@@ -207,8 +216,9 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
 /** Everything on a ready design, in words, so that a search finds it. */
 export const about = ({ shape: S, stitch: T, pattern: P, glass }: Look) => [SHAPES[S.preset]?.label, ...S.parts.map(p => `${PARTS[p.kind][0]} ${PART_GROUPS.find(g => g.items.includes(p.kind))!.label}`), S.puff !== 'none' && PUFFS[S.puff].label, STITCHES.find(x => x[0] === T.type)?.[1], P.type !== 'all' && PATTERNS.find(x => x[0] === P.type)?.[1], glass && 'glass container inside'].filter(Boolean).join(' ')
 /** What a ready design is built on. No two may be the same. */
-export function idea({ shape: S, stitch: T, pattern: P, color: C }: Look) {
+export function idea({ shape: S, stitch: T, pattern: P, color: C, light }: Look) {
   if (S.trophy) return `trophy: ${S.preset}`
+  if (light) return `candle: ${S.preset} for ${light}`
   if (S.parts.length) return `on the wall: ${S.parts[0].kind}`
   if (S.puff !== 'none') return `raised: ${S.puff}`
   if (S.necks > 1 || S.legs > 1) return S.necks > 1 ? 'necks' : 'legs'
@@ -225,6 +235,7 @@ export function openLook(l: Look, now: Design): Design {
   // a trophy's wall and floor are thick enough that it has no weak point
   if (l.shape.trophy) next.print = strong(next.print)
   if (l.glass) next.glass = fitGlass(next, l.glass.full)
+  if (l.light) { const c = freshCandle(l.light, FLAME_SAFE.includes(now.print.material)); Object.assign(next, fitTo({ ...next, candle: c }, c)) }
   if (l.cast) next.pattern.image = story(l.cast, next)
   // thick lines need wider gaps
   next.stitch.count = Math.min(next.stitch.count, Math.floor((Math.PI * l.shape.width) / (now.print.lw * (l.stitch.type === 'line' ? 1.6 : 2.6))))

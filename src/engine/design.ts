@@ -139,7 +139,7 @@ export interface Print {
 /** A container that stands inside. Width is its outside at the rim in mm, foot the base width against it, sides 0 for round, gap the free space all round. Loops and slot are for printing one. */
 export interface Glass { on: boolean; width: number; height: number; foot: number; sides: number; gap: number; loops: number; slot: number }
 export interface Design {
-  v: 1; name: string; section: Section; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass
+  v: 1; name: string; section: Section; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass; candle: Candle | null
 }
 
 /** Paint grid: PAINT x PAINT cells, u across and height up. 0 untouched, 1 stitch, 2 no stitch. */
@@ -235,6 +235,12 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   chalice: { label: 'Faceted chalice', set: { pts: [0.72, 0.46, 0.38, 0.52, 0.86, 1, 0.96], height: 210, width: 118, sides: 8, soft: 0.05 } },
   torch: { label: 'Torch', set: { pts: [0.62, 0.5, 0.46, 0.48, 0.58, 0.8, 1], height: 220, width: 100, ribs: 20, ribDepth: 2, ribTurn: 120 } },
   flame: { label: 'Flame', set: { pts: [0.9, 1, 0.96, 0.82, 0.66, 0.5, 0.36], height: 240, width: 92, lobes: 3, lobeDepth: 0.24, lobeSharp: 0.7, twist: 160, sway: 0.05 } },
+  storm: { label: 'Storm lantern', set: { pts: [0.9, 1, 1, 1, 1, 0.97, 0.94], height: 200, width: 124 } },
+  hurricane: { label: 'Hurricane', set: { pts: [0.8, 0.94, 1, 1, 0.97, 0.93, 0.95], height: 230, width: 136 } },
+  votive: { label: 'Votive cup', set: { pts: [0.9, 1, 1, 1, 1, 1, 1], height: 82, width: 90 } },
+  tealight: { label: 'Tealight bowl', set: { pts: [0.84, 0.96, 1, 1, 1, 0.98, 0.95], height: 56, width: 74 } },
+  candlestick: { label: 'Candlestick', set: { pts: [1, 0.72, 0.5, 0.4, 0.34, 0.31, 0.31], height: 150, width: 92 } },
+  sleeve: { label: 'Pillar sleeve', set: { pts: [1, 1, 1, 1, 1, 1, 1], height: 170, width: 118, sides: 6, soft: 0.2 } },
   spire: { label: 'Faceted spire', set: { pts: [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4], height: 240, width: 96, sides: 6, soft: 0.1, swing: 18, swingCount: 1.5 } },
   blossom: { label: 'Open flower', set: { pts: [0.4, 0.46, 0.52, 0.6, 0.72, 0.86, 1], height: 130, width: 165, lobes: 6, lobeDepth: 0.2, lobeFade: 1, lobeSharp: 0.2 } },
 }
@@ -353,6 +359,7 @@ export const defaultDesign = (): Design => ({
   },
   bands: [],
   glass: { on: false, width: 60, height: 180, foot: 1, sides: 0, gap: 1.5, loops: 3, slot: 1 },
+  candle: null,
   print: {
     printer: 'u1', material: 'PLA', at: [0, 1, 2, 3], types: [null, null, null, null], lh: 0.3, lw: 0.6, speed: 45, floor: 4,
     loops: 1, brim: 0, tower: true, nozzle: 220, bed: 65,
@@ -405,18 +412,35 @@ export const SHAPE_GROUPS = [
   { label: 'Trophy columns', items: ['monument', 'prism', 'blade', 'slab', 'helix'] },
   { label: 'Trophy cups and waists', items: ['pinch', 'crown', 'chalice', 'torch'] },
   { label: 'Trophy spires', items: ['flame', 'spire'] },
+  { label: 'Candle holders', items: ['storm', 'hurricane', 'votive', 'tealight', 'candlestick', 'sleeve'] },
 ] as const
+/** What a candle holder holds. Sizes in mm; a taper is held by the neck and stands on the floor. */
+export type Insert = 'tealight' | 'votive' | 'pillar' | 'ledtea' | 'taper'
+export interface Candle { insert: Insert; flame: boolean; seat: boolean; width: number; height: number }
+export const INSERTS: Record<Insert, { label: string; width: number; height: number; flame: boolean }> = {
+  tealight: { label: 'Tealight glass', width: 42, height: 55, flame: true },
+  votive: { label: 'Votive glass', width: 62, height: 75, flame: true },
+  pillar: { label: 'Pillar glass', width: 90, height: 150, flame: true },
+  ledtea: { label: 'LED tealight', width: 38, height: 22, flame: false },
+  taper: { label: 'Taper candle', width: 22, height: 0, flame: true },
+}
+/** Free air between a burning candle's glass and the weave. */
+export const FLAME_GAP = 8
+/** Filaments that may stand near a flame. PLA softens too soon. */
+export const FLAME_SAFE: Material[] = ['PETG']
+export const freshCandle = (insert: Insert = 'votive', flame = true): Candle => ({ insert, flame: flame && INSERTS[insert].flame, seat: insert !== 'taper' && flame && INSERTS[insert].flame, width: INSERTS[insert].width, height: INSERTS[insert].height })
+
 /** Which groups of base shapes each section offers. */
 const IN_SECTION: Record<Section, string[]> = {
   vase: ['Vases', 'Seen from above', 'Towers', 'Necks and legs'], planter: ['Pots and bowls', 'Seen from above', 'Necks and legs'], bowl: ['Pots and bowls'],
-  trophy: ['Trophy columns', 'Trophy cups and waists', 'Trophy spires', 'Towers'], lamp: ['Lamps and figures', 'Vases'], candle: ['Pots and bowls', 'Vases'],
+  trophy: ['Trophy columns', 'Trophy cups and waists', 'Trophy spires', 'Towers'], lamp: ['Lamps and figures', 'Vases'], candle: ['Candle holders', 'Pots and bowls', 'Vases'],
 }
 export const shapeGroups = (s: Section) => SHAPE_GROUPS.filter(g => IN_SECTION[s].includes(g.label))
 /** The section a base shape belongs to first. */
 export function sectionOf(preset: string): Section {
   if (['bowl', 'dish', 'saucer', 'pebble', 'blossom'].includes(preset)) return 'bowl'
   const g = SHAPE_GROUPS.find(g => (g.items as readonly string[]).includes(preset))?.label ?? ''
-  return g.startsWith('Trophy') ? 'trophy' : g === 'Pots and bowls' ? 'planter' : g === 'Lamps and figures' ? 'lamp' : 'vase'
+  return g.startsWith('Trophy') ? 'trophy' : g === 'Candle holders' ? 'candle' : g === 'Pots and bowls' ? 'planter' : g === 'Lamps and figures' ? 'lamp' : 'vase'
 }
 /** The same for raised patterns. */
 export const PUFF_GROUPS = [

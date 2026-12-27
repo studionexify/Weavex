@@ -1,4 +1,4 @@
-import { type Design, type FromType, type Part, type Picture, type PlaqueForm, type StitchType, type Trophy, OLD_PATTERNS, OLD_STITCHES, PAINT, PATTERNS, PUFFS, SECTIONS, STITCHES, clamp, defaultDesign, freshTrophy } from './design.ts'
+import { type Candle, type Design, type FromType, type Insert, type Part, type Picture, type PlaqueForm, type StitchType, type Trophy, OLD_PATTERNS, OLD_STITCHES, PAINT, PATTERNS, PUFFS, SECTIONS, STITCHES, INSERTS, clamp, defaultDesign, freshCandle, freshTrophy } from './design.ts'
 import { PARTS } from './parts.ts'
 import { PRINTERS, heat } from './printers.ts'
 import { md5 } from '../md5.ts'
@@ -60,6 +60,7 @@ export function fromJSON(raw: any): Design {
   S.puffPic = picture(raw.shape.puffPic)
   S.trophy = trophyOf(raw.shape.trophy); S.win = null
   if (SECTIONS.some(x => x.id === raw.section)) d.section = raw.section
+  d.candle = candleOf(raw.candle)
   d.stitch.count = clamp(Math.round(d.stitch.count), 6, 400); d.stitch.every = clamp(Math.round(d.stitch.every), 1, 12); d.stitch.tall = clamp(Math.round(d.stitch.tall), 1, 20)
   d.stitch.extra = clamp(d.stitch.extra, 0, 1.5)
   d.stitch.sides = clamp(d.stitch.sides, 0, 1); d.stitch.sway = clamp(d.stitch.sway, -12, 12); d.stitch.swayCount = clamp(d.stitch.swayCount, 0.5, 6); S.sideFade = clamp(S.sideFade, -1, 1)
@@ -109,6 +110,12 @@ export function fromJSON(raw: any): Design {
   d.pattern.paint = unpack(raw.pattern?.paint, PAINT * PAINT)
   d.pattern.image = picture(raw.pattern?.image)
   return d
+}
+
+function candleOf(c: any): Candle | null {
+  if (!c || typeof c !== 'object' || !Object.hasOwn(INSERTS, c.insert)) return null
+  const f = freshCandle(c.insert), n = (k: 'width' | 'height', a: number, b: number) => (typeof c[k] === 'number' && Number.isFinite(c[k]) ? clamp(c[k], a, b) : f[k])
+  return { insert: c.insert, flame: c.flame === true && INSERTS[c.insert as Insert].flame, seat: c.seat === true && c.insert !== 'taper', width: n('width', 10, 250), height: n('height', 0, 400) }
 }
 
 const FORMS: PlaqueForm[] = ['rect', 'rounded', 'oval', 'arch', 'shield', 'cut']

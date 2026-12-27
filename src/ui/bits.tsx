@@ -1,4 +1,4 @@
-import { type PointerEvent, type ReactNode, memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type PointerEvent, type ReactNode, createContext, memo, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { type Design, type Pattern, type PatternType, type PuffType, type Shape, type StitchType, MOTIONS, PATTERNS, PUFFS, clamp, defaultDesign, presetShape } from '../engine/design.ts'
 import { PARTS, type PartKind } from '../engine/parts.ts'
 import { type Steady, bunchAt, forkAt, swayAt } from '../engine/motion.ts'
@@ -15,7 +15,7 @@ const ICONS = {
   colour: 'M16 4c6 7 9 11 9 15a9 9 0 0 1-18 0c0-4 3-8 9-15z', layers: 'M16 4l12 6-12 6L4 10zM4 16l12 6 12-6M4 22l12 6 12-6', print: 'M6 27V5h20v22M3 27h26M13 5v5l3 3 3-3V5M11 27v-8h10v8',
   undo: 'M12 8 6 14l6 6M7 14h12a7 7 0 0 1 0 12h-4', redo: 'm20 8 6 6-6 6M25 14H13a7 7 0 0 0 0 12h4', dice: 'M7 7h18v18H7zM12 12h.1M20 12h.1M16 16h.1M12 20h.1M20 20h.1', dots: 'M8 16h.1M16 16h.1M24 16h.1', play: 'M11 7v18l14-9z', pause: 'M12 8v16M20 8v16',
   reset: 'M8 10a10 10 0 1 1-2 6M8 4v6h6', close: 'M9 9l14 14M23 9 9 23', down: 'm10 13 6 6 6-6', plus: 'M16 7v18M7 16h18', bin: 'M7 10h18M13 10V6h6v4M9 10l1 16h12l1-16', save: 'M16 5v14M10 14l6 6 6-6M6 27h20', open: 'M4 25V8h8l3 4h13v13z',
-  design: 'M5 5h9v9H5zM18 5h9v9h-9zM5 18h9v9H5zM18 18h9v9h-9z', horn: 'M8 27C6 14 12 6 25 4c-6 5-4 14-5 23z', copy: 'M6 6h14v14H6zM12 20v6h14V12h-6',
+  grow: 'M18 5h9v9M27 5l-9 9M14 27H5v-9M5 27l9-9', design: 'M5 5h9v9H5zM18 5h9v9h-9zM5 18h9v9H5zM18 18h9v9h-9z', horn: 'M8 27C6 14 12 6 25 4c-6 5-4 14-5 23z', copy: 'M6 6h14v14H6zM12 20v6h14V12h-6',
   ready: 'M16 4l3.500 8.500L28 16l-8.500 3.500L16 28l-3.500-8.500L4 16l8.500-3.500z', size: 'M16 4v24M11 9l5-5 5 5M11 23l5 5 5-5', loops: 'M16 5a11 11 0 1 0 .1 0M16 11a5 5 0 1 0 .1 0', raised: 'M11 7a5 5 0 1 0 .1 0M21 15a5 5 0 1 0 .1 0', pen: 'M6 26l2-7L21 6l5 5-13 13z', curve: 'M8 27C8 16 24 16 24 5',
   above: 'M16 16c-8-3-6-11 0-11s8 8 0 11c8-3 11 3 8 8s-8 1-8-8c0 9-5 13-8 8s0-11 8-8', ribs: 'M8 6v20M16 6v20M24 6v20', move: 'M4 20c4-12 8 5 12-5 2-5 6-5 11-4M22 6l5 5-5 5', necks: 'M8 5v6l8 6 8-6V5M16 17v10', legs: 'M8 27v-6l8-6 8 6v6M16 15V5',
   glass: 'M8 5h16l-2 22H10zM9 13h14', form: 'M4 23h5c0-16 14-16 14 0h5', vary: 'M6 26V15M12 26V6M18 26V18M24 26V9', wave: 'M4 16c4-10 8-10 12 0s8 10 12 0', rhythm: 'M6 8h20M6 14h9M6 20h20M6 26h9', heart: 'M16 26C6 18 5 13 7 9c3-4 8-2 9 2 1-4 6-6 9-2 2 4 1 9-9 17z', word: 'M8 8h16M16 8v17',
@@ -50,7 +50,8 @@ export function Dye({ label, value, onChange, className = 'dye', children }: { l
   useLayoutEffect(() => { // under the button, or above it where there is no room
     if (!open) return
     const a = from.current!.getBoundingClientRect(), b = box.current!, w = b.offsetWidth, h = b.offsetHeight
-    b.style.left = `${clamp(a.left, 8, Math.max(8, innerWidth - w - 8))}px`; b.style.top = `${a.bottom + 6 + h < innerHeight ? a.bottom + 6 : Math.max(8, a.top - h - 6)}px`
+    const z = (b as any).currentCSSZoom ?? 1, W = innerWidth / z, H = innerHeight / z // the box is drawn at the size of the interface
+    b.style.left = `${clamp(a.left / z, 8, Math.max(8, W - w - 8))}px`; b.style.top = `${a.bottom / z + 6 + h < H ? a.bottom / z + 6 : Math.max(8, a.top / z - h - 6)}px`
   }, [open])
   const Dropper = (window as any).EyeDropper
   return <><button ref={from} type="button" className={className} style={{ '--c': value } as any} aria-label={label} title={value.toUpperCase()} popoverTarget={id}>{children}</button>
@@ -95,73 +96,98 @@ export function Slider({ label, value, min, max, step = 1, unit = '', scale = 1,
 export function Choice<T extends string>({ label, options, value, onPick }: {
   label: string; options: { id: T; label: string; art?: ReactNode; note?: string }[]; value: T | null; onPick: (v: T) => void
 }) {
-  const [all, setAll] = useState(false), many = !!options[0]?.art && options.length > 8
-  const first = options.slice(0, 7), mine = options.find(o => o.id === value)
-  const shown = all || !many ? options : [...first, mine && !first.includes(mine) ? mine : options[7]]
   return (
-    <div className={`choice ${options[0]?.note ? 'list' : options[0]?.art ? 'art' : ''}`} role="group" aria-label={label}>
-      {shown.map(o => <button key={o.id} title={o.note} aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.art}<span>{o.label}</span></button>)}
-      {many && <button className="all" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${options.length}`}</button>}
+    <div className={`choice ${options[0]?.art ? 'art' : ''}`} role="group" aria-label={label}>
+      {options.map(o => <button key={o.id} title={o.note} aria-pressed={o.id === value} onClick={() => onPick(o.id)}>{o.art}<span>{o.label}</span></button>)}
     </div>
   )
 }
 
-/** A big library in named groups. Only the open group is drawn, and it starts on the one in use. The search looks through all of them. */
-export function Gallery<T extends string>({ label, groups, value, options, onPick, words, find: open0 = false, big = false }: {
+interface Way { label: string; back: () => void }
+/** The pages around: turn goes to the one that holds this, or to the first. top puts a way back in their first row, and returns how to take it out. */
+const Around = createContext<{ turn: (to?: Element | null) => void; top: (w: Way) => () => void }>({ turn: () => {}, top: () => () => {} })
+const GAP = 20
+/** Nothing in the panel scrolls: what does not fit in its height goes on to a next page, set as columns next to each other of which one shows. */
+export function Pages({ lead, edge, end, children }: { /** Stands before the page buttons. */ lead?: ReactNode; /** Goes on past the last page, or back before the first. */ edge?: (way: 1 | -1) => void; /** Starts on the last page. */ end?: boolean; children: ReactNode }) {
+  const flow = useRef<HTMLDivElement>(null), [at, setAt] = useState(0), [of, setOf] = useState(1), [ways, setWays] = useState<Way[]>([]), last = useRef(0)
+  const step = () => flow.current!.clientWidth - 6 + GAP, count = () => Math.max(1, Math.round((flow.current!.scrollWidth - 6 + GAP) / step()))
+  const go = (n: number) => { const e = flow.current!, k = clamp(n, 0, count() - 1); e.scrollLeft = k * step(); setAt(k) }
+  const turn = (to?: Element | null) => { const e = flow.current!; setOf(count()); go(to ? Math.floor((to.getBoundingClientRect().left - e.getBoundingClientRect().left + 2) / (e.getBoundingClientRect().width || 1) + e.scrollLeft / step() + 0.01) : 0) }
+  const [around] = useState(() => ({ turn, top: (w: Way) => { setWays(l => [...l, w]); return () => setWays(l => l.filter(x => x !== w)) } })), way = ways[ways.length - 1], first = way ? <Back onClick={way.back}>{way.label}</Back> : lead
+  useLayoutEffect(() => {
+    const e = flow.current!; let now = 0
+    if (end) { setOf(count()); go(99) } else turn(e.querySelector('.tiles [data-here]') ?? e.querySelector('.tiles [aria-pressed=true]'))
+    const look = () => { setOf(count()); go(Math.round(e.scrollLeft / step())) }
+    const size = new ResizeObserver(() => { cancelAnimationFrame(now); now = requestAnimationFrame(look) }), more = new MutationObserver(look)
+    size.observe(e); more.observe(e, { childList: true, subtree: true }); return () => { size.disconnect(); more.disconnect(); cancelAnimationFrame(now) }
+  }, [])
+  const by = (way: 1 | -1) => (at + way < 0 || at + way >= of ? edge?.(way) : go(at + way))
+  return <div className="pages">
+    {(first || of > 1) && <div className="bar">{first ?? <i />}{(of > 1 || edge) && <div className="pager" role="group" aria-label="Pages">
+      <button aria-label="Previous page" disabled={!edge && !at} onClick={() => by(-1)}><Icon name="down" /></button><output>{at + 1}/{of}</output><button aria-label="Next page" disabled={!edge && at === of - 1} onClick={() => by(1)}><Icon name="down" /></button></div>}</div>}
+    <Around.Provider value={around}><div ref={flow} className="flow" onWheel={e => { if (Math.abs(e.deltaY) > 8 && e.timeStamp - last.current > 300) { last.current = e.timeStamp; by(e.deltaY > 0 ? 1 : -1) } }}
+      onScroll={e => { const k = Math.round(e.currentTarget.scrollLeft / step()); if (k !== at) go(k) }}>{children}</div></Around.Provider>
+  </div>
+}
+export const Back = ({ children, onClick }: { children: ReactNode; onClick: () => void }) => <button className="back" onClick={onClick}><Icon name="down" />{children}</button>
+
+/** A big library in named groups, a page at a time. The arrows lead on into the next group, the search looks through all of them, and Adjust opens the settings of the one in use. */
+export function Gallery<T extends string>({ label, groups, value, options, onPick, words, find = false, big = false, adjust, foot }: {
   label: string; groups: readonly { label: string; items: readonly T[] }[]; value: T | null
   options: (id: T) => { label: string; art?: ReactNode }; onPick: (v: T) => void
   /** More words that should find this one, besides its name and its group. */ words?: (id: T) => string
-  /** Starts with the search box on show. */ find?: boolean; /** Two large pictures in a row. */ big?: boolean
+  /** The search box always shows, where there is room. */ find?: boolean; /** Two large pictures in a row. */ big?: boolean
+  /** Settings of the one in use. */ adjust?: (close: () => void) => ReactNode; /** Beside the Adjust button. */ foot?: ReactNode
 }) {
-  const mine = groups.findIndex(g => value !== null && g.items.includes(value)), [open, setOpen] = useState(Math.max(0, mine)), [ask, setAsk] = useState<string | null>(open0 ? '' : null), [most, setMost] = useState(24), [wide, setWide] = useState(false), strip = useRef<HTMLDivElement>(null)
-  const size = groups.reduce((n, g) => n + g.items.length, 0), last = useRef(value), box = useRef<HTMLInputElement>(null)
-  if (last.current !== value) { last.current = value; if (mine >= 0 && mine !== open) setOpen(mine) }
+  const mine = groups.findIndex(g => value !== null && g.items.includes(value)), [picked, setOpen] = useState(Math.max(0, mine)), [ask, setAsk] = useState<string | null>(null), [list, setList] = useState(false), [end, setEnd] = useState(false), [full, setFull] = useState(false), [here, setHere] = useState<T | null>(null), [tune, setTune] = useState(false)
+  const size = groups.reduce((n, g) => n + g.items.length, 0), last = useRef(value), box = useRef<HTMLInputElement>(null), always = find && !matchMedia('(max-width:760px)').matches
   // the groups on offer can change under it, as when another section is picked
-  const at = open < groups.length ? open : Math.max(0, mine)
-  const tile = (id: T) => { const o = options(id); return <button key={id} aria-pressed={id === value} onClick={() => onPick(id)}>{o.art}<span>{o.label}</span></button> }
+  const open = picked < groups.length ? picked : Math.max(0, mine)
+  if (last.current !== value) { last.current = value; if (mine >= 0 && mine !== open) { setOpen(mine); setEnd(false) } }
+  const tile = (id: T) => { const o = options(id); return <button key={id} aria-pressed={id === value} data-here={full && id === here || undefined} onClick={() => { onPick(id); setFull(false) }}>{o.art}<span>{o.label}</span></button> }
   const hits = ask?.trim() ? search(ask, groups.flatMap(g => g.items.map(id => ({ id, name: options(id).label, more: `${g.label} ${words?.(id) ?? ''}` })))) : null
-  useLayoutEffect(() => { const e = strip.current, b = e?.children[open] as HTMLElement | undefined; if (e && b) e.scrollLeft = b.offsetLeft - 48 }, [open, wide, ask === null])
+  const shut = () => { setAsk(null); if (always) box.current?.focus() }, flip = (way: 1 | -1) => { setEnd(way < 0); setOpen((open + way + groups.length) % groups.length) }
+  const field = <div className="find"><Icon name="find" /><input ref={box} type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder={`Search ${size} ${label.toLowerCase()}`} value={ask ?? ''} autoFocus={!always} autoComplete="off" enterKeyHint="search"
+    onChange={e => { setAsk(e.target.value); setList(false) }} onKeyDown={e => { if (e.key === 'Escape') shut(); if (e.key === 'Enter') e.currentTarget.blur() }} />
+    {ask !== null && <button aria-label="Clear search" onClick={shut}><Icon name="close" /></button>}</div>
   if (!groups.length) return null
-  const shut = () => { if (open0) { setAsk(''); box.current?.focus() } else setAsk(null) }
+  if (tune && adjust) return <Pages key="tune" lead={<Back onClick={() => setTune(false)}>{label}</Back>}>{adjust(() => setTune(false))}</Pages>
   return (
-    <div className={`gallery ${big ? 'big' : ''}`}>
-      {ask !== null && <div className="find"><Icon name="find" /><input ref={box} type="search" aria-label={`Search ${label.toLowerCase()}`} placeholder={`Search ${size} ${label.toLowerCase()}`} value={ask} autoFocus={!open0} autoComplete="off" enterKeyHint="search"
-        onChange={e => { setAsk(e.target.value); setMost(24) }} onKeyDown={e => { if (e.key === 'Escape') shut(); if (e.key === 'Enter') e.currentTarget.blur() }} />
-        {(ask || !open0) && <button aria-label={ask ? 'Clear search' : 'Close search'} onClick={() => (ask ? (setAsk(''), box.current?.focus()) : shut())}><Icon name="close" /></button>}</div>}
-      {hits ? <>
-        <p role="status">{hits.length ? `${hits.length} found` : 'Nothing found'}</p>
-        <div className="choice art" key="found" role="group" aria-label={`${label} found`}>{hits.slice(0, most).map(x => tile(x.id))}
-          {hits.length > most && <button className="all" onClick={() => setMost(most + 24)}>Show more</button>}</div></> : <>
-        <div className="groups"><div ref={strip} className={`chips ${wide ? 'wide' : ''}`} role="group" aria-label={`${label}, group`}>{groups.map((g, i) => <button key={g.label} aria-pressed={i === at} onClick={() => { setOpen(i); setWide(false) }}>{g.label}<small>{g.items.length}</small></button>)}</div>
-          {groups.length > 2 && <button aria-label={wide ? 'Fold the groups' : 'All groups'} title={wide ? 'Fold the groups' : 'All groups'} aria-expanded={wide} onClick={() => setWide(!wide)}><Icon name="down" /></button>}
-          {ask === null && size > 40 && <button className="seek" aria-label={`Search ${label.toLowerCase()}`} title="Search" onClick={() => setAsk('')}><Icon name="find" /></button>}</div>
-        <div className="choice art" key={at} role="group" aria-label={label}>{groups[at].items.map(tile)}</div></>}
+    <div className={`gallery ${big ? 'big' : ''} ${full ? 'full' : ''}`}>
+      {always && field}
+      <Pages key={`${hits ? `found ${ask}` : list ? 'groups' : full ? here : open} ${full}`} end={end && !hits && !list} edge={hits || list || full || groups.length < 2 ? undefined : flip} lead={<>
+        {ask !== null && !always ? field : <>{groups.length > 1 ? <button className="group" aria-expanded={list} title="Groups" onClick={() => { setList(!list); setAsk(null) }}><span>{hits ? `${hits.length} found` : full ? `All ${size} ${label.toLowerCase()}` : groups[open].label}</span><Icon name="down" /></button> : <b className="group">{hits ? `${hits.length} found` : `${size} ${label.toLowerCase()}`}</b>}
+          {!always && size > 24 && <button className="only" aria-label={`Search ${label.toLowerCase()}`} title="Search" onClick={() => setAsk('')}><Icon name="find" /></button>}</>}
+        {size > 12 && <button className="only grow" aria-label={full ? 'Smaller' : 'Full screen'} title={full ? 'Smaller' : 'Full screen'} aria-pressed={full} onClick={() => { setHere(null); setFull(!full) }}><Icon name={full ? 'close' : 'grow'} /></button>}</>}>
+        {hits ? hits.length ? <div className="choice art tiles" role="group" aria-label={`${label} found`}>{hits.slice(0, 60).map(x => tile(x.id))}</div> : <p role="status">Nothing found</p>
+          : list ? <div className="grouplist" role="group" aria-label={`${label}, group`}>{groups.map((g, i) => <button key={g.label} aria-pressed={i === open} onClick={() => { setHere(g.items[0]); setOpen(i); setEnd(false); setList(false) }}>{g.label}<small>{g.items.length}</small></button>)}</div>
+          : <div className="choice art tiles" role="group" aria-label={label}>{(full ? groups.flatMap(g => g.items) : groups[open].items).map(tile)}</div>}
+      </Pages>
+      {(adjust || foot) && <div className="foot">{adjust && <button className="soft" onClick={() => { setTune(true); setFull(false) }}><Icon name="tune" />Adjust{value && mine >= 0 ? ` ${options(value).label}` : ''}</button>}{foot}</div>}
     </div>
   )
 }
 
 const drawn = new Map<string, { tint: string; art: HTMLCanvasElement }>()
-/** The picture of a ready design. Painted once, when there is a free moment, and the last 80 are kept: a phone cannot hold them all. */
+/** The picture of a ready design. Painted when its page is on show and there is a free moment. The last 80 are kept, and a picture on another page gives its memory back: a phone cannot hold them all. */
 export const Thumb = memo(({ id, tint, make }: { id: string; /** The colours it wears. It is painted again when they change. */ tint: string; make: () => Design }) => {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
-    const show = () => { let c = drawn.get(id); if (c?.tint !== tint) { drawn.delete(id); drawn.set(id, c = { tint, art: paintThumb(make()) }); if (drawn.size > 80) drawn.delete(drawn.keys().next().value!) } const g = ref.current?.getContext('2d'); g?.clearRect(0, 0, TW, TH); g?.drawImage(c!.art, 0, 0) }
-    if (drawn.get(id)?.tint === tint) show(); else return later(show)
+    const el = ref.current!; let stop = () => {}
+    const show = () => { let c = drawn.get(id); if (c?.tint !== tint) { drawn.delete(id); drawn.set(id, c = { tint, art: paintThumb(make()) }); if (drawn.size > 80) drawn.delete(drawn.keys().next().value!) } el.width = TW; el.height = TH; el.getContext('2d')!.drawImage(c!.art, 0, 0) }
+    const seen = new IntersectionObserver(l => { stop(); if (!l[l.length - 1].isIntersecting) el.width = el.height = 0; else if (drawn.get(id)?.tint === tint) show(); else stop = later(show) })
+    seen.observe(el); return () => { stop(); seen.disconnect() }
   }, [id, tint])
-  return <canvas ref={ref} width={TW} height={TH} aria-hidden="true" />
+  return <canvas ref={ref} width={0} height={0} aria-hidden="true" />
 }, (a, b) => a.id === b.id && a.tint === b.tint)
 
-const unfolded = new Set<string>()
-/** Fine-tuning stays behind one small button until asked for, then only one row opens at a time. Rows in use show on the button. Hints wait in the tooltip. */
-export function More({ label = 'More settings', groups }: { label?: string; groups: { id: string; icon: IconName; label: string; hint: string; now?: string; body: ReactNode }[] }) {
-  const me = groups.map(g => g.id).join(), [open, setOpen] = useState<string | null>(null), [all, setAll] = useState(unfolded.has(me)), on = groups.filter(g => g.now), one = groups.length === 1
-  return <div className="extra">
-    {!one && <button className="fine" aria-expanded={all} onClick={() => { all ? unfolded.delete(me) : unfolded.add(me); setAll(!all) }}><Icon name="tune" /><span>{label}{!!on.length && <small>{on.map(g => g.label).join(', ')}</small>}</span><Icon name="down" /></button>}
-    {(all || one) && <ul className="more">{groups.map(g => <li key={g.id}>
-      <button title={g.hint} aria-expanded={g.id === open} onClick={() => setOpen(g.id === open ? null : g.id)}><Icon name={g.icon} /><span>{g.label}</span>{g.now && <b>{g.now}</b>}<Icon name="down" /></button>
-      {g.id === open && <div className="fold">{g.body}</div>}</li>)}</ul>}</div>
+/** Fine-tuning: one tile for each set of settings. An open one takes the place of everything around it, with a way back. What is in use shows on its tile. */
+export function More({ groups }: { groups: { id: string; icon: IconName; label: string; hint: string; now?: string; body: ReactNode }[] }) {
+  const [open, setOpen] = useState(''), g = groups.find(x => x.id === open), box = useRef<HTMLDivElement>(null), { turn, top } = useContext(Around), was = useRef('')
+  useLayoutEffect(() => { if (open !== was.current) { turn(open ? null : box.current!.querySelector(`[data-id=${was.current}]`)); was.current = open } if (g) return top({ label: g.label, back: () => setOpen('') }) }, [open])
+  return <div ref={box} className={g ? 'opened' : 'more'}>{g ? <div className="fold">{g.body}</div>
+    : groups.map(g => <button key={g.id} data-id={g.id} title={g.hint} className={g.now ? 'used' : ''} onClick={() => setOpen(g.id)}><Icon name={g.icon} /><span>{g.label}</span>{g.now && <small>{g.now}</small>}</button>)}</div>
 }
-
 export const Toggle = ({ label, note, on, onChange }: { label: string; note?: string; on: boolean; onChange: (v: boolean) => void }) => (
   <label className="toggle" title={note}><span>{label}</span><input type="checkbox" role="switch" checked={on} onChange={e => onChange(e.target.checked)} /><i /></label>
 )

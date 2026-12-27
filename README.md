@@ -43,6 +43,7 @@ The start, colour-change and end G-code in `src/machines` is taken from cubes sl
 - `src/engine/purge.ts` primes 20 mm³ of each new colour (the slicers' default is 45; the owner can set 10 to 60 per printer) on a small tower: the priming lines, then the wall, a sparse fill on layers without a change, and no tower above the last change. A 6 mm brim, three solid layers and four feet as wide as a slicer's tower hold it to the bed; the feet run out towards the top. The flush for each pair of colours follows the slicers' own matrix. Only printers that change colour by themselves get a tower.
 - `gcode.ts` wipes 2 mm back along the wall while it pulls the filament in, then lifts 0.4 mm, before every move across open air. Necks and legs are printed there and back, so the gap is crossed once a layer.
 - `src/library.ts` keeps "My designs". In the artifact they are stored privately for each person (`db` and `user` capabilities), elsewhere in the browser.
+- `src/hub.ts` talks to the Klipper printers (Moonraker) from the installed Windows app, with `curl.exe`. `src/link.ts` carries prints, orders, status and camera pictures between that computer and any other device through the person's private storage. Printer addresses stay on that computer. A print order over 10 minutes old is sent but not started.
 - Saved files are named `<design>-<printer>-<code>`. The code comes from every setting, so different designs never share a file name. It is also in the G-code header.
 
 ## Support free

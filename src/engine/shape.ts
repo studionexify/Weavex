@@ -1,4 +1,4 @@
-import { type FromType, type Shape, clamp, hash, lerp, smooth } from './design.ts'
+import { type FromType, type PlaqueForm, type Shape, clamp, hash, lerp, smooth } from './design.ts'
 import { isRaised, relief } from './relief.ts'
 
 const TAU = Math.PI * 2
@@ -13,12 +13,29 @@ function curve(p: number[], t: number) {
 }
 const bump = (x: number, w: number) => Math.exp(-(x * x) / (w * w))
 
+/** For height t of this piece: height 0..1 of the whole piece it is cut from, and mm up the whole piece. */
+export function frame(s: Shape, t: number) {
+  const w = s.win
+  if (!w) return { T: t, z: t * s.height, H: s.height }
+  const z = w.flip ? w.to * w.whole - t * s.height : w.from * w.whole + t * s.height
+  return { T: Math.min(1, z / w.whole), z, H: w.whole }
+}
+const wholes = new WeakMap<Shape, Shape>()
+/** The whole piece a cut one comes from. */
+export function wholeOf(s: Shape) {
+  if (!s.win) return s
+  let w = wholes.get(s); if (!w) wholes.set(s, w = { ...s, win: null, height: s.win.whole })
+  return w
+}
+
 /** Radius in mm at height t (0..1), before the cross-section is applied. */
 export function profile(s: Shape, t: number) {
+  t = frame(s, t).T
   let k = curve(s.pts, t) * (1 + (s.foot - 1) * (1 - t) ** 2 + (s.top - 1) * t * t)
   k += s.belly * bump(t - s.bellyPos, 0.25) - s.neck * bump(t - s.neckPos, 0.16) + s.flare * smooth(0.72, 1, t) ** 1.5
   if (s.bulges) k += s.bulgeDepth * (0.5 - 0.5 * Math.cos(TAU * s.bulges * t)) - s.bulgeDepth / 2
-  return Math.max(6, (k * s.width) / 2)
+  // a trophy never narrows to a weak point
+  return Math.max(s.trophy ? 12 : 6, (k * s.width) / 2)
 }
 
 /** How much of something is there at height t: f = 1 only at the top, -1 only at the foot, 0 everywhere. */
@@ -72,19 +89,30 @@ function section(s: Shape, a: number, t: number) {
  * Closed outlines (x,y pairs) at height t. Splits use Cassini ovals: one curve family that runs
  * from a circle through a clover to n separate ovals, so necks and legs separate smoothly.
  */
-export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
+const turnAt = (s: Shape, T: number) => ((s.twist * T + s.swing * Math.sin(TAU * s.swingCount * T)) * Math.PI) / 180
+/** The middle of the outline at height T of the whole piece and z mm up it: lean, bend and sway move it. */
+export const middle = (s: Shape, T: number, z: number) => s.lean * z + s.bend * T * T * s.width + s.sway * s.width * Math.sin(TAU * T) * smooth(0, 0.3, T)
+
+export function outlines(s: Shape, t: number, least = 180, bare = false): Float32Array[] {
+  const all = shaped(s, t, least)
+  if (bare || !(s.trophy?.plaque || s.win)) return all
+  const { T, z } = frame(s, t), cx = middle(s, T, z)
+  for (const o of all) { face(s, o, z, cx); plug(s, o, z, cx); if (s.win?.flip) for (let i = 1; i < o.length; i += 2) o[i] = -o[i] }
+  return all
+}
+
+function shaped(s: Shape, t: number, least: number): Float32Array[] {
   const puffs = isRaised(s)
-  const detail = Math.max(least, s.ribs * 10, s.lobes * 12, s.from === 'round' ? 0 : 240, puffs ? Math.min(360, least * 2) : 0)
-  const z = t * s.height, r0 = profile(s, t)
-  const turn = ((s.twist * t + s.swing * Math.sin(TAU * s.swingCount * t)) * Math.PI) / 180
-  const cx = s.lean * z + s.bend * t * t * s.width + s.sway * s.width * Math.sin(TAU * t) * smooth(0, 0.3, t)
+  const detail = Math.max(least, s.ribs * 10, s.lobes * 12, s.from === 'round' ? 0 : 240, puffs ? Math.min(360, least * 2) : 0, s.trophy?.plaque ? 360 : 0)
+  const r0 = profile(s, t), { T, z, H } = frame(s, t)
+  const turn = turnAt(s, T), cx = middle(s, T, z)
   let n = 1, gap = 0, o = r0 // gap > 0: inner edge of separate ovals; gap < 0: depth left in the valley
-  const legZ = s.legAt * s.height, neckZ = s.neckAt * s.height
+  const legZ = s.legAt * H, neckZ = s.neckAt * H
   const useLegs = s.legs > 1 && (s.necks < 2 || z < (legZ + neckZ) / 2)
   if (useLegs || s.necks > 1) {
     n = useLegs ? s.legs : s.necks
     const d = useLegs ? legZ - z : z - neckZ
-    o += (useLegs ? s.legSpread : s.neckSpread) * s.width * 0.5 * smooth(0, 1, d / (0.35 * s.height))
+    o += (useLegs ? s.legSpread : s.neckSpread) * s.width * 0.5 * smooth(0, 1, d / (0.35 * H))
     const thick = useLegs ? s.legThick : s.neckThick
     gap = Math.min(d * SPLIT_SLOPE, o * (1 - thick))
   }
@@ -92,7 +120,7 @@ export function outlines(s: Shape, t: number, least = 180): Float32Array[] {
   const crowd = (w: number) => w + 0.42 * Math.sin(2 * w)
   const put = (out: Float32Array, i: number, a: number, r: number) => {
     // raised forms fade towards the middle, so necks and legs do not run into each other
-    const q = r * section(s, a, t) + (puffs ? relief(s, a, t) * Math.min(1, r / o) ** 2 : 0), b = a + turn
+    const q = r * section(s, a, T) + (puffs ? relief(s, a, t) * Math.min(1, r / o) ** 2 * plain(s, a, t) : 0), b = a + turn
     const x = q * Math.cos(a) * (1 + s.oval), y = q * Math.sin(a) * (1 - s.oval)
     const c = Math.cos(b - a), e = Math.sin(b - a)
     out[2 * i] = cx + x * c - y * e
@@ -153,4 +181,117 @@ export function steepest(s: Shape, step = 1) {
     prev = now
   }
   return { angle: (Math.atan(worst / step) * 180) / Math.PI, at }
+}
+
+/** How far a flat face may lean back out above and below the plaque, mm per mm: about 40 degrees, so every layer rests on the one below. */
+const SLOPE = 0.85
+/** Plain wall round the plaque, mm, past the slope of its pocket. */
+const edgeOf = (thick: number) => thick / SLOPE + 3
+
+/** The plaque outline, centred, x across and y up, in mm. Rounded where a nozzle can follow it. */
+export function plaqueOutline(form: PlaqueForm, w: number, h: number): [number, number][] {
+  const a = w / 2, b = h / 2, arc = (cx: number, cy: number, rx: number, ry: number, from: number, to: number, n = 16) =>
+    Array.from({ length: n + 1 }, (_, i) => { const t = from + ((to - from) * i) / n; return [cx + rx * Math.cos(t), cy + ry * Math.sin(t)] as [number, number] })
+  const P = Math.PI
+  switch (form) {
+    case 'rect': return [[-a, -b], [a, -b], [a, b], [-a, b]]
+    case 'oval': return arc(0, 0, a, b, 0, 2 * P, 72).slice(0, -1)
+    case 'arch': { const r = Math.min(a, b); return [[-a, -b], [a, -b], ...arc(0, b - r, a, r, 0, P, 32)] }
+    case 'shield': { const r = Math.min(a, b) * 0.25; return [...arc(0, 0, a, b, P, 2 * P, 32), [a, b - r], ...arc(a - r, b - r, r, r, 0, P / 2, 6).slice(1), ...arc(-a + r, b - r, r, r, P / 2, P, 6)] }
+    case 'cut': { const c = Math.min(a, b) * 0.35; return [[-a + c, -b], [a - c, -b], [a, -b + c], [a, b - c], [a - c, b], [-a + c, b], [-a, b - c], [-a, -b + c]] }
+    default: { const r = Math.min(a, b) * 0.3; return [...arc(a - r, -b + r, r, r, -P / 2, 0, 8), ...arc(a - r, b - r, r, r, 0, P / 2, 8), ...arc(-a + r, b - r, r, r, P / 2, P, 8), ...arc(-a + r, -b + r, r, r, P, 1.5 * P, 8)] }
+  }
+}
+const plaques = new Map<string, [number, number][]>()
+/** How far inside the plaque outline, mm; below 0 outside. */
+function inPlaque(form: PlaqueForm, w: number, h: number, x: number, y: number) {
+  const key = `${form} ${w} ${h}`; let p = plaques.get(key)
+  if (!p) { if (plaques.size > 50) plaques.clear(); plaques.set(key, p = plaqueOutline(form, w, h)) }
+  let d = Infinity, inside = false
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [ax, ay] = p[j], [bx, by] = p[i], ex = bx - ax, ey = by - ay, u = clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1), 0, 1)
+    d = Math.min(d, (x - ax - u * ex) ** 2 + (y - ay - u * ey) ** 2)
+    if (by > y !== ay > y && x < ((ax - bx) * (y - by)) / (ay - by) + bx) inside = !inside
+  }
+  return inside ? Math.sqrt(d) : -Math.sqrt(d)
+}
+
+/** Where the plaque faces, radians: its turn counts from the middle of a flat side, as the form has turned at the plaque's height. */
+export function facing(s: Shape) {
+  // 0 faces the viewer, as elements do, on the side, arm or petal nearest to it
+  const front = -0.184 * TAU, n = s.sides >= 3 ? s.sides : s.from === 'cross' ? 4 : s.lobes >= 2 ? s.lobes : 0, w = TAU / Math.max(1, n)
+  const own = turnAt(s, s.trophy!.at) + (s.sides >= 3 ? Math.PI / s.sides : 0)
+  return (s.trophy!.turn * Math.PI) / 180 + (n ? own + w * Math.round((front - own) / w) : front)
+}
+
+const flats = new WeakMap<Shape, number>()
+/** How far out the flat face stands, mm from the middle: as far as it can while staying wide enough for the plaque and its rim at every height. */
+export function flatAt(s: Shape) {
+  s = wholeOf(s)
+  let D = flats.get(s)
+  if (D !== undefined) return D
+  flats.set(s, Infinity) // raised forms ask while it is worked out
+  const P = s.trophy!, f = facing(s), c = Math.cos(f), e = Math.sin(f), band = P.h / 2 + edgeOf(P.thick), want = P.w + 2 * edgeOf(P.thick)
+  D = Infinity
+  for (let q = 0; q <= 8; q++) {
+    const z = P.at * s.height - band + (q / 8) * 2 * band, t = clamp(z / s.height, 0, 1), cx = middle(s, t, t * s.height)
+    const pts: [number, number][] = []
+    for (const o of shaped(s, t, 360)) for (let i = 0; i < o.length; i += 2) { const x = o[i] - cx, y = o[i + 1]; pts.push([x * c + y * e, -x * e + y * c]) }
+    const far = Math.max(...pts.map(p => p[0])), wide = (at: number) => { let lo = Infinity, hi = -Infinity; for (const [d, u] of pts) if (d >= at) { lo = Math.min(lo, u); hi = Math.max(hi, u) } return hi - lo }
+    let lo = 0, hi = far
+    for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (wide(m) >= want) lo = m; else hi = m }
+    // never cut deeper than a third of the way in, so a plaque too wide for the piece cannot weaken it
+    D = Math.min(D, Math.max(lo, far * 0.66))
+  }
+  flats.set(s, D)
+  return D
+}
+
+/** Cuts the flat face and the plaque pocket into one outline at mm z up the whole piece. */
+function face(s: Shape, o: Float32Array, z: number, cx: number) {
+  const P = s.trophy
+  if (!P?.plaque) return
+  const H = s.win?.whole ?? s.height, v = z - P.at * H, band = P.h / 2 + edgeOf(P.thick)
+  if (Math.abs(v) > band + s.width / SLOPE) return
+  const f = facing(s), c = Math.cos(f), e = Math.sin(f), D = P.flat ? flatAt(s) : Infinity, reach = P.thick / SLOPE
+  for (let i = 0; i < o.length; i += 2) {
+    let x = o[i] - cx, y = o[i + 1], d = x * c + y * e
+    if (d <= 0) continue
+    const u = -x * e + y * c, L = D + Math.max(0, Math.abs(v) - band) * SLOPE
+    if (d > L) { x += (L - d) * c; y += (L - d) * e; d = L }
+    const across = P.flat ? u : Math.atan2(u, d) * Math.hypot(u, d)
+    if (Math.abs(across) < P.w / 2 + reach && Math.abs(v) < P.h / 2 + reach) {
+      // the pocket is full depth right to the plaque edge, then slopes up, so the plaque sits flush
+      const k = clamp((inPlaque(P.form, P.w, P.h, across, v) + reach) / reach, 0, 1) * P.thick
+      if (k > 0) { if (P.flat) { x -= k * c; y -= k * e } else { const r = Math.hypot(x, y), m = (r - k) / r; x *= m; y *= m } }
+    }
+    o[i] = x + cx; o[i + 1] = y
+  }
+}
+
+/** The top of a piece whose top prints by itself narrows to a round plug, which the top slides over. */
+function plug(s: Shape, o: Float32Array, z: number, cx: number) {
+  const w = s.win
+  if (!w || w.flip || !w.plug) return
+  const k = clamp((z - (w.to * w.whole - w.ramp)) / w.ramp, 0, 1)
+  if (!k) return
+  for (let i = 0; i < o.length; i += 2) {
+    const x = o[i] - cx, y = o[i + 1], a = Math.atan2(y, x)
+    o[i] = cx + lerp(x, w.rs * Math.cos(a), k); o[i + 1] = lerp(y, w.rs * Math.sin(a), k)
+  }
+}
+
+/** 0 where the wall must stay plain at angle a and height t: the flat face and the plug. 1 elsewhere. */
+export function plain(s: Shape, a: number, t: number) {
+  const P = s.trophy, w = s.win
+  if (!P?.plaque && !w) return 1
+  const { T, z, H } = frame(s, t)
+  if (w && !w.flip && w.plug && z > w.to * w.whole - w.ramp - 1) return 0
+  if (!P?.plaque) return 1
+  const v = Math.abs(z - P.at * H) - P.h / 2 - edgeOf(P.thick)
+  if (v > 2) return 1
+  const r = profile(wholeOf(s), T), side = P.flat ? Math.acos(clamp(flatAt(s) / (r * 1.15), -1, 1)) : Math.asin(clamp((P.w / 2 + edgeOf(P.thick)) / r, 0, 1))
+  let da = a + turnAt(s, T) - facing(s)
+  da -= TAU * Math.round(da / TAU)
+  return smooth(side, side + 4 / r, Math.abs(da))
 }

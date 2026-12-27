@@ -113,13 +113,16 @@ export function Gallery<T extends string>({ label, groups, value, options, onPic
   const mine = groups.findIndex(g => value !== null && g.items.includes(value)), [open, setOpen] = useState(Math.max(0, mine))
   const last = useRef(value)
   if (last.current !== value) { last.current = value; if (mine >= 0 && mine !== open) setOpen(mine) }
+  if (!groups.length) return null
+  // the groups on offer can change under it, as when another section is picked
+  const at = open < groups.length ? open : Math.max(0, mine)
   return (
     <div className="gallery">
-      <div className="groups"><button aria-label="Group before" onClick={() => setOpen((open + groups.length - 1) % groups.length)}><Icon name="down" /></button>
-      <Pick bare label={`${label}, group`} value={String(open)} options={groups.map((g, i) => ({ id: String(i), label: `${g.label} (${g.items.length})` }))} onPick={i => setOpen(Number(i))} />
-      <button aria-label="Next group" onClick={() => setOpen((open + 1) % groups.length)}><Icon name="down" /></button></div>
-      <div className="choice art" key={open} role="group" aria-label={label}>
-        {groups[open].items.map(id => { const o = options(id); return <button key={id} aria-pressed={id === value} onClick={() => onPick(id)}>{o.art}<span>{o.label}</span></button> })}
+      <div className="groups"><button aria-label="Group before" onClick={() => setOpen((at + groups.length - 1) % groups.length)}><Icon name="down" /></button>
+      <Pick bare label={`${label}, group`} value={String(at)} options={groups.map((g, i) => ({ id: String(i), label: `${g.label} (${g.items.length})` }))} onPick={i => setOpen(Number(i))} />
+      <button aria-label="Next group" onClick={() => setOpen((at + 1) % groups.length)}><Icon name="down" /></button></div>
+      <div className="choice art" key={at} role="group" aria-label={label}>
+        {groups[at].items.map(id => { const o = options(id); return <button key={id} aria-pressed={id === value} onClick={() => onPick(id)}>{o.art}<span>{o.label}</span></button> })}
       </div>
     </div>
   )

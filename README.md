@@ -21,6 +21,7 @@ npm run build  # one self-contained dist/index.html
 | `pattern.ts` | Where stitches appear: ready-made patterns, picture, hand painting |
 | `logo.ts` | The Nexify logo as print lines. It is left out of the lowest two floor layers of every piece, 30 to 50 mm wide |
 | `glass.ts` | Room for a container inside, and the container as a printable design |
+| `trophy.ts` | A trophy's top printed by itself over a round plug, the room for weight, and the plaque as DXF. The plaque face and pocket are cut in `shape.ts` |
 | `design.ts` | What a design holds, and the libraries: shapes, stitches, `MOTIONS` (how columns travel) and patterns |
 | `path.ts` | The nozzle path, layer by layer, plus time, weight and warnings |
 | `motion.ts` | Sideways motion: swaying, bunched, woven, rippled and splitting cords, and the limit on how fast they slide |
@@ -44,6 +45,10 @@ The start, colour-change and end G-code in `src/machines` is taken from cubes sl
 ## Support free
 
 `src/engine/support.ts` plans the layers so at least half of every line of the base wall rests on the line below. Where a wall leans, layers get thinner. Past 60° the wall is spread over more height, with the same outlines, and a shape too flat for its width is stopped with the height it needs. The lowest two layers keep their height for the logo. Stitches are not changed. The 60° limit is an estimate until it is tried on the printers.
+
+## Sections and trophies
+
+Every design belongs to a section (vases, planters, bowls, trophies, lamps, candle holders), which picks its ready designs and base shapes. A trophy has a flat or curved plaque face with a pocket as deep as the plaque, plain of stitches, facing the viewer on the nearest side; walls of at least 3 loops, a 6-layer floor and a waist of at least 24 mm. Its top can print upside down by itself and slide over a round plug on the body, which narrows at about 40°. The top carries no logo, since its underside is the trophy's top face. Fits are estimates until printed.
 
 ## Render
 

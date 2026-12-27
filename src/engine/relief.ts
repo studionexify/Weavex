@@ -1,7 +1,7 @@
 import { type PuffType, type Shape, clamp, hash, smooth } from './design.ts'
 import { soft } from './fields.ts'
 import { press } from './parts.ts'
-import { profile } from './shape.ts'
+import { frame, profile, wholeOf } from './shape.ts'
 
 /** Whether anything at all stands out from the wall, or is pressed into it. */
 export const isRaised = (s: Shape) => (s.puff !== 'none' && s.puffOut !== 0) || s.parts.length > 0
@@ -190,14 +190,15 @@ function build(s: Shape): Map2 {
   let peak = 0.01; for (const x of h) if (x > peak) peak = x
   return { rows, h, peak, steep: 0 }
 }
-const mapOf = (s: Shape) => { let m = maps.get(s); if (!m) maps.set(s, m = build(s)); return m }
+// a piece cut from a taller one reads the whole piece's map
+const mapOf = (s: Shape) => { s = wholeOf(s); let m = maps.get(s); if (!m) maps.set(s, m = build(s)); return m }
 
 /** How much of the way out the wall stands here, 0..1. */
 export const outness = (s: Shape, a: number, t: number) => clamp(relief(s, a, t) / (0.8 * mapOf(s).peak), 0, 1)
 
 /** How far a cord moves sideways, mm, to run round what is raised here. Never so much that two cords would meet or slide off the layer below. */
 export function hugged(s: Shape, a: number, t: number) {
-  const m = mapOf(s)
+  const m = mapOf(s); t = frame(s, t).T; s = wholeOf(s)
   if (!m.calm) {
     const c = m.calm = m.h.slice(), row = new Float32Array(AROUND)
     for (let j = 0; j <= m.rows; j++) for (let pass = 0; pass < 3; pass++) {
@@ -214,7 +215,7 @@ export function hugged(s: Shape, a: number, t: number) {
 /** Push in mm at angle a and height t. A shape must not be changed in place once this has been called for it. */
 export function relief(s: Shape, a: number, t: number) {
   const m = mapOf(s)
-  return read(m, m.h, a, t)
+  return read(m, m.h, a, frame(s, t).T)
 }
 function read(m: Map2, h: Float32Array, a: number, t: number) {
   const x = frac(a / TAU) * AROUND, y = clamp(t, 0, 1) * m.rows, i = Math.floor(x) % AROUND, j = Math.min(m.rows - 1, Math.floor(y)), f = x - Math.floor(x), g = y - j, q = (i + 1) % AROUND

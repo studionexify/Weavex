@@ -1,4 +1,4 @@
-import { type Design, type FromType, type Part, type Picture, type StitchType, OLD_PATTERNS, OLD_STITCHES, PAINT, PATTERNS, PUFFS, STITCHES, clamp, defaultDesign } from './design.ts'
+import { type Design, type FromType, type Part, type Picture, type PlaqueForm, type StitchType, type Trophy, OLD_PATTERNS, OLD_STITCHES, PAINT, PATTERNS, PUFFS, SECTIONS, STITCHES, clamp, defaultDesign, freshTrophy } from './design.ts'
 import { PARTS } from './parts.ts'
 import { PRINTERS, heat } from './printers.ts'
 import { md5 } from '../md5.ts'
@@ -58,6 +58,8 @@ export function fromJSON(raw: any): Design {
   S.puffOut = clamp(S.puffOut, 0, 20); S.puffAround = clamp(Math.round(S.puffAround), 1, 24); S.puffUp = clamp(S.puffUp, 1, 20); S.puffSize = clamp(S.puffSize, 0, 1.6)
   S.puffFull = clamp(S.puffFull, 0, 1); S.puffTurn = clamp(S.puffTurn, -2, 2); S.puffMix = clamp(S.puffMix, 0, 1); S.puffEdge = clamp(S.puffEdge, 0, 0.25); S.puffFade = clamp(S.puffFade, -1, 1); S.puffAt = clamp(S.puffAt, 0, 1)
   S.puffPic = picture(raw.shape.puffPic)
+  S.trophy = trophyOf(raw.shape.trophy); S.win = null
+  if (SECTIONS.some(x => x.id === raw.section)) d.section = raw.section
   d.stitch.count = clamp(Math.round(d.stitch.count), 6, 400); d.stitch.every = clamp(Math.round(d.stitch.every), 1, 12); d.stitch.tall = clamp(Math.round(d.stitch.tall), 1, 20)
   d.stitch.extra = clamp(d.stitch.extra, 0, 1.5)
   d.stitch.sides = clamp(d.stitch.sides, 0, 1); d.stitch.sway = clamp(d.stitch.sway, -12, 12); d.stitch.swayCount = clamp(d.stitch.swayCount, 0.5, 6); S.sideFade = clamp(S.sideFade, -1, 1)
@@ -107,4 +109,14 @@ export function fromJSON(raw: any): Design {
   d.pattern.paint = unpack(raw.pattern?.paint, PAINT * PAINT)
   d.pattern.image = picture(raw.pattern?.image)
   return d
+}
+
+const FORMS: PlaqueForm[] = ['rect', 'rounded', 'oval', 'arch', 'shield', 'cut']
+function trophyOf(t: any): Trophy | null {
+  if (!t || typeof t !== 'object') return null
+  const f = freshTrophy(), n = (k: keyof Trophy, a: number, b: number) => (typeof t[k] === 'number' && Number.isFinite(t[k]) ? clamp(t[k], a, b) : f[k] as number)
+  return {
+    plaque: t.plaque !== false, form: FORMS.includes(t.form) ? t.form : f.form, w: n('w', 10, 300), h: n('h', 10, 300), thick: n('thick', 0.5, 8), at: n('at', 0, 1), turn: n('turn', -180, 180),
+    flat: t.flat !== false, top: t.top === true, split: n('split', 0.3, 0.95), fit: n('fit', 0, 1),
+  }
 }

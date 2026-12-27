@@ -47,7 +47,21 @@ export interface Shape {
   puff: PuffType; puffOut: number; puffAround: number; puffUp: number; puffSize: number; puffFull: number; puffTurn: number
   /** Uneven sizes, plain edge at foot and rim, more towards the top (or foot), and the height of a single form. */
   puffMix: number; puffEdge: number; puffFade: number; puffAt: number; puffPic: Picture | null
+  /** Plaque face and separate top of a trophy, or null. */
+  trophy: Trophy | null
+  /** Set only on a piece cut from a design to print by itself (see trophy.ts), never by hand. */
+  win: Win | null
 }
+export type PlaqueForm = 'rect' | 'rounded' | 'oval' | 'arch' | 'shield' | 'cut'
+/** A plaque sits in a pocket as deep as it is thick, on a flat face or on the curve. Sizes in mm, height 0..1, turn in degrees. The top can print by itself, split at a height 0..1, with a fit in mm. */
+export interface Trophy { plaque: boolean; form: PlaqueForm; w: number; h: number; thick: number; at: number; turn: number; flat: boolean; top: boolean; split: number; fit: number }
+/** Part of a taller piece: from..to of a whole height, upside down for a top, and a round plug of radius rs, plug mm tall, narrowing over ramp mm below the cut. */
+export interface Win { from: number; to: number; whole: number; flip: boolean; plug: number; rs: number; ramp: number }
+export type Section = 'vase' | 'planter' | 'bowl' | 'trophy' | 'lamp' | 'candle'
+export const SECTIONS: { id: Section; label: string }[] = [
+  { id: 'vase', label: 'Vases' }, { id: 'planter', label: 'Planters' }, { id: 'bowl', label: 'Bowls' }, { id: 'trophy', label: 'Trophies' }, { id: 'lamp', label: 'Lamps' }, { id: 'candle', label: 'Candle holders' },
+]
+export const freshTrophy = (): Trophy => ({ plaque: true, form: 'rounded', w: 50, h: 32, thick: 1.5, at: 0.22, turn: 0, flat: true, top: false, split: 0.8, fit: 0.2 })
 export interface Stitch {
   type: StitchType; out: number; count: number; width: number; slant: number
   drift: number; every: number
@@ -125,7 +139,7 @@ export interface Print {
 /** A container that stands inside. Width is its outside at the rim in mm, foot the base width against it, sides 0 for round, gap the free space all round. Loops and slot are for printing one. */
 export interface Glass { on: boolean; width: number; height: number; foot: number; sides: number; gap: number; loops: number; slot: number }
 export interface Design {
-  v: 1; name: string; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass
+  v: 1; name: string; section: Section; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass
 }
 
 /** Paint grid: PAINT x PAINT cells, u across and height up. 0 untouched, 1 stitch, 2 no stitch. */
@@ -210,6 +224,18 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   tornado: { label: 'Tornado', set: { pts: [0.44, 0.46, 0.52, 0.56, 0.7, 0.82, 1], height: 220, width: 130, lobes: 3, lobeDepth: 0.12, twist: 260, sway: 0.05 } },
   accordion: { label: 'Accordion', set: { pts: [0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9], height: 180, width: 110, bulges: 8, bulgeDepth: 0.17 } },
   capsule: { label: 'Capsule', set: { pts: [0.66, 0.86, 0.97, 1, 1, 1, 1, 1, 0.97, 0.86, 0.62], height: 190, width: 100 } },
+  // trophies: strong walls, a waist never under 24 mm, room for a plaque
+  monument: { label: 'Turning column', set: { pts: [1, 1, 1, 1, 1, 1, 1], height: 240, width: 72, sides: 4, soft: 0.08, twist: 75 } },
+  prism: { label: 'Rising prism', set: { pts: [1, 1, 0.97, 0.92, 0.84, 0.74, 0.62], height: 230, width: 88, sides: 3, soft: 0.07, twist: 30 } },
+  blade: { label: 'Twisted blade', set: { pts: [1, 1, 0.96, 0.92, 0.87, 0.82, 0.77], height: 230, width: 86, oval: 0.4, lobes: 2, lobeDepth: 0.18, lobeSharp: 1, twist: 110 } },
+  slab: { label: 'Wave slab', set: { pts: [1, 1, 1, 1, 1, 1, 1], height: 220, width: 84, sides: 4, soft: 0.3, oval: 0.28, swing: 28, swingCount: 1 } },
+  helix: { label: 'Cross helix', set: { from: 'cross', pts: [1, 1, 1, 1, 1, 1, 1], height: 230, width: 82, twist: 200 } },
+  pinch: { label: 'Pinched twist', set: { pts: [1, 0.86, 0.62, 0.54, 0.62, 0.86, 1], height: 190, width: 74, sides: 4, soft: 0.15, twist: 90 } },
+  crown: { label: 'Crown cup', set: { pts: [0.66, 0.44, 0.36, 0.44, 0.7, 0.95, 1], height: 200, width: 132, lobes: 7, lobeDepth: 0.3, lobeSharp: 1, lobeFade: 1, flare: 0.22 } },
+  chalice: { label: 'Faceted chalice', set: { pts: [0.72, 0.46, 0.38, 0.52, 0.86, 1, 0.96], height: 210, width: 118, sides: 8, soft: 0.05 } },
+  torch: { label: 'Torch', set: { pts: [0.62, 0.5, 0.46, 0.48, 0.58, 0.8, 1], height: 220, width: 100, ribs: 20, ribDepth: 2, ribTurn: 120 } },
+  flame: { label: 'Flame', set: { pts: [0.9, 1, 0.96, 0.82, 0.66, 0.5, 0.36], height: 240, width: 92, lobes: 3, lobeDepth: 0.24, lobeSharp: 0.7, twist: 160, sway: 0.05 } },
+  spire: { label: 'Faceted spire', set: { pts: [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4], height: 240, width: 96, sides: 6, soft: 0.1, swing: 18, swingCount: 1.5 } },
   blossom: { label: 'Open flower', set: { pts: [0.4, 0.46, 0.52, 0.6, 0.72, 0.86, 1], height: 130, width: 165, lobes: 6, lobeDepth: 0.2, lobeFade: 1, lobeSharp: 0.2 } },
 }
 
@@ -219,7 +245,7 @@ export const neutralShape: Omit<Shape, 'preset' | 'pts' | 'height' | 'width'> = 
   lobeSharp: 0, lobeFade: 0, sideFade: 0, ribs: 0, ribDepth: 1.5, ribTurn: 0, swing: 0, swingCount: 2,
   organic: 0, asym: 0, seed: 7,
   necks: 1, neckAt: 0.65, neckSpread: 0, neckThick: 0.7, legs: 1, legAt: 0.3, legSpread: 0, legThick: 0.7,
-  puff: 'none', puffOut: 8, puffAround: 8, puffUp: 5, puffSize: 1, puffFull: 0.6, puffTurn: 0, puffMix: 0, puffEdge: 0.05, puffFade: 0, puffAt: 0.6, puffPic: null,
+  puff: 'none', puffOut: 8, puffAround: 8, puffUp: 5, puffSize: 1, puffFull: 0.6, puffTurn: 0, puffMix: 0, puffEdge: 0.05, puffFade: 0, puffAt: 0.6, puffPic: null, trophy: null, win: null,
 }
 /** Every raised form, with the numbers that suit it when it is first picked. */
 export const PUFFS: Record<PuffType, { label: string; set: Partial<Shape> }> = {
@@ -317,6 +343,7 @@ export const MOTION_GROUPS = [
 export const defaultDesign = (): Design => ({
   v: 1,
   name: 'Sage scatter',
+  section: 'vase',
   shape: presetShape('cylinder'),
   stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, ...FLAT, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0, sides: 0, on: 0, rough: 0, calm: 0, ...STILL },
   pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
@@ -375,7 +402,22 @@ export const SHAPE_GROUPS = [
   { label: 'Towers', items: ['tower', 'monolith', 'plinth', 'pavilion', 'totem', 'stepped', 'snake', 'leaning', 'tornado', 'lotus', 'corolla'] },
   { label: 'Lamps and figures', items: ['lantern', 'mushroom', 'pagoda', 'beehive', 'bell', 'onion', 'saucer', 'accordion', 'snowman', 'pawn'] },
   { label: 'Necks and legs', items: ['twins', 'tripod'] },
+  { label: 'Trophy columns', items: ['monument', 'prism', 'blade', 'slab', 'helix'] },
+  { label: 'Trophy cups and waists', items: ['pinch', 'crown', 'chalice', 'torch'] },
+  { label: 'Trophy spires', items: ['flame', 'spire'] },
 ] as const
+/** Which groups of base shapes each section offers. */
+const IN_SECTION: Record<Section, string[]> = {
+  vase: ['Vases', 'Seen from above', 'Towers', 'Necks and legs'], planter: ['Pots and bowls', 'Seen from above', 'Necks and legs'], bowl: ['Pots and bowls'],
+  trophy: ['Trophy columns', 'Trophy cups and waists', 'Trophy spires', 'Towers'], lamp: ['Lamps and figures', 'Vases'], candle: ['Pots and bowls', 'Vases'],
+}
+export const shapeGroups = (s: Section) => SHAPE_GROUPS.filter(g => IN_SECTION[s].includes(g.label))
+/** The section a base shape belongs to first. */
+export function sectionOf(preset: string): Section {
+  if (['bowl', 'dish', 'saucer', 'pebble', 'blossom'].includes(preset)) return 'bowl'
+  const g = SHAPE_GROUPS.find(g => (g.items as readonly string[]).includes(preset))?.label ?? ''
+  return g.startsWith('Trophy') ? 'trophy' : g === 'Pots and bowls' ? 'planter' : g === 'Lamps and figures' ? 'lamp' : 'vase'
+}
 /** The same for raised patterns. */
 export const PUFF_GROUPS = [
   { label: 'Soft', items: ['none', 'bubbles', 'belts', 'drops', 'capsules', 'quilt', 'pebbles', 'rings', 'petals', 'eggcrate', 'donuts'] },

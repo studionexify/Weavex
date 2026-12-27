@@ -1,11 +1,11 @@
-import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, PUFFS, defaultDesign, presetShape } from '../engine/design.ts'
+import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type Trophy, PUFFS, defaultDesign, freshTrophy, presetShape, sectionOf } from '../engine/design.ts'
 import { fitGlass } from '../engine/glass.ts'
 import { type PartKind, newPart } from '../engine/parts.ts'
 import { type Motif, story } from './pictures.ts'
 
 /** The container a design opens with: its flat sides, and full for one with a narrower base that fills more of the piece. */
 interface Hold { sides?: 4 | 6; full?: true }
-interface Look { label: string; bands?: Design['bands']; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold }
+export interface Look { label: string; bands?: Design['bands']; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold }
 const on = (preset: string, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), ...more })
 const puffy = (preset: string, puff: PuffType, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), puff, ...PUFFS[puff].set, ...more })
 const pal = (a: string, b: string, c = '#2b2b30', d = '#e8b84a') => ({ palette: [a, b, c, d] })
@@ -31,12 +31,26 @@ const glass = (l: Look, how: Hold = {}): Look => ({ ...l, glass: how })
 const tube = (height: number, width: number, more: Partial<Shape> = {}) => on('cylinder', { height, width, ...more })
 /** The same shape with elements on its wall. */
 const put = (shape: Shape, ...parts: Part[]): Shape => ({ ...shape, parts })
+/** A trophy form with its plaque, and its top printed by itself unless it stays open. */
+const award = (preset: string, more: Partial<Shape> = {}, t: Partial<Trophy> = {}): Shape => ({ ...presetShape(preset), ...more, trophy: { ...freshTrophy(), top: true, ...t } })
 const el = (kind: PartKind, more: Partial<Part> = {}): Part => ({ ...newPart(kind, 0.816, 0.5), ...more })
 /** Rows of one element all over, every other row between the ones below. */
 const all = (kind: PartKind, around: number, rows: number, step: number, more: Partial<Part> = {}) => el(kind, { around, rows, step, ...more })
 
 /** Finished starting points. Each is built on an idea that no other one here uses, so none is another one with its sliders moved: see `idea`. */
 export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
+  { label: 'Trophies', items: [
+    ribs('Obsidian turn', award('monument', {}, { w: 46, h: 30, at: 0.2 }), one('#1d1d22'), { out: 1.1 }),
+    moves('Gold prism', award('prism', {}, { form: 'cut', w: 44, h: 28, at: 0.18 }), one('#c9a23c'), { type: 'line', count: 150, out: 0.6, sway: 3, swayCount: 1.5 }),
+    ribs('Silver blade', award('blade', {}, { form: 'rect', w: 40, h: 26, at: 0.16, turn: 90 }), one('#b9bcc2'), { out: 0.9, slant: 0.4 }),
+    moves('Bronze wave', award('slab', {}, { form: 'arch', w: 44, h: 34, at: 0.24, turn: 0 }), melt('#5a3a1e', '#8c5a2b', '#c08a4a', '#e8c07a'), { type: 'wave', count: 120, out: 1.6, bunch: 0.9, bunchForm: 'ripple', bunchCount: 4, bunchUp: 3 }),
+    moves('Emerald helix', award('helix', {}, { form: 'rect', w: 28, h: 40, at: 0.2, flat: false }), one('#1f6b4a'), { type: 'wave', count: 110, out: 1.4, climb: 1.2 }),
+    yarn('Pearl pinch', award('pinch', {}, { form: 'oval', w: 40, h: 26, at: 0.12 }), { type: 'bead', count: 120, out: 1.1, tall: 1, drift: 0.5 }, two('#f1ece2', '#c9a23c'), { type: 'all' }),
+    moves('Crown of light', award('crown', {}, { form: 'shield', w: 38, h: 30, at: 0.1, top: false, flat: false }), one('#d8b04a'), { type: 'spike', count: 84, out: 2.6, sway: 4 }),
+    yarn('Ruby chalice', award('chalice', {}, { form: 'rounded', w: 36, h: 24, at: 0.13, top: false }), { type: 'gem', count: 96, out: 2, tall: 2, drift: 0.5 }, one('#8e1b2a')),
+    moves('Torch bearer', award('torch', {}, { form: 'oval', w: 34, h: 24, at: 0.16, top: false, flat: false }), melt('#2b1a12', '#7a2e1a', '#d9662b', '#f5c04a'), { type: 'wave', count: 100, out: 1.8, stream: 2.4, streamCount: 3 }),
+    moves('Ember flame', award('flame', {}, { form: 'arch', w: 36, h: 30, at: 0.17, split: 0.62 }), melt('#3a0f0f', '#a8321e', '#e8742a', '#f7d27a'), { type: 'wave', count: 96, out: 1.6, bunch: 0.95, bunchForm: 'fan', bunchCount: 6, bunchTurn: 0.5 }),
+    ribs('Midnight spire', award('spire', {}, { form: 'cut', w: 42, h: 28, at: 0.16 }), two('#1c2340', '#c9a23c'), { out: 1, alt: 0.6 }) ] },
   { label: 'Horns, fins and studs', items: [
     glass(ribs('Red horns', put(tube(190, 112), all('horn', 5, 5, 34, { size: 40, out: 19 })), one('#c8201c'), { rough: 1, out: 1.2 })),
     glass({ ...yarn('Tartan ears', put(on('classic', { height: 200, width: 125, pts: [0.86, 0.8, 0.92, 1, 1, 0.9, 0.72, 0.68, 0.84], lobes: 10, lobeDepth: 0.05 }), el('fin', { u: 0.066, t: 0.66, around: 2, size: 64, out: 20 })), { type: 'bead', count: 108, out: 1.4, width: 0.85, tall: 1, drift: 0, both: true }, two('#12402f', '#9ccf4a'), { type: 'tartan', size: 9 }) }),
@@ -105,6 +119,7 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
 ]
 /** What a ready design is built on. No two may be the same. */
 export function idea({ shape: S, stitch: T, pattern: P, color: C }: Look) {
+  if (S.trophy) return `trophy: ${S.preset}`
   if (S.parts.length) return `on the wall: ${S.parts[0].kind}`
   if (S.puff !== 'none') return `raised: ${S.puff}`
   if (S.necks > 1 || S.legs > 1) return S.necks > 1 ? 'necks' : 'legs'
@@ -113,10 +128,13 @@ export function idea({ shape: S, stitch: T, pattern: P, color: C }: Look) {
   return ways.length ? `motion: ${ways.join(' + ')}` : `stitch: ${T.type}${T.sides ? ', two sides' : ''}${C.mode === 'stripes' ? ', stripes' : ''}`
 }
 
+export const strong = (p: Design['print']): Design['print'] => ({ ...p, loops: Math.max(3, p.loops), floor: Math.max(6, p.floor) })
 /** Printer settings are kept. */
 export function openLook(l: Look, now: Design): Design {
   const d = defaultDesign()
-  const next: Design = { ...d, name: l.label, shape: l.shape, stitch: { ...d.stitch, ...l.stitch }, pattern: { ...d.pattern, fade: 0, ...l.pattern }, color: { ...d.color, ...l.color, own: l.color.palette ?? d.color.palette }, bands: l.bands ?? [], print: now.print, glass: { ...now.glass, on: false, foot: 1, sides: l.glass?.sides ?? 0 } }
+  const next: Design = { ...d, name: l.label, section: sectionOf(l.shape.preset), shape: l.shape, stitch: { ...d.stitch, ...l.stitch }, pattern: { ...d.pattern, fade: 0, ...l.pattern }, color: { ...d.color, ...l.color, own: l.color.palette ?? d.color.palette }, bands: l.bands ?? [], print: now.print, glass: { ...now.glass, on: false, foot: 1, sides: l.glass?.sides ?? 0 } }
+  // a trophy's wall and floor are thick enough that it has no weak point
+  if (l.shape.trophy) next.print = strong(next.print)
   if (l.glass) next.glass = fitGlass(next, l.glass.full)
   if (l.cast) next.pattern.image = story(l.cast, next)
   // thick lines need wider gaps

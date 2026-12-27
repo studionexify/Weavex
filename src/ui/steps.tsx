@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { type Band, type Design, type FromType, type Part, type Material, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, SHAPE_GROUPS, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { type Band, type Design, type FromType, type Part, type Material, type PlaqueForm, type Section, type Trophy, SECTIONS, freshTrophy, sectionOf, shapeGroups, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
 import { TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import type { Shown } from '../engine/thin.ts'
 import { PRINTERS, heat, line, setup, spool, dyed, inStep, places, type Spool } from '../engine/printers.ts'
@@ -13,7 +13,9 @@ import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch, inFilaments, load, spoolsOf, useLoaded } from '../store.ts'
 import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
 import { Choice, Gallery, Icon, More, Pick, MotionArt, PartArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Tips, Title, Toggle, patternOption, Dye } from './bits.tsx'
-import { LOOK_GROUPS, openLook } from './looks.ts'
+import { LOOK_GROUPS, openLook, strong } from './looks.ts'
+import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
+import { saveDxf } from '../export.ts'
 import { MOTIFS, type Motif, dyesOf, fromFile, letters, story } from './pictures.ts'
 
 const BAD_PICTURE = 'That picture could not be opened. Try a JPG or PNG.'
@@ -46,23 +48,25 @@ function Raised({ d, say }: { d: Design; say: (s: string) => void }) {
 const SHUFFLES: PatternType[] = ['scatter', 'blocks', 'streaks', 'marble', 'clouds', 'ikat', 'smoke', 'dunes', 'water', 'contours', 'aurora', 'rain', 'wood', 'breeze', 'mist', 'dashes', 'pools', 'silk', 'agate', 'maze', 'loops', 'pebbles', 'crackle', 'terrazzo', 'leopard', 'bubbles', 'confetti', 'grass']
 const PATTERN_GROUPS_IDS = PATTERN_GROUPS.map(g => ({ label: g.label as string, items: g.items.map(x => x[0]) as PatternType[] }))
 const SECOND = PATTERN_GROUPS_IDS.map((g, i) => ({ label: g.label, items: [...(i ? [] : ['none' as const]), ...g.items.filter(x => x !== 'all' && x !== 'image')] }))
-const LOOKS = LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.map(l => l.label) })), BY_NAME = new Map(LOOK_GROUPS.flatMap(g => g.items.map(l => [l.label, l] as const))), PLAIN = defaultDesign()
+const LOOKS = (x: Section) => LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.filter(l => sectionOf(l.shape.preset) === x).map(l => l.label) })).filter(g => g.items.length), BY_NAME = new Map(LOOK_GROUPS.flatMap(g => g.items.map(l => [l.label, l] as const))), PLAIN = defaultDesign()
 
 function WallLoops({ d }: { d: Design }) {
   const n = d.print.loops, thick = d.print.lw * (1 + (n - 1) * 0.92)
   return <section className="loops"><Title icon="loops">Wall loops<b>{thick.toFixed(1)} mm thick</b></Title>
-    <Choice label="Wall loops" value={String(n)} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: String(i) }))} onPick={v => patch('print', { loops: Number(v) })} />
+    <Choice label="Wall loops" value={String(n)} options={(d.shape.trophy ? [3, 4, 5, 6] : [1, 2, 3, 4, 5, 6]).map(i => ({ id: String(i), label: String(i) }))} onPick={v => patch('print', { loops: Number(v) })} />
     <Tips items={n === 1 ? ['One loop is light and lets light through.', 'Add loops for a solid, stronger wall.'] : [`${n - 1} plain ${n === 2 ? 'loop sits' : 'loops sit'} inside the stitched one.`, 'Each loop adds time and filament.']} /></section>
 }
 
 /** What is on the wall stays when the shape under it changes, as many of it as fit, and so do the stitches. */
 export const onShape = (d: Design, id: string): Design => {
   const s = d.shape, to = presetShape(id), k = to.width / s.width
-  const next: Design = { ...d, shape: { ...to, ...Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('puff'))), ...refit(s, to) }, stitch: { ...d.stitch, count: clamp(2 * Math.round((d.stitch.count * k) / 2), 12, 240) } }
+  const trophy = s.trophy ?? (sectionOf(id) === 'trophy' ? freshTrophy() : null)
+  const next: Design = { ...d, print: trophy ? strong(d.print) : d.print, shape: { ...to, ...Object.fromEntries(Object.entries(s).filter(([k]) => k.startsWith('puff'))), ...refit(s, to), trophy }, stitch: { ...d.stitch, count: clamp(2 * Math.round((d.stitch.count * k) / 2), 12, 240) } }
   return d.glass.on ? { ...next, glass: fitGlass(next) } : next
 }
 
-type Save = (kind: 'gcode' | '3mf', inside?: boolean) => void
+export type SavePart = 'container' | 'body' | 'top'
+type Save = (kind: 'gcode' | '3mf', part?: SavePart) => void
 const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
 function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | null; busy: boolean; onSave: Save }) {
   const g = d.glass, set = (x: Partial<Design['glass']>, key = '') => commit({ ...d, glass: { ...g, ...x } }, key && `glass.${key}`)
@@ -83,21 +87,57 @@ function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | 
       <Slider label="Container wall loops" value={g.loops} min={1} max={6} home={3} onChange={loops => set({ loops }, 'l')} />
       <div className="pair"><span>Colour</span><Spools d={d} label="Container colour" value={g.slot} onPick={slot => set({ slot })} /></div>
       {stop && <ul className="notes"><li className="stop">Too narrow to print: the Nexify logo needs a base about 40 mm wide.</li></ul>}
-      <button className="main" disabled={busy || stop} onClick={() => onSave(bambu ? '3mf' : 'gcode', true)}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save container G-code'}</button>
+      <button className="main" disabled={busy || stop} onClick={() => onSave(bambu ? '3mf' : 'gcode', 'container')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save container G-code'}</button>
       <Tips items={['It is a separate file, and carries the logo too.', 'Fill it and leave it overnight on a tray before you trust it with water.', 'PETG and 3 or more loops hold water best.']} />
       </> }]} />
     </>}
   </>
 }
 
+const FORMS: { id: PlaqueForm; label: string }[] = [{ id: 'rounded', label: 'Rounded' }, { id: 'rect', label: 'Square corners' }, { id: 'cut', label: 'Cut corners' }, { id: 'oval', label: 'Oval' }, { id: 'arch', label: 'Arch' }, { id: 'shield', label: 'Shield' }]
+const PLATES = [['metal', 'Metal', 1.5], ['acrylic', 'Acrylic', 3], ['wood', 'Wood or MDF', 4]] as const
+/** The plaque face, the top that prints by itself, and the room for weight. */
+function TrophyPart({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Save }) {
+  const t = d.shape.trophy, s = d.shape
+  const ml = useMemo(() => (t ? room(d) : 0), [s, d.print.loops, d.print.lw, d.print.lh, d.print.floor]) // eslint-disable-line
+  if (!t) return <button className="soft" onClick={() => commit({ ...d, section: 'trophy', shape: { ...s, trophy: freshTrophy() }, print: strong(d.print) })}><Icon name="plus" />Add a plaque and a separate top</button>
+  const set = (x: Partial<Trophy>, key = '') => commit({ ...d, shape: { ...s, trophy: { ...t, ...x } } }, key && `trophy.${key}`)
+  const plate = PLATES.find(p => p[2] === t.thick)?.[0] ?? 'own', bambu = PRINTERS[d.print.printer].flavor === 'bambu', kind = bambu ? '3mf' : 'gcode'
+  const two = t.top ? pieces(d) : null, tight = !!two && two.body.shape.win!.rs < 10
+  return <>
+    <Toggle label="Plaque" on={t.plaque} onChange={plaque => set({ plaque })} />
+    {t.plaque && <>
+      <Choice label="Plaque form" value={t.form} options={FORMS} onPick={form => set({ form })} />
+      <Choice label="Plaque material" value={plate} options={[...PLATES.map(([id, label]) => ({ id, label })), { id: 'own', label: 'Other' }]} onPick={v => { const p = PLATES.find(x => x[0] === v); if (p) set({ thick: p[2] }) }} />
+      <Slider label="Plaque thickness" value={t.thick} min={0.5} max={8} step={0.1} unit=" mm" onChange={thick => set({ thick }, 'k')} />
+      <Slider label="Plaque width" value={t.w} min={15} max={Math.max(20, Math.round(s.width * 1.2))} step={0.5} unit=" mm" onChange={w => set({ w }, 'w')} />
+      <Slider label="Plaque height" value={t.h} min={10} max={Math.max(15, Math.round(s.height * 0.6))} step={0.5} unit=" mm" onChange={h => set({ h }, 'h')} />
+      <Slider label="Plaque position, up" value={t.at} min={0.05} max={0.9} step={0.01} unit="%" scale={100} onChange={at => set({ at }, 'a')} />
+      <Slider label="Plaque position, around" value={t.turn} min={-180} max={180} step={1} unit="°" home={0} onChange={turn => set({ turn }, 't')} />
+      <Choice label="Plaque face" value={t.flat ? 'flat' : 'curve'} options={[{ id: 'flat', label: 'Flat' }, { id: 'curve', label: 'Follows the curve' }]} onPick={v => set({ flat: v === 'flat' })} />
+      <button className="soft" onClick={() => saveDxf(d, plaqueDxf(t))}><Icon name="save" />Save plaque drawing (DXF)</button>
+    </>}
+    <Toggle label="Print the top separately" on={t.top} onChange={top => set({ top })} />
+    {t.top && <>
+      <Slider label="Where the top parts" value={t.split} min={0.3} max={0.95} step={0.01} unit="%" scale={100} onChange={split => set({ split }, 's')} />
+      <Slider label="Fit of the top" value={t.fit} min={0} max={0.6} step={0.05} unit=" mm" home={0.2} onChange={fit => set({ fit }, 'f')} />
+      {tight && <ul className="notes"><li className="stop">The top is too narrow here to hold on firmly. Move the parting lower or make the piece wider.</li></ul>}
+      <div className="row"><button className="soft" disabled={busy || tight} onClick={() => onSave(kind, 'body')}><Icon name="save" />Save body</button>
+        <button className="soft" disabled={busy || tight} onClick={() => onSave(kind, 'top')}><Icon name="save" />Save top</button></div>
+    </>}
+    <p role="status">Room for weight: about {Math.round(ml)} ml{t.top ? '' : ' (clay only, with an open top)'}. {FILL.filter((_, i) => t.top || i === 2).map(([n, g]) => `${n} ${Math.round((ml * g) / 10) * 10} g`).join(' · ')}</p>
+  </>
+}
+
 const KEPT_IN = { looking: 'Looking for the designs in your account…', account: 'Kept in your claude.ai account. Only you can see them.', browser: 'Kept in this browser only. Save as a file to be safe.' }
 const tintOf = (d: Design) => spoolsOf(d.print.printer).map(s => s.color).join()
-function MyDesigns({ d, say, onKeep }: { d: Design; say: (s: string) => void; onKeep: () => void }) {
+function MyDesigns({ d, say, onKeep, busy, onBatch }: { d: Design; say: (s: string) => void; onKeep: () => void; busy: boolean; onBatch: (all: Design[]) => void }) {
   useLoaded(); const tint = tintOf(d); const { items, place } = useLibrary(), [sure, setSure] = useState('')
   const attempt = async (f: () => unknown) => { try { await f() } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
   const drop = (x: Kept) => { if (sure !== x.id) return setSure(x.id); setSure(''); attempt(async () => { await dropDesign(x.id); say(`${x.name} is removed.`) }) }
   return <>
     <button className="soft" onClick={onKeep}><Icon name="plus" />Save this design here</button>
+    {items.length > 1 && <button className="soft" disabled={busy} onClick={() => { try { onBatch(items.map(x => inFilaments(openKept(x, d)))) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }}><Icon name="save" />{busy ? 'Writing the G-code…' : `Save all ${items.length} as G-code`}</button>}
     {!!items.length && <ul className="mine">{items.map(x => <li key={x.id}>
       <button onClick={() => attempt(() => commit(inFilaments(openKept(x, d))))}><Thumb tint={tint} id={x.id} make={() => inFilaments(openKept(x, d))} /><span>{x.name}<small>{new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</small></span></button>
       <button className={sure === x.id ? 'sure' : ''} aria-label={sure === x.id ? `Tap again to remove ${x.name}` : `Remove ${x.name}`} onClick={() => drop(x)} onBlur={() => setSure('')}>{sure === x.id ? 'Remove?' : <Icon name="bin" />}</button></li>)}</ul>}
@@ -106,11 +146,16 @@ function MyDesigns({ d, say, onKeep }: { d: Design; say: (s: string) => void; on
 }
 
 /** Step 1: something finished to start from. */
-export function DesignStep({ d, say, onKeep }: { d: Design; say: (s: string) => void; onKeep: () => void }) {
-  useLoaded(); const tint = tintOf(d), mine = useLibrary(), [own, setOwn] = useState(false)
+/** What kind of piece is being made. Each section has its own ready designs and base shapes. */
+export const Sections = ({ d }: { d: Design }) =>
+  <div className="sections" role="group" aria-label="What you are making">{SECTIONS.map(x => <button key={x.id} aria-pressed={x.id === d.section} onClick={() => commit({ ...d, section: x.id })}>{x.label}</button>)}</div>
+
+export function DesignStep({ d, say, onKeep, busy, onBatch }: { d: Design; say: (s: string) => void; onKeep: () => void; busy: boolean; onBatch: (all: Design[]) => void }) {
+  useLoaded(); const tint = tintOf(d), mine = useLibrary(), [own, setOwn] = useState(false), groups = useMemo(() => LOOKS(d.section), [d.section])
   return <>
-    <Tabs label="Which designs" value={own ? 'mine' : 'ready'} onPick={v => setOwn(v === 'mine')} options={[{ id: 'ready', icon: 'design', label: `Ready (${BY_NAME.size})` }, { id: 'mine', icon: 'heart', label: `Mine (${mine.items.length})` }]} />
-    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} /> : <Gallery label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={LOOKS} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
+    <Sections d={d} />
+    <Tabs label="Which designs" value={own ? 'mine' : 'ready'} onPick={v => setOwn(v === 'mine')} options={[{ id: 'ready', icon: 'design', label: `Ready (${groups.reduce((n, g) => n + g.items.length, 0)})` }, { id: 'mine', icon: 'heart', label: `Mine (${mine.items.length})` }]} />
+    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
     {!own && <Tips items={['Each one is built on its own idea.', 'Next, put it on any base shape. The design comes along.']} />}
   </>
 }
@@ -124,11 +169,13 @@ export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest con
     onPick={v => patch('shape', { [n]: Number(v) })} />
   return <>
     <Title icon="shape">Base shape</Title>
-    <Gallery<string> label="Starting shape" value={s.preset} groups={SHAPE_GROUPS} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
+    <Sections d={d} />
+    <Gallery<string> label="Starting shape" value={s.preset} groups={shapeGroups(d.section)} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
       onPick={id => commit(onShape(d, id))} />
     <Title icon="size">Size</Title>
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
     <WallLoops d={d} />
+    {(d.section === 'trophy' || s.trophy) && <section className="stack"><Title icon="ready">Trophy</Title><TrophyPart d={d} busy={busy} onSave={onSave} /></section>}
     <section className="stack"><Title icon="glass">Container inside</Title><GlassInside d={d} widest={free} busy={busy} onSave={onSave} /></section>
     <Title icon="pen">Make it your own</Title>
     <More groups={[

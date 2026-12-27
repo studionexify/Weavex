@@ -4,17 +4,18 @@ import { type Design, PAINT, defaultDesign } from './engine/design.ts'
 import { type Piece, type Shown, gather } from './engine/thin.ts'
 import type { Answer, Ask } from './engine/worker.ts'
 import { PRINTERS, dyed } from './engine/printers.ts'
-import { fromJSON, toJSON } from './engine/project.ts'
+import { fileName, fromJSON, toJSON } from './engine/project.ts'
 import { touched } from './engine/parts.ts'
 import { profile } from './engine/shape.ts'
 import { liner } from './engine/glass.ts'
+import { pieces, plaqueDxf } from './engine/trophy.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
-import { boxed, save3mf, saveGcode, savePicture, saveProject } from './export.ts'
+import { boxed, save3mf, saveGcode, savePicture, saveProject, saveZip } from './export.ts'
 import { keepDesign } from './library.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFilaments, spoolsOf } from './store.ts'
-import { type Brush, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
+import { type Brush, type SavePart, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
 import { Icon, useKeys } from './ui/bits.tsx'
 import { RenderStep } from './ui/render.tsx'
 import { type Look, freshLook } from './studio.ts'
@@ -69,7 +70,7 @@ function useEngine(design: Design) {
   }, [ask])
   useEffect(() => {
     const s = state.current, last = s.next ?? s.now
-    if (s.whole && (Object.keys(design) as (keyof Design)[]).every(k => k === 'name' || design[k] === last[k])) return // a new name draws nothing new
+    if (s.whole && (Object.keys(design) as (keyof Design)[]).every(k => k === 'name' || k === 'section' || design[k] === last[k])) return // a new name draws nothing new
     if (s.busy) s.next = design; else ask(design)
   }, [design, ask])
   const gcode = (d: Design) => new Promise<Extract<Answer, { kind: 'gcode' }>>((ok, no) => {
@@ -189,12 +190,33 @@ function App() {
   }, [painting, brush.tool, brush.size])
 
   const attempt = async (f: () => Promise<unknown>, done: (x: any) => string) => { try { const x = await f(); if (x !== false) say(done(x)) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
-  const save = async (kind: 'gcode' | '3mf', inside = false) => {
+  /** A trophy whose top prints by itself saves as two files unless one part is asked for. */
+  const save = async (kind: 'gcode' | '3mf', part?: SavePart) => {
     setBusy(true)
     await attempt(async () => {
-      const now = dyed(current(), spoolsOf(current().print.printer)), design = inside ? liner(now) : now, a = await gcode(design)
-      return kind === '3mf' ? save3mf(design, a.text, a.stats, await view.current!.photo()) : saveGcode(design, a.text)
+      const now = dyed(current(), spoolsOf(current().print.printer)), two = pieces(now)
+      const designs = part === 'container' ? [liner(now)] : part ? [two![part]] : two ? [two.body, two.top] : [now], files: string[] = []
+      for (const design of designs) {
+        const a = await gcode(design), f = kind === '3mf' ? await save3mf(design, a.text, a.stats, await view.current!.photo()) : await saveGcode(design, a.text)
+        if (f === false) return false
+        files.push(f)
+      }
+      return files.join(' and ')
     }, file => `Saved as ${file}.${boxed && kind === 'gcode' ? ' Unzip it to get the .gcode file.' : ''}`)
+    setBusy(false)
+  }
+  /** Every design in the library as G-code in one zip, a trophy's body and top as two files. */
+  const batch = async (items: Design[]) => {
+    setBusy(true)
+    await attempt(async () => {
+      const files: Record<string, string> = {}
+      for (const x of items) {
+        const now = dyed(x, spoolsOf(current().print.printer)), two = pieces(now)
+        for (const design of two ? [two.body, two.top] : [now]) files[`${fileName(design)}.gcode`] = (await gcode(design)).text
+        if (now.shape.trophy?.plaque) files[`${fileName(now)}-plaque.dxf`] = plaqueDxf(now.shape.trophy)
+      }
+      return saveZip(`weavex-batch-${new Date().toISOString().slice(0, 10)}-${Object.keys(files).length}`, files)
+    }, file => `Saved ${items.length} designs as ${file}.`)
     setBusy(false)
   }
   const shoot = async (solid: boolean) => {
@@ -262,7 +284,7 @@ function App() {
       <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 ? `${nth + 1}. ` : ''}{tab[1]}<small>{tab[2]}</small></h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
-      {step === 'design' && <DesignStep d={d} say={say} onKeep={shelve} />}
+      {step === 'design' && <DesignStep d={d} say={say} onKeep={shelve} busy={busy} onBatch={batch} />}
       {step === 'shape' && <ShapeStep d={d} free={path?.stats.glass ?? null} busy={busy} onSave={save} />}
       {step === 'stitch' && <StitchStep d={d} />}
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} wall={wall} setWall={setWall} part={part} pick={setPart} front={front} />}

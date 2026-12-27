@@ -8,7 +8,7 @@ import { LOGO_MIN, around, placeLogo } from './logo.ts'
 import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
 import { rising, waveAt } from './rise.ts'
 import { room as glassRoom } from './glass.ts'
-import { flushed, towerShape } from './purge.ts'
+import { flushed, primeOf, towerShape } from './purge.ts'
 
 const TAU = Math.PI * 2
 const frac = (x: number) => x - Math.floor(x)
@@ -252,7 +252,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   // One unbroken line from the floor to the rim, wherever no colour takes turns and nothing splits. Everything else is made of level, closed rings.
   const spiral = S.necks < 2 && S.legs < 2 && !turns
   // as in a slicer, only prints that change colour by themselves get a tower, and it ends at the last change
-  const tower = P.tower && changes && printer.multi ? towerShape(lw, beadArea(lw, slim), top[last], printer.towerBrim) : null
+  const tower = P.tower && changes && printer.multi ? towerShape(lw, beadArea(lw, slim), top[last], printer.towerBrim, primeOf(P)) : null
   let minPitch = Infinity
   const thinnest = Math.min(1, beadArea(Math.max(P.tip, lh), lh) / beadArea(lw, lh))
   const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity]
@@ -301,7 +301,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   // a line pushed out beyond this from one layer to the next has nothing under it
   const hold = 0.65 * lw, slowly = (size: number) => clamp(size / (0.4 * lw), 5, (L - floor) / 3)
   // where stitches stand in straight columns, each one may only grow and shrink as fast as the layer below can carry it
-  const straightUp = every === 1 && !turns && skip === 1 && T.drift % 1 === 0 && T.type !== 'line' && (T.bunch > 0 || T.tie > 0 || d.pattern.type !== 'all'), grown = new Map<string, Float32Array>()
+  const straightUp = every === 1 && !turns && skip === 1 && T.drift % 1 === 0 && T.type !== 'line' && (T.bunch > 0 || T.net !== undefined || T.tie > 0 || d.pattern.type !== 'all'), grown = new Map<string, Float32Array>()
   for (let j = from; j < to; j++) {
     layerStart[j] = p.n
     if (skip > 1 && j && j < floor - 1) continue // floor layers that nobody can see
@@ -319,9 +319,11 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
     p.scale = plump(high)
     if (tower && j <= last) {
       p.travel()
-      for (const line of tower.layer(j, slot !== slots[j - 1], beadArea(lw, high))) { for (const [x, y] of line) p.add(x - beside, y + beside, z1, 0, 65535, slot, 0, 1); p.travel() }
+      for (const line of tower.layer(j, slot !== slots[j - 1], beadArea(lw, high), top[j])) { for (const [x, y] of line) p.add(x - beside, y + beside, z1, 0, 65535, slot, 0, 1); p.travel() }
     }
-    for (let k = 0; k < loops.length; k++) {
+    // necks and legs are printed there and back, so the nozzle crosses the gap once a layer, not twice
+    for (let n = 0; n < loops.length; n++) {
+      const k = j % 2 ? loops.length - 1 - n : n
       const o = loops[k], m = o.length / 2, e = flat[k]
       const len = new Float32Array(m + 1), nx = new Float32Array(m), ny = new Float32Array(m)
       for (let i = 0; i < m; i++) {
@@ -368,10 +370,10 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       const cols = loops.length > 1 ? T.count : fine, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine
       const first = Math.floor(hash(j, 3, 7 + k) * N), steps = N + more[j], from0 = begin[j], base = spiral ? Math.round((from0 + shifts[j] - frac(row * T.drift) / N - lean(row, under, fine)) * N) : first
       const leaning = spiral ? lean(row, t, fine) - lean(row, under, fine) : 0
-      // Rows a single layer high shift bit by bit all the way round. Taller ones do it at once, between two stitches, somewhere else in every row.
-      const slip = tall > 1 && shifts[j] * N > 0.01 ? 1 + Math.floor(hash(row, 5, 11) * (steps - 1)) : -1
-      /** Place around, before combing, after y stitches of this ring. c is the stitch that this belongs to. */
-      const place0 = (y: number, c = Math.floor(y)) => spiral ? from0 + y / N + (slip < 0 ? y / steps : Number(c >= slip)) * shifts[j] + lerp(0, leaning, y / steps) : shift + (first + y) / N
+      // Rows a single layer high shift bit by bit all the way round. Taller ones do it over a few stitches, each a little wider so that none stands out, somewhere else in every row.
+      const ease = Math.min(12, steps / 3), slip = tall > 1 && shifts[j] * N > 0.01 ? hash(row, 5, 11) * (steps - ease) : -1
+      /** Place around, before combing, after y stitches of this ring. */
+      const place0 = (y: number) => spiral ? from0 + y / N + (slip < 0 ? y / steps : smooth(slip, slip + ease, y)) * shifts[j] + lerp(0, leaning, y / steps) : shift + (first + y) / N
       const time = (y: number) => spiral ? lerp(under, t, y / steps) : t, comb = (raw: number, t0 = t) => raw + combed(raw, t0)
       const r0 = comb(place0(0), under), over = spiral ? LAP / girth : pitch > 2 * LAP ? LAP / girth : Math.ceil(LAP / pitch) / N, base0 = skip > 1 ? z1 - high : z0
       const ring = (off: number, z: number, flow: number) => {
@@ -419,7 +421,8 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       // plain rings at foot and rim that the stitches grow out of
       const plainly = T.calm ? smooth(0, 1, t / T.calm) * smooth(0, 1, (1 - t) / T.calm) : 1
       const out = size * room * plainly * Math.max(0, 1 + T.grow * (2 * t - 1)) * (1 - T.swell * (0.5 + 0.5 * Math.cos(TAU * T.swellCount * t)))
-      const slant = T.flip && row % 2 ? -T.slant : T.slant
+      // rows that lean to and fro may not lean so far that their stitches end up over the gaps in one place and in line in another
+      const leans = T.flip && !turns ? Math.min(1, ((T.drift % 1 ? 0.125 : 0.25) * pitch) / Math.max(0.01, Math.abs(T.slant) * out)) * T.slant : T.slant, slant = T.flip && row % 2 ? -leans : leans
       for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92)
       // narrow at the split, so the pattern runs straight on from the body, then wider
       const apart = Math.min(S.necks > 1 ? Math.abs(here - S.neckAt) * S.height : Infinity, S.legs > 1 ? Math.abs(here - S.legAt) * S.height : Infinity), meltWide = 0.22 * clamp(apart / 25, 0.03, 1)
@@ -427,7 +430,9 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       // where stitches stand so close that their lines would overlap, the lines get thinner, or the plastic piles up
       const crowded = type !== 'line' && pitch < (loopy ? 6 : 4 * legs) * lw, slimmer: number[] = []
       // a loop shorter than a few lines has no room for a hole, so it opens up as it grows
-      const holeAt = (push: number) => clamp(push / (0.6 * lw) - 3, 0, 1)
+      // where stitches grow from layer to layer it opens no faster than they do, or its sides would hang in the air
+      const opens = loopy ? Math.max(0.6 * lw, straightUp ? pitch * Math.max(...unit.map(([x], i) => Math.abs(x - i / unit.length))) : 0) : 1
+      const holeAt = (push: number) => clamp((push - 1.8 * lw) / opens, 0, 1)
       const slimBy = (shape: [number, number][], push: number) => {
         let long = 0
         for (let i = 0; i < shape.length; i++) { const [x, y] = shape[i], [X, Y] = shape[i + 1] ?? [1, 0]; long += Math.hypot((X - x) * pitch, (Y - y) * push) }
@@ -466,7 +471,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         const melt = loops.length > 1 ? clamp((su - 0.5) / meltWide + 1, 0, 1) * Number(su < 0.5) : 0
         const strength = (tinted ? tint(centred, look) : melt ? lerp(print(place), print(frac(place - 1 / loops.length)), melt) : print(place)) * plain(S, angle(su), look)
         // inside a crease the stitches fan in towards each other, so they stop before they touch
-        const fold = bend(comb(place0(c - 0.5, c), t0), comb(place0(c + 1.5, c), t0)) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
+        const fold = bend(comb(place0(c - 0.5), t0), comb(place0(c + 1.5), t0)) / 2, free = fold > 0.02 ? Math.max(0, pitch - lw * 1.1) / fold : Infinity
         const tight = T.stream ? clamp((pitch * (1 + partAt(t0, cords) * TAU * K * Math.cos(TAU * K * raw + turn * t0)) - lw) / (lw * 0.9), 0, 1) : 1
         const stands = puffs && single && (T.on || T.rough) ? outness(S, angle(centred), look) : 1
         const skinny = (T.on > 0 ? 1 - T.on * (1 - stands) : 1 + T.on * stands) * (1 - (puffs ? T.rough * stands * hash(col, j, 5) : 0))
@@ -485,10 +490,9 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         const straight = type !== 'line' && ((merged ? false : second ? !both : !on) || push === 0), wideOpen = loopy ? holeAt(push * most) : 1
         const shape: [number, number][] = straight ? [[0, 0], [0.5, 0]] : wideOpen < 1 ? unit.map(([x, y], i) => [lerp(i / unit.length, x, wideOpen), y]) : unit
         const share = push && crowded ? (slimmer[Math.round(push * most * 20)] ??= slimBy(shape, push * most)) : 1
-        let path = shape === unit ? whole : straight ? bare : follow(shape)
-        if (c === slip) { const gap = shifts[j] * N, n = Math.ceil((gap * pitch) / stride); path = [...Array.from({ length: n }, (_, i): [number, number] => [gap * (i / n - 1), 0]), ...path] }
+        const path = shape === unit ? whole : straight ? bare : follow(shape)
         for (const [x, y] of path) {
-          const q = (c === slip ? Math.max(c, c + x) : c + x) / (spiral ? steps : N), raw = place0(c + x, c), s = comb(raw, time(c + x)), w = second && !both && !merged ? push : push * y
+          const q = (c + x) / (spiral ? steps : N), raw = place0(c + x), s = comb(raw, time(c + x)), w = second && !both && !merged ? push : push * y
           const edge = !spiral && (q < over || q > 1)
           rise = spiral ? q : 1
           const off = second && !both && !merged ? Math.min(w * most, ledge) : w * most, [px, py] = at(s, off, off * slant)
@@ -602,7 +606,7 @@ function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Arr
   for (let i = 0; i + 1 < flow.length; i++) {
     const l = Math.sqrt((pos[3 * i + 3] - pos[3 * i]) ** 2 + (pos[3 * i + 4] - pos[3 * i + 1]) ** 2 + (pos[3 * i + 5] - pos[3 * i + 2]) ** 2)
     const slot = meta[4 * i + 2]
-    if (slot === TRAVEL) seconds += l / 200 + 0.3
+    if (slot === TRAVEL) seconds += l / 300 + 0.3
     else {
       const g = l * per[slot] * flow[i]
       drawn += l; grams[slot] += g

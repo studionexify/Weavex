@@ -17,7 +17,7 @@ import { fileName, freeName, fromJSON, toJSON } from '../src/engine/project.ts'
 import { fewer, gather, thin } from '../src/engine/thin.ts'
 import { settle } from '../src/engine/settle.ts'
 import { plan } from '../src/engine/support.ts'
-import { PRIME, flushed } from '../src/engine/purge.ts'
+import { flushed, primeOf, towerShape } from '../src/engine/purge.ts'
 import { surprise } from '../src/engine/surprise.ts'
 import { LIGHTS, SAMPLES, freshLook, rays } from '../src/studio.ts'
 import { createHash } from 'node:crypto'
@@ -346,6 +346,23 @@ test('columns never slide sideways faster than the layer below can carry', () =>
   }
 })
 
+test('in one colour no motion lets rows slide out of step: stitches rest on the layer below', () => {
+  for (const { id, set } of MOTIONS) for (const type of ['wave', 'loop', 'block'] as const) {
+    const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; d.pattern.fade = 0; Object.assign(d.stitch, { type, count: 70, out: 3, every: 1, tall: 1, drift: 0 }, set) })
+    const { pos, layerStart, stats } = makePath(d), cell = d.print.lw / 2, seen = new Map<number, number>(); let hung = 0, all = 0
+    for (let j = d.print.floor; j < stats.layers; j++) {
+      const spots: [number, number][] = []
+      for (let i = layerStart[j]; i < layerStart[j + 1] - 1; i++) {
+        const dx = pos[3 * i + 3] - pos[3 * i], dy = pos[3 * i + 4] - pos[3 * i + 1], n = Math.ceil(Math.hypot(dx, dy) / cell)
+        for (let q = 0; q < n; q++) spots.push([Math.round((pos[3 * i] + (dx * q) / n) / cell), Math.round((pos[3 * i + 1] + (dy * q) / n) / cell)])
+      }
+      if (j > d.print.floor) for (const [x, y] of spots) { all++; if ((seen.get(x * 8192 + y) ?? -1) < j - 1) hung++ }
+      for (const [x, y] of spots) for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) seen.set((x + a) * 8192 + y + b, j)
+    }
+    assert.ok(hung / all < 0.01, `${id} ${type}: ${hung / all} in the air`)
+  }
+})
+
 test('cords split evenly on the way up, and join when turned over', () => {
   for (const fork of [2, -2]) {
     const d = small(d => { d.color.mode = 'solid'; d.pattern.type = 'all'; Object.assign(d.stitch, { type: 'wave', count: 64, tall: 1, every: 1, drift: 0, fork }) })
@@ -443,14 +460,48 @@ for (const id of ['a1', 'p1s', 'u1'] as const) test(`${id}: the purge tower prim
   for (let j = 0; j < stats.layers; j++) {
     let primed = 0, i = layerStart[j]
     assert.equal(own(i), j <= last, `layer ${j}`)
-    for (; own(i); i++) if (meta[4 * i + 2] !== TRAVEL) primed += Math.hypot(pos[3 * i + 3] - pos[3 * i], pos[3 * i + 4] - pos[3 * i + 1]) * area * flow[i]; else if (primed && (j === first || j === last)) break
-    if (j === first || j === last) assert.ok(primed >= PRIME && primed < PRIME * 1.5, `primed ${primed}`)
+    for (; own(i); i++) if (meta[4 * i + 2] !== TRAVEL) primed += Math.hypot(pos[3 * i + 3] - pos[3 * i], pos[3 * i + 4] - pos[3 * i + 1]) * area * flow[i]
+    if (j === first || j === last) assert.ok(primed >= primeOf(d.print) * 0.98 && primed < primeOf(d.print) * 1.7, `primed ${primed}`)
   }
   // clear of the piece
   const gap = (() => { const T: number[] = [], S: number[] = []; for (let i = 0; i < layerStart[stats.layers]; i++) (own(i) ? T : S).push(i); let m = Infinity; for (const a of T.slice(0, 400)) for (const b of S.filter((_, k) => k % 5 === 0)) m = Math.min(m, Math.hypot(pos[3 * a] - pos[3 * b], pos[3 * a + 1] - pos[3 * b + 1])); return m })()
   assert.ok(gap > 3, `gap ${gap}`)
   const g = makeGcode(d, path, machine(id))
   assert.equal(stats.flush > 0, id !== 'u1'); assert.ok(stats.tower > 0); assert.doesNotMatch(g, /NaN|undefined/)
+})
+
+test('the purge tower is small, but its feet are as wide as its height asks', () => {
+  for (const [tall, wide] of [[40, 14], [100, 20], [250, 40]]) for (const lw of [0.42, 0.6, 1.2]) {
+    const area = beadArea(lw, lw / 2), T = towerShape(lw, area, tall, 6, 20), size = (l: [number, number][]) => Math.max(...l.map(p => p[0])) - Math.min(...l.map(p => p[0]))
+    const plastic = (ls: [number, number][][]) => ls.reduce((s, l) => s + l.reduce((q, p, i) => q + (i ? Math.hypot(p[0] - l[i - 1][0], p[1] - l[i - 1][1]) : 0), 0), 0) * area
+    const foot = T.layer(1, false, area, lw), top = T.layer(200, false, area, tall), prime = T.layer(200, true, area, tall)
+    assert.ok(size(foot[1]) >= wide, `${tall} mm: foot ${size(foot[1])}`)
+    assert.ok(size(top[1]) < size(foot[1]))
+    assert.ok(plastic(prime) >= 19.6 && plastic(prime) < Math.max(34, area * 135), `${lw} mm: ${plastic(prime)}`)
+    assert.ok(T.layer(0, true, area, lw / 2).length >= Math.round(6 / lw) + 2, 'a brim, the wall and a solid floor')
+  }
+})
+
+test('between necks the nozzle wipes, pulls back and lifts before it crosses, and nothing is drawn in the gap', () => {
+  const d = small(d => { d.shape = { ...presetShape('twins'), height: 90, width: 70 } }), path = makePath(d), g = makeGcode(d, path, machine(d.print.printer)).split('\n')
+  let x = 0, y = 0, z = 0, back = 0, far = 0, wiped = 0
+  const from = g.findIndex(l => l.startsWith(';LAYER:4')), to = g.findLastIndex(l => l.startsWith(';LAYER:'))
+  for (const l of g.slice(from, to)) {
+    if (!l.startsWith('G1')) continue
+    const at = (k: string) => { const m = new RegExp(`${k}(-?[\\d.]+)`).exec(l); return m ? Number(m[1]) : null }, e = at('E'), X = at('X') ?? x, Y = at('Y') ?? y, Z = at('Z') ?? z, m = Math.hypot(X - x, Y - y)
+    if (e !== null && e < 0 && m) wiped++
+    if (e !== null) back = Math.max(0, back - e); if (e !== null && e > 0) back = 0
+    if (m > 6 && (e === null || e === 0)) { far++; assert.ok(back > 0.5, `crosses ${m} mm without pulling back`) }
+    x = X; y = Y; z = Z
+  }
+  assert.ok(far > 20 && wiped >= far * 0.9, `${far} crossings, ${wiped} wiped moves`)
+})
+
+for (const id of ['a1', 'u1'] as const) test(`${id}: after a colour change the nozzle lifts before it goes anywhere`, () => {
+  const d = small(d => { d.print.printer = id; d.color.mode = 'solid'; d.bands = [{ from: 0.3, to: 0.6, size: 1, slot: 1 } as any] }), m = machine(id), g = makeGcode(d, makePath(d), m)
+  const parts = g.split(m.change.trim().split('\n').at(-1)!.trim()).slice(1)
+  assert.ok(parts.length >= 2)
+  for (const p of parts) assert.doesNotMatch(p.split('\n').slice(1, 9).join('\n').split('G1 Z')[0], /G1 X/)
 })
 
 test('no purge tower in one colour, or where filament is swapped by hand', () => {

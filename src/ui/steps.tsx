@@ -50,7 +50,7 @@ function Raised({ d, say }: { d: Design; say: (s: string) => void }) {
 const SHUFFLES: PatternType[] = ['scatter', 'blocks', 'streaks', 'marble', 'clouds', 'ikat', 'smoke', 'dunes', 'water', 'contours', 'aurora', 'rain', 'wood', 'breeze', 'mist', 'dashes', 'pools', 'silk', 'agate', 'maze', 'loops', 'pebbles', 'crackle', 'terrazzo', 'leopard', 'bubbles', 'confetti', 'grass']
 const PATTERN_GROUPS_IDS = PATTERN_GROUPS.map(g => ({ label: g.label as string, items: g.items.map(x => x[0]) as PatternType[] }))
 const SECOND = PATTERN_GROUPS_IDS.map((g, i) => ({ label: g.label, items: [...(i ? [] : ['none' as const]), ...g.items.filter(x => x !== 'all' && x !== 'image')] }))
-const LOOKS = (x: Section) => LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.filter(l => sectionOf(l.shape.preset) === x).map(l => l.label) })).filter(g => g.items.length), BY_NAME = new Map(LOOK_GROUPS.flatMap(g => g.items.map(l => [l.label, l] as const))), PLAIN = defaultDesign()
+const LOOKS = (x: Section) => LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.filter(l => sectionOf(l.shape.preset) === x).map(l => l.label) })).filter(g => g.items.length), ALL_LOOKS = LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.map(l => l.label) })), BY_NAME = new Map(LOOK_GROUPS.flatMap(g => g.items.map(l => [l.label, l] as const))), PLAIN = defaultDesign()
 
 function WallLoops({ d }: { d: Design }) {
   const n = d.print.loops, thick = d.print.lw * (1 + (n - 1) * 0.92)
@@ -123,14 +123,14 @@ function CandlePart({ d, free, busy, onSave }: { d: Design; free: number | null;
 const FORMS: { id: PlaqueForm; label: string }[] = [{ id: 'rounded', label: 'Rounded' }, { id: 'rect', label: 'Square corners' }, { id: 'cut', label: 'Cut corners' }, { id: 'oval', label: 'Oval' }, { id: 'arch', label: 'Arch' }, { id: 'shield', label: 'Shield' }]
 const PLATES = [['metal', 'Metal', 1.5], ['acrylic', 'Acrylic', 3], ['wood', 'Wood or MDF', 4]] as const
 /** The plaque face, the top that prints by itself, and the room for weight. */
-function TrophyPart({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Save }) {
+function TrophyPart({ part, d, busy, onSave }: { part: 'plaque' | 'top'; d: Design; busy: boolean; onSave: Save }) {
   const t = d.shape.trophy, s = d.shape
   const ml = useMemo(() => (t ? room(d) : 0), [s, d.print.loops, d.print.lw, d.print.lh, d.print.floor]) // eslint-disable-line
   if (!t) return <button className="soft" onClick={() => commit({ ...d, section: 'trophy', shape: { ...s, trophy: freshTrophy() }, print: strong(d.print) })}><Icon name="plus" />Add a plaque and a separate top</button>
   const set = (x: Partial<Trophy>, key = '') => commit({ ...d, shape: { ...s, trophy: { ...t, ...x } } }, key && `trophy.${key}`)
   const plate = PLATES.find(p => p[2] === t.thick)?.[0] ?? 'own', bambu = PRINTERS[d.print.printer].flavor === 'bambu', kind = bambu ? '3mf' : 'gcode'
   const two = t.top ? pieces(d) : null, tight = !!two && two.body.shape.win!.rs < 10
-  return <>
+  if (part === 'plaque') return <>
     <Toggle label="Plaque" on={t.plaque} onChange={plaque => set({ plaque })} />
     {t.plaque && <>
       <Choice label="Plaque form" value={t.form} options={FORMS} onPick={form => set({ form })} />
@@ -143,6 +143,8 @@ function TrophyPart({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Sav
       <Choice label="Plaque face" value={t.flat ? 'flat' : 'curve'} options={[{ id: 'flat', label: 'Flat' }, { id: 'curve', label: 'Follows the curve' }]} onPick={v => set({ flat: v === 'flat' })} />
       <button className="soft" onClick={() => saveDxf(d, plaqueDxf(t))}><Icon name="save" />Save plaque drawing (DXF)</button>
     </>}
+  </>
+  return <>
     <Toggle label="Print the top separately" on={t.top} onChange={top => set({ top })} />
     {t.top && <>
       <Slider label="Where the top parts" value={t.split} min={0.3} max={0.95} step={0.01} unit="%" scale={100} onChange={split => set({ split }, 's')} />
@@ -171,17 +173,15 @@ function MyDesigns({ d, say, onKeep, busy, onBatch }: { d: Design; say: (s: stri
   </Pages>
 }
 
-/** Step 1: something finished to start from. */
 /** What kind of piece is being made. Each section has its own ready designs and base shapes. */
-export const Sections = ({ d }: { d: Design }) =>
-  <div className="sections" role="group" aria-label="What you are making">{SECTIONS.map(x => <button key={x.id} aria-pressed={x.id === d.section} onClick={() => commit({ ...d, section: x.id })}>{x.label}</button>)}</div>
+const sectionsOf = (d: Design) => ({ value: d.section, options: SECTIONS, onPick: (section: Section) => commit({ ...d, section }) })
 
+/** Step 1: something finished to start from. */
 export function DesignStep({ d, say, onKeep, busy, onBatch }: { d: Design; say: (s: string) => void; onKeep: () => void; busy: boolean; onBatch: (all: Design[]) => void }) {
   useLoaded(); const tint = tintOf(d), mine = useLibrary(), [own, setOwn] = useState(false), groups = useMemo(() => LOOKS(d.section), [d.section])
   return <>
-    <Sections d={d} />
     <Tabs label="Which designs" value={own ? 'mine' : 'ready'} onPick={v => setOwn(v === 'mine')} options={[{ id: 'ready', icon: 'design', label: `Ready (${groups.reduce((n, g) => n + g.items.length, 0)})` }, { id: 'mine', icon: 'heart', label: `Mine (${mine.items.length})` }]} />
-    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery find big label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
+    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery find big label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} sections={sectionsOf(d)} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
   </>
 }
 const Tabs = <T extends string>({ label, options, value, onPick }: { label: string; options: { id: T; icon: Parameters<typeof Icon>[0]['name']; label: string }[]; value: T; onPick: (v: T) => void }) =>
@@ -193,13 +193,15 @@ export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest con
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
   return <>
-    <Sections d={d} />
-    <Gallery<string> label="Base shapes" value={s.preset} groups={shapeGroups(d.section)} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
+    <Gallery<string> label="Base shapes" value={s.preset} groups={shapeGroups(d.section)} sections={sectionsOf(d)} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
       onPick={id => commit(onShape(d, id))} adjust={() => <>
     {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
-    {(d.section === 'candle' || d.candle) && <section className="stack"><Title icon="glass">Candle</Title><CandlePart d={d} free={free} busy={busy} onSave={onSave} /></section>}
-    {(d.section === 'trophy' || s.trophy) && <section className="stack"><Title icon="ready">Trophy</Title><TrophyPart d={d} busy={busy} onSave={onSave} /></section>}
     <More groups={[
+      ...(d.section === 'candle' || d.candle ? [
+        { id: 'candle', icon: 'glass' as const, label: 'Candle', hint: 'Flame or LED, the glass or taper, and its seat', now: d.candle ? (d.candle.flame ? 'Flame' : 'LED') : '', body: <CandlePart d={d} free={free} busy={busy} onSave={onSave} /> }] : []),
+      ...(d.section === 'trophy' || s.trophy ? [
+        { id: 'plaque', icon: 'ready' as const, label: 'Plaque', hint: 'Its form, size, place and drawing', now: s.trophy?.plaque ? 'On' : '', body: <TrophyPart part="plaque" d={d} busy={busy} onSave={onSave} /> },
+        { id: 'top', icon: 'layers' as const, label: 'Separate top', hint: 'A top that prints by itself, and room for weight', now: s.trophy?.top ? 'On' : '', body: <TrophyPart part="top" d={d} busy={busy} onSave={onSave} /> }] : []),
       { id: 'loops', icon: 'loops', label: 'Wall loops', hint: 'For a thicker, stronger wall', now: d.print.loops > 1 ? String(d.print.loops) : '', body: <WallLoops d={d} /> },
       ...d.candle ? [] : [{ id: 'glass', icon: 'glass' as const, label: 'Container inside', hint: 'Holds water, bought or printed', now: d.glass.on ? 'On' : '', body: <GlassInside d={d} widest={free} busy={busy} onSave={onSave} /> }],
       { id: 'draw', icon: 'pen', label: 'Draw the side', hint: 'Drag the outline by hand', body: <><ProfileEditor shape={s} onChange={pts => patch('shape', { pts }, 'pts')} /></> },

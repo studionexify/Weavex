@@ -107,7 +107,7 @@ aside:not(:has(>.tabs)) .bar:has(>i:first-child){position:absolute;right:96px;to
 .track:hover .knob{scale:1.15}
 .track input{position:absolute;inset:-4px 0;width:100%;height:36px;margin:0;opacity:0;cursor:grab;touch-action:pan-y}
 .track:has(:focus-visible) .knob{outline:2px solid var(--ink);outline-offset:1px}
-.sections{display:flex;flex-wrap:wrap;gap:6px;padding:2px 0 6px}.sections button{flex:none;padding:8px 14px;border-radius:999px;background:var(--press);font-size:15px;white-space:nowrap}.sections button[aria-pressed=true]{background:var(--hot);color:#fff;font-weight:600}
+.sections{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}.sections button{background:var(--press);font-size:13px;font-weight:600;line-height:1.1;padding:0 4px}.sections button:hover{color:var(--hot)}.sections [aria-pressed=true]{background:var(--hot);color:var(--on-hot)!important}.group small{display:block;font-size:11px;font-weight:500;line-height:1.1;opacity:.75;overflow:hidden;text-overflow:ellipsis}
 
 .more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.more:has(>:only-child){grid-template-columns:1fr}
 .more button{display:grid;justify-items:center;align-content:center;gap:3px;min-height:80px;padding:8px 4px;border-radius:16px;background:var(--press);font-size:13px;line-height:1.15;text-align:center;border:2px solid transparent}.more button:hover{border-color:color-mix(in srgb,var(--hot) 45%,transparent)}.more .icon{width:27px;color:var(--hot)}.more small{font-size:12px;line-height:1.15;color:var(--hot);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

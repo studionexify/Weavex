@@ -134,14 +134,18 @@ form.word{display:grid;gap:6px;min-height:0}.word input{min-height:var(--tap);bo
 .toggle i{width:32px;height:18px;border-radius:9px;background:light-dark(#cdb6c8,#6b4a57);flex:none;position:relative;transition:background .15s}
 .toggle i::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .15s}
 .toggle input:checked+i{background:var(--hot)}.toggle input:checked+i::after{left:16px}.toggle input:focus-visible+i{outline:2px solid var(--ink)}
-.graph{display:grid;gap:6px;flex:none}aside{container-type:size}
-.graph svg{width:100%;height:clamp(96px,24cqh,260px);touch-action:none;background:var(--press);border-radius:10px;user-select:none}
+.graph{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;flex:none;position:relative}
+.graph .grow{position:absolute;right:4px;top:4px;padding:0;min-width:40px;min-height:40px;background:var(--card);color:var(--hot);border-radius:12px}.graph .grow svg{width:20px;height:auto;background:none;display:block;margin:auto}
+/* made larger, the panel grows to make room and the 3D view stays beside it */
+.app.open:has(.graph.wide){--panel:calc(min(56vw,1000px)/var(--k))}aside:has(>.graph.wide)>:is(.gallery,.pages){display:none}.graph.wide{flex:1 1 0;min-height:0;grid-template-rows:minmax(0,1fr) auto auto}.graph.wide>svg{height:100%}
+.graph.wide :is(.tick text,.tag){font-size:13px}
+.graph>svg{width:100%;height:clamp(96px,calc(24vh/var(--k)),260px);touch-action:none;background:var(--press);border-radius:10px;user-select:none}
 .graph .area{fill:color-mix(in srgb,var(--hot) 14%,transparent)}.graph .edge{fill:none;stroke:var(--hot);stroke-width:2}.graph .ghost{fill:none;stroke:var(--ink);opacity:.25;stroke-width:1.2}
 .graph .steep{fill:none;stroke:#d9480f;stroke-width:3.5}.graph .axis{stroke:var(--ink);opacity:.35;stroke-dasharray:3 3}
-.graph .tick line{stroke:var(--ink);opacity:.08}.graph .tick text,.graph .tag{font-size:9px;fill:var(--ink);opacity:.55;text-anchor:end}.graph .tag{text-anchor:start;opacity:.9;font-weight:600}
-.graph circle{fill:var(--card);stroke:var(--hot);stroke-width:2;cursor:grab}.graph circle.on{fill:var(--hot)}.graph circle.hit{fill:transparent;stroke:none;cursor:grab}
-.graph-row,.graph .tools{display:flex;gap:6px;flex-wrap:nowrap}.graph .tools button{flex:1 1 auto;min-width:36px;min-height:36px;padding:0 8px;font-size:12px;white-space:nowrap}.num{flex:1;display:flex;align-items:center;gap:6px;background:var(--press);border-radius:8px;padding:4px 8px;font-size:13px}
-.num input{width:100%;min-width:0;border:0;background:transparent;font:inherit;color:inherit}.num span{flex:none;opacity:.7}.num i{font-style:normal;opacity:.6}
+.graph .tick line{stroke:var(--ink);opacity:.08}.graph .tick text,.graph .tag{font-size:10.5px;fill:var(--ink);opacity:.55;text-anchor:end}.graph .tag{text-anchor:start;opacity:.9;font-weight:600}
+.graph circle{fill:var(--card);stroke:var(--hot);stroke-width:2;cursor:grab}.graph circle.on{fill:var(--hot)}
+.graph-row,.graph .tools{display:flex;gap:6px;flex-wrap:nowrap}.graph .tools button{flex:1 1 auto;min-width:36px;min-height:36px;padding:0 8px;font-size:12px;white-space:nowrap}.num{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:6px;background:var(--press);border-radius:8px;padding:4px 8px;font-size:13px}
+.num input{width:100%;min-width:0;border:0;background:transparent;font:inherit;color:inherit}.num span{flex:none;opacity:.7}.num i{flex:none;font-style:normal;opacity:.6}
 .filaments{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .reel{padding:0;height:40px;cursor:pointer;display:grid;place-items:center;background:var(--c);box-shadow:inset 0 0 0 1px #0002}.reel span{font-size:11px;font-weight:600;line-height:18px;min-width:18px;border-radius:9px;background:var(--card);color:var(--ink);text-align:center}
 .dyebox{position:fixed;inset:auto;margin:0;width:232px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);box-shadow:0 8px 28px #0003}.dyebox:popover-open{display:grid;gap:8px}
@@ -193,7 +197,7 @@ footer .minor{height:58px;font-size:13px}footer .minor svg{width:25px;height:25p
 .empty{display:grid;justify-items:center;gap:12px;text-align:center;padding:18px 8px;break-inside:avoid}.empty .icon{width:48px;height:48px;color:var(--hot)}.empty p{margin:0}.empty button{width:100%}
 @media(max-width:760px){
 .app{--side:0px;--bar:54px;--foot:calc(60px + env(safe-area-inset-bottom));--tray:52%}
-.app:has(aside .graph){--tray:62%}
+.app:has(aside .graph){--tray:62%}.graph>svg{height:clamp(96px,calc(15vh/var(--k)),260px)}.app.open:has(.graph.wide){--tray:74%}.app:has(.graph.wide) .rail{display:none}
 .stage{inset:calc(var(--bar)*var(--k)) 0 calc(var(--foot)*var(--k))}.app.open .stage{left:0;bottom:calc(var(--tray) + var(--foot)*var(--k))}
 aside{left:0;right:0;width:auto;top:auto;bottom:var(--foot);height:var(--tray);border:0;border-radius:20px 20px 0 0;gap:8px;padding:0 12px 8px}
 .head{min-height:48px;padding-block:2px;margin-inline:-12px;padding-left:12px}.head>.icon{width:34px;height:34px;padding:6px}#design-name,.roll,h1{display:none}header{padding:0 8px}.menus{margin:0}
@@ -214,6 +218,8 @@ input,select{font-size:16px}.value input,.pick select{font-size:14px}
 .narrow .head>.icon,.narrow .render span,.narrow .tabs .icon{display:none}.app.narrow nav .render{padding:0 10px}.narrow .menus>div>button{padding:0 9px}.narrow header{gap:2px}.narrow nav [aria-label=Redo]{display:none}.narrow .tabs button{padding:0 2px!important}.narrow .menu{position:fixed;left:8px;top:var(--bar)}.narrow .tools{flex-wrap:wrap}.narrow .tools h3{flex:1 0 100%}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .flow .choice.art canvas{max-height:max(34px,calc(100cqh - 46px));width:auto}
+/* a picture not painted yet is 0 px in itself: its place must not depend on that, or the tiles jump between pages and lose their pictures */
+.flow .choice.art canvas:not(.lit){width:min(100%,180px,max(37px,(100cqh - 46px)*1.1));height:auto;max-height:none}
 .layers{display:grid;gap:6px;flex:none}.layer-list{display:flex;flex-wrap:wrap;gap:6px;max-height:84px;overflow:hidden auto}
 .layer-list button{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:10px;padding:3px 9px 3px 5px;min-height:34px;font-size:13px}
 .layer-list button svg{width:24px;height:24px;fill:currentColor}.layer-list small{font-size:11px;opacity:.65}

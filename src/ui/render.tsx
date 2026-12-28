@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { BACKDROPS, FINISHES, FRAMES, LIGHTS, type Look, PAPERS, QUALITY, SHOTS, type Shot, SIZES, STUDIOS, TABLES } from '../studio.ts'
 import { Choice, Icon, More, Pages, Pick, Slider, Title, Toggle, Dye } from './bits.tsx'
-import { Tabs } from './steps.tsx'
+import { Tabs } from './controls.tsx'
 
 const list = <T extends string>(all: Record<T, { label: string }>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id].label }))
 const names = <T extends string>(all: Record<T, string>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id] }))

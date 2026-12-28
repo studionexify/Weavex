@@ -13,7 +13,9 @@ import { crown } from './engine/lamp.ts'
 import { pieces, plaqueDxf } from './engine/trophy.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
-import { boxed, save3mf, saveGcode, savePicture, savePictures, saveProject, saveZip } from './export.ts'
+import type { Version } from './stitcher/pack.ts'
+import { type Order, type Wish, orders } from './engine/versions.ts'
+import { boxed, save3mf, saveGcode, savePack, savePicture, savePictures, saveProject, saveZip } from './export.ts'
 import { keepDesign } from './library.ts'
 import { sendPrint } from './link.ts'
 import { machine } from './machines/index.ts'
@@ -85,15 +87,19 @@ function useEngine(design: Design) {
   const gcode = (d: Design) => new Promise<Extract<Answer, { kind: 'gcode' }>>((ok, no) => {
     const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current[0].postMessage({ kind: 'gcode', id: s.id, design: d, machine: machine(d.print.printer) } satisfies Ask)
   })
+  /** One version of a design for the Stitcher. The engines take turns, so several are made at once. */
+  const version = (order: Order) => new Promise<Extract<Answer, { kind: 'version' }>>((ok, no) => {
+    const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current[s.id % w.current.length].postMessage({ kind: 'version', id: s.id, order } satisfies Ask)
+  })
   /** The path as the plastic really settles, for pictures. */
   const settled = useCallback((p: Shown, d: Design) => new Promise<Extract<Answer, { kind: 'real' }>>((ok, no) => {
     const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current[w.current.length - 1].postMessage({ kind: 'real', id: s.id, path: p, print: d.print, most: TOUCH ? 1_200_000 : 2_500_000 } satisfies Ask)
   }), [])
-  return { path, error, gcode, settled }
+  return { path, error, gcode, version, settled }
 }
 
 function App() {
-  const d = useDesign(), { path, error, gcode, settled } = useEngine(d)
+  const d = useDesign(), { path, error, gcode, version, settled } = useEngine(d), [packing, setPacking] = useState('')
   const [step, setStep] = useState<Step | null>('design'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
   const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState<'File' | 'Edit' | 'View' | ''>(''), [wanted, setSize] = useState(startSize), [sizes, setSizes] = useState(sizesHere), size = Math.min(wanted, sizes[sizes.length - 1]), [fail, setFail] = useState('')
@@ -242,6 +248,20 @@ function App() {
     }, file => `Saved ${items.length} designs as ${file}.`)
     setBusy(false)
   }
+  /** The design in every version that is asked for, in one zip for Nexify Stitcher. */
+  const packUp = async (w: Wish) => {
+    setBusy(true); setPacking('Weaving…')
+    await attempt(async () => {
+      const now = dyed(current(), spoolsOf(current().print.printer)), all = orders(now, w); let ready = 0
+      const made = await Promise.allSettled(all.map(o => version(o).then(a => { setPacking(`Weaving ${++ready} of ${all.length}…`); return a.made })))
+      const why = made.find(m => m.status === 'rejected'), files: Record<string, Uint8Array> = {}, versions: Version[] = []
+      made.forEach((m, i) => { if (m.status === 'rejected') return; const { design: _, ...o } = all[i], { bytes, ...rest } = m.value; files[o.file] = bytes; versions.push({ ...o, ...rest }) })
+      if (!versions.length) throw new Error((why as PromiseRejectedResult).reason.message)
+      const name = await savePack({ stitcher: 1, name: now.name.trim() || 'Weavex design', colors: now.color.palette, versions }, files, fileName(now).replace(`-${now.print.printer}-`, '-'))
+      return name && [name, all.length - versions.length, (why as PromiseRejectedResult | undefined)?.reason.message]
+    }, ([name, out, why]) => `Saved as ${name}.${out ? ` ${out} left out: ${why}` : ''}`)
+    setPacking(''); setBusy(false)
+  }
   /** Every chosen shot in turn: one is shown to keep or not, more go straight into one zip. */
   const shoot = async (solid: boolean) => {
     const v = view.current!, list = look.shots.filter(x => x.on), now = current(), back = { ...look.shots[look.at], ...v.angle() }
@@ -338,7 +358,7 @@ function App() {
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} wall={wall} setWall={setWall} part={part} pick={setPart} front={front} />}
       {step === 'colour' && <ColorStep d={d} say={say} toLayers={() => setStep('layers')} />}
       {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
-      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} onSend={send} say={say} tab={printTab} setTab={setPrintTab} />}
+      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} onSend={send} onPack={packUp} packing={packing} say={say} tab={printTab} setTab={setPrintTab} />}
       <div className="walk">{nth > 0 && <button aria-label={`Back to ${STEPS[nth - 1][1]}`} onClick={() => setStep(STEPS[nth - 1][0])}><Icon name="down" />{STEPS[nth - 1][1]}</button>}{next && <button className="next" onClick={() => setStep(next[0])}>Next: {next[1]}<Icon name="down" /></button>}</div>
     </aside>}
 

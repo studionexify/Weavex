@@ -177,6 +177,8 @@ footer .minor{height:58px;font-size:13px}footer .minor svg{width:25px;height:25p
 .toast{position:absolute;z-index:5;right:64px;bottom:16px;background:var(--ink);color:var(--card);padding:9px 14px;border-radius:8px;max-width:340px}.toast:empty{display:none}
 
 .flow>.notes{margin-bottom:14px}.tabs:has(button:nth-child(4)) button{flex-direction:column;gap:1px!important;font-size:13px!important;padding:3px 2px;min-height:50px}
+/* tick more than one */
+.ticks{display:grid;gap:10px;break-inside:avoid}.ticks h3{margin:0}.ticks .choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr))}.ticks .choice button{padding:0 4px}
 /* the printers as they are now */
 .cam{position:relative;width:100%;aspect-ratio:16/9;padding:0;border-radius:16px;overflow:hidden;background:var(--press)}.cam:disabled{opacity:1}.cam img{width:100%;height:100%;object-fit:cover;display:block}.cam>span{display:grid;place-items:center;align-content:center;gap:4px;height:100%;color:var(--quiet);font-size:14px}.cam>span .icon{width:34px}
 .cam b{position:absolute;left:8px;top:8px;padding:3px 10px;border-radius:99px;background:var(--card);color:var(--ink);font-size:13px;font-weight:600}.cam b::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--quiet)}.cam b:is([data-state=printing],[data-state=done],[data-state=idle])::before{background:#2f9e62}.cam b:is([data-state=paused],[data-state=error])::before{background:#e08a1e}

@@ -1,6 +1,8 @@
 import { PRINTERS } from './printers.ts'
 import type { Print } from './design.ts'
 
+export { flushed } from './bead.ts'
+
 /** Changing colour the way BambuStudio and Snapmaker Orca do: flush, then prime on a tower. Settings come from the owner's own sliced files. */
 
 const RIB = 6, EXTRA = 8, CORE = 10
@@ -8,19 +10,6 @@ const RIB = 6, EXTRA = 8, CORE = 10
 export const primeOf = (p: Print) => p.machines[`${p.printer}.prime`] ?? PRINTERS[p.printer].prime
 /** Smallest safe width for a tower this tall, mm. shortcut: from memory of the slicers' own table, check against a sliced multicolour file. */
 const STEADY = [[0, 5], [100, 20], [250, 40], [350, 60], [500, 80]]
-
-const read = (hex: string) => {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), v = Math.max(r, g, b), d = v - Math.min(r, g, b)
-  const h = !d ? 0 : v === r ? (g - b) / d : v === g ? (b - r) / d + 2 : (r - g) / d + 4, a = (h * Math.PI) / 3
-  return { x: Math.cos(a) * d, y: Math.sin(a) * d, v, light: 0.3 * r + 0.59 * g + 0.11 * b }
-}
-/** Filament flushed to go from one colour to another, mm3: little from light to dark, a lot from dark to light. held is what the nozzle holds. */
-export function flushed(from: string, to: string, held: number) {
-  const a = read(from), b = read(to), up = b.light >= a.light
-  const light = up ? (b.light - a.light) ** 0.7 * 560 : (a.light - b.light) * 80
-  const hue = 230 * Math.min(up ? 1.2 : 0.67 * b.v + 0.33 * a.v, 1.2, Math.hypot(a.x - b.x, a.y - b.y))
-  return Math.max(60, Math.sqrt(hue * hue + light * light + hue * light)) + held
-}
 
 export type Line = [number, number][]
 /**

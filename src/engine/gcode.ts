@@ -1,28 +1,35 @@
-import { type Design } from './design.ts'
-import { type Toolpath, TRAVEL, beadArea } from './path.ts'
-import { PRINTERS, spool } from './printers.ts'
-import { fileName } from './project.ts'
-import { flushed } from './purge.ts'
+import type { Toolpath } from './path.ts'
+import type { Printer, spool } from './printers.ts'
 import { type Vars, render } from './template.ts'
+import { TRAVEL, beadArea, flushed } from './bead.ts'
 
-export interface Machine { start: string; change: string; end: string }
+export interface Machine { start: string; change: string; end: string; /** Runs at every layer. */ layer?: string }
+/** A colour of the piece: where it sits in the printer, and how its filament prints. */
+export type Loaded = Omit<ReturnType<typeof spool>, 'maxFlow'> & { maxFlow: number; color: string }
+/** All that turns a path into a file for one printer. */
+export interface Job {
+  name: string; printer: Printer; tip: number; lw: number; lh: number; spools: Loaded[]
+  /** Several necks or legs, with open air between them. */ apart: boolean
+  /** mm away from the middle of the bed. */ shift: [number, number]
+}
+export type Printed = Pick<Toolpath, 'pos' | 'meta' | 'flow' | 'layerStart' | 'layerTop' | 'layerSlot'> & { stats: Pick<Toolpath['stats'], 'box' | 'speed' | 'layers' | 'seconds' | 'top'> }
 /** mm the nozzle wipes along the wall before it leaves, as in the owner's own sliced files. */
 const WIPE = 2
 const FILAMENT = Math.PI * (1.75 / 2) ** 2
 
-export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
-  const blocked = path.stats.warnings.find(w => w.level === 'stop')
-  if (blocked) throw new Error(blocked.text)
-  const P = d.print, pr = PRINTERS[P.printer], { pos, meta, flow, layerStart, layerSlot, stats } = path
+export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shift }: Job, path: Printed, tpl: Machine): string {
+  const { pos, meta, flow, layerStart, layerSlot, stats } = path
   const [x0, y0, x1, y1] = stats.box
-  const cx = pr.origin[0] + pr.bed[0] / 2 - (x0 + x1) / 2, cy = pr.origin[1] + pr.bed[1] / 2 - (y0 + y1) / 2
-  const area = beadArea(P.lw, P.lh), speed = path.stats.speed
+  const cx = pr.origin[0] + pr.bed[0] / 2 - (x0 + x1) / 2 + shift[0], cy = pr.origin[1] + pr.bed[1] / 2 - (y0 + y1) / 2 + shift[1]
+  const area = beadArea(lw, lh), speed = path.stats.speed
   /** Colours are numbered as in the design, and the printer by where each one sits. */
-  const spools = [0, 1, 2, 3].map(i => ({ ...spool(P, i), color: d.color.palette[i].toUpperCase() })), placed = [...spools].sort((a, b) => a.at - b.at), hot = (s: typeof spools[0]) => Math.max(s.nozzle, s.hottest)
+  const placed = [...spools].sort((a, b) => a.at - b.at), hot = (s: Loaded) => Math.max(s.nozzle, s.hottest)
+  /** Each colour has a nozzle of its own. */
+  const heads = pr.multi && !pr.flush
   const four = <T>(v: T) => [v, v, v, v]
   /** The purge into the chute, split the way BambuStudio splits it. */
   const flush = (from: number, to: number) => {
-    const v = flushed(d.color.palette[from], d.color.palette[to], pr.flush), count = Math.min(4, Math.max(1, Math.round(v / 135)))
+    const v = flushed(spools[from].color, spools[to].color, pr.flush), count = Math.min(4, Math.max(1, Math.round(v / 135)))
     return { flush_length: v / FILAMENT, ...Object.fromEntries([1, 2, 3, 4].map(i => [`flush_length_${i}`, i <= count ? v / FILAMENT / count : 0])) }
   }
   const first = layerSlot[0], start = spools[first], used = placed.filter(s => layerSlot.includes(spools.indexOf(s)))
@@ -33,14 +40,18 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     filament_type: placed.map(s => s.type), nozzle_temperature: placed.map(s => s.nozzle), nozzle_temperature_initial_layer: placed.map(s => s.nozzle),
     bed_temperature: placed.map(s => s.bed), bed_temperature_initial_layer: placed.map(s => s.bed), bed_temperature_initial_layer_single: start.bed,
     nozzle_temperature_range_high: placed.map(hot), flush_temperatures: placed.map(hot), flush_volumetric_speeds: placed.map(s => Math.min(s.flow, s.maxFlow)),
-    outer_wall_volumetric_speed: speed * area, nozzle_diameter: P.tip, curr_bed_type: pr.bedType, chamber_cooling_mode: used.some(s => s.tg <= 50) ? 2 : 1,
+    outer_wall_volumetric_speed: speed * area, nozzle_diameter: tip, curr_bed_type: pr.bedType, chamber_cooling_mode: used.some(s => s.tg <= 50) ? 2 : 1,
     long_retractions_when_cut: four(false), retraction_distances_when_cut: four(18),
     old_filament_temp: start.nozzle, new_filament_temp: start.nozzle, old_retract_length_toolchange: 2, new_retract_length_toolchange: 2,
     ...flush(first, first),
     // the safe default route from BambuStudio, clear of the P1S cutter
     travel_point_1_x: 54, travel_point_1_y: 0, travel_point_2_x: 54, travel_point_2_y: 0, travel_point_3_x: 54, travel_point_3_y: 245,
-    initial_layer_print_height: P.lh, initial_layer_acceleration: 500, default_acceleration: 3000,
+    initial_layer_print_height: lh, initial_layer_acceleration: 500, default_acceleration: 3000,
     first_layer_print_min: lo, first_layer_print_size: [hi[0] - lo[0], hi[1] - lo[1]],
+    first_layer_print_max: hi, print_bed_max: [pr.origin[0] + pr.bed[0], pr.origin[1] + pr.bed[1]], printable_height: pr.bed[2], travel_speed: pr.travel, outer_wall_acceleration: pr.accel, scan_first_layer: false,
+    retraction_length: four(pr.retract), min_vitrification_temperature: Math.min(...used.map(s => s.tg)),
+    // the bed is measured under the piece, about every 50 mm, as OrcaSlicer does
+    adaptive_bed_mesh_min: lo.map(v => Math.max(3, v)), adaptive_bed_mesh_max: hi.map(v => Math.min(267, v)), bed_mesh_algo: 'bicubic', bed_mesh_probe_count: [0, 1].map(i => Math.max(4, Math.ceil((hi[i] - lo[i]) / 50) + 1)),
     first_layer_center_no_wipe_tower: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2],
     total_layer_count: stats.layers, spiral_mode: true, print_sequence: 'by layer', max_layer_z: 0, layer_z: 0, layer_num: 0, toolchange_count: 1,
     previous_extruder: start.at, next_extruder: start.at, x_after_toolchange: 0, y_after_toolchange: 0, z_after_toolchange: 0,
@@ -50,7 +61,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   const mins = Math.round(stats.seconds / 60), clock = `${Math.floor(mins / 60)}h ${mins % 60}m 0s`
   say('; HEADER_BLOCK_START')
   say('; Weavex')
-  say(`; design: ${fileName(d)}`)
+  say(`; design: ${name}`)
   say(`; model printing time: ${clock}; total estimated time: ${clock}`)
   say(`; total layer number: ${stats.layers}`)
   say(`; filament_density: ${used.map(s => s.density).join(',')}`)
@@ -61,7 +72,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   say(`; filament_colour = ${placed.map(s => s.color).join(';')}`)
   say(`; filament_type = ${placed.map(s => s.type).join(';')}`)
   say(`; printer_model = ${pr.flavor === 'bambu' ? pr.name.replace('Bambu', 'Bambu Lab') : pr.name}`)
-  say(`; layer_height = ${P.lh}`)
+  say(`; layer_height = ${lh}`)
   say('; CONFIG_BLOCK_END')
   say(render(tpl.start, vars))
   say('G90'); say('M83'); say('G92 E0')
@@ -83,8 +94,7 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
     if (more > 0 && gone > 0.4) { for (const [x, y, z, l] of back) say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)} Z${Math.max(z, Z).toFixed(3)} E-${((more * l) / gone).toFixed(5)}${feed(Math.min(50, (30 * gone) / more))}`); retracted = pr.retract; [X, Y] = back[back.length - 1] }
     pull(mm)
   }
-  // between necks or legs every move from wall to wall crosses open air
-  const apart = d.shape.necks > 1 || d.shape.legs > 1
+  // between necks or legs (apart) every move from wall to wall crosses open air
   const go = (i: number, x: number, y: number, z: number, wall: boolean) => {
     // rise above everything printed so far, cross, then come down
     const near = Math.hypot(x - X, y - Y) < (wall && !apart ? 6 : 1.2) && Math.abs(z - Z) < (wall ? 1 : 0.5)
@@ -100,22 +110,23 @@ export function makeGcode(d: Design, path: Toolpath, tpl: Machine): string {
   }
   const inside = (x: number, y: number, z: number) =>
     x >= pr.origin[0] && y >= pr.origin[1] && x <= pr.origin[0] + pr.bed[0] && y <= pr.origin[1] + pr.bed[1] && z > 0 && z <= pr.bed[2] &&
-    !(P.printer === 'p1s' && x < 18 && y < 28) // the P1S cutter corner
+    !(pr.ban && x < pr.ban[0] && y < pr.ban[1])
 
   for (let j = 0; j < stats.layers; j++) {
 
     say(`;LAYER:${j + 1}`)
     if (pr.flavor === 'bambu') { say(`M73 L${j + 1} P${Math.floor((j / stats.layers) * 100)} R${Math.round(mins * (1 - j / stats.layers))}`); say(`M991 S0 P${j}`) }
-    else if (P.printer === 'u1') say(`SET_PRINT_STATS_INFO TOTAL_LAYER=${stats.layers} CURRENT_LAYER=${j + 1}`)
+    else if (heads) say(`SET_PRINT_STATS_INFO TOTAL_LAYER=${stats.layers} CURRENT_LAYER=${j + 1}`)
     if (layerSlot[j] !== slot) {
       const next = layerSlot[j]
       wipe(layerStart[j] - 1, pr.toolRetract); held[slot] = retracted
       Object.assign(vars, flush(slot, next), { previous_extruder: spools[slot].at, next_extruder: spools[next].at, current: spools[next].at, old_filament_temp: spools[slot].nozzle, new_filament_temp: spools[next].nozzle, max_layer_z: top, layer_z: path.layerTop[j], layer_num: j, toolchange_count: ++swaps })
       say(render(tpl.change, vars)); say('G90'); say('M83'); say('G92 E0')
-      if (P.printer === 'u1') { retracted = held[next] } else retracted = pr.toolRetract
+      if (heads) { retracted = held[next] } else retracted = pr.toolRetract
       slot = next; F = 0; jump = true; X = NaN // the new nozzle comes from its dock: lift first, nothing to wipe
       if (j) fan(j)
     }
+    if (tpl.layer) { Object.assign(vars, { layer_num: j }); const s = render(tpl.layer, vars); if (s) say(s) }
     if (j === 1 || j === 2) fan(j)
     if (j === 1) say(`M204 S${pr.accel}`)
     for (let i = layerStart[j]; i < layerStart[j + 1]; i++) {

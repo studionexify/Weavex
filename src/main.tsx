@@ -15,9 +15,10 @@ import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
 import { boxed, save3mf, saveGcode, savePicture, saveProject, saveZip } from './export.ts'
 import { keepDesign } from './library.ts'
+import { sendPrint } from './link.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFilaments, spoolsOf } from './store.ts'
-import { type Brush, type SavePart, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
+import { type Brush, type PrintTab, type SavePart, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
 import { Icon, type IconName, useKeys } from './ui/bits.tsx'
 import { RenderStep } from './ui/render.tsx'
 import { type Look, freshLook } from './studio.ts'
@@ -99,6 +100,7 @@ function App() {
   const [look, setLook] = useState<Look>(() => startLook(d.print.material)), [photo, setPhoto] = useState(false), [done, setDone] = useState(0)
   const [shot, setShot] = useState<{ url: string; picture: Blob; solid: boolean; of: Design } | null>(null)
   const [life, setLife] = useState(0), tries = useRef(0)
+  const [printTab, setPrintTab] = useState<PrintTab>('save')
   const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
   const tab = STEPS.find(x => x[0] === step)
   const [wall, setWall] = useState<Wall>('parts'), [part, setPart] = useState(0), placing = !photo && step === 'pattern' && wall === 'parts', nth = STEPS.findIndex(x => x[0] === step), next = STEPS[nth + 1]
@@ -216,6 +218,16 @@ function App() {
     }, file => `Saved as ${file}.${boxed && kind === 'gcode' ? ' Unzip it to get the .gcode file.' : ''}`)
     setBusy(false)
   }
+  /** Sends the piece to its printer. Of two parts, only the first is started. */
+  const send = async (print: boolean) => {
+    setBusy(true)
+    await attempt(async () => {
+      const now = dyed(current(), spoolsOf(current().print.printer)), two = pieces(now)
+      for (const [i, design] of (two ? [two.body, two.top] : [now]).entries()) await sendPrint(now.print.printer, `${fileName(design)}.gcode`, (await gcode(design)).text, print && !i)
+      setPrintTab('live'); return two
+    }, two => two ? print ? 'Both parts are sent. The body prints first.' : 'Both parts are sent.' : 'The print is on its way.')
+    setBusy(false)
+  }
   /** Every design in the library as G-code in one zip, a trophy's body and top as two files. */
   const batch = async (items: Design[]) => {
     setBusy(true)
@@ -281,7 +293,8 @@ function App() {
               <label htmlFor="design-number">Surprise number</label><input id="design-number" name="n" inputMode="numeric" placeholder="48213" /><button>Go</button></form></>}
           {m === 'View' && <><div className="sides">{(['home', 'side', 'top', 'under'] as const).map(v => <button key={v} role="menuitem" onClick={pick(() => view.current?.view(v))}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}</div>
             <Item icon={playing ? 'pause' : 'play'} disabled={photo} onClick={pick(() => setPlaying(!playing))}>{playing ? 'Pause' : 'Watch it print'}</Item>
-            <Item icon={step ? 'close' : 'tune'} disabled={photo} onClick={pick(() => setStep(step ? null : 'design'))}>{step ? 'Hide the panel' : 'Show the panel'}</Item><hr />
+            <Item icon={step ? 'close' : 'tune'} disabled={photo} onClick={pick(() => setStep(step ? null : 'design'))}>{step ? 'Hide the panel' : 'Show the panel'}</Item>
+            <Item icon="camera" disabled={photo && busy} onClick={pick(() => { setPhoto(false); setStep('print'); setPrintTab('live') })}>Printers</Item><hr />
             <div className="scale" role="group" aria-label="Interface size"><span>Interface size</span>
               <button aria-label="Smaller interface" disabled={size === sizes[0]} onClick={() => setSize(sizes[sizes.indexOf(size) - 1])}>−</button><button aria-label="Normal size" onClick={() => setSize(1)}>{Math.round(size * 100)}%</button><button aria-label="Larger interface" disabled={size === sizes[sizes.length - 1]} onClick={() => setSize(sizes[sizes.indexOf(size) + 1])}>+</button></div></>}
         </div>}</div>)}</div>
@@ -313,7 +326,7 @@ function App() {
       {step === 'pattern' && <PatternStep d={d} brush={brush} setBrush={setBrush} say={say} wall={wall} setWall={setWall} part={part} pick={setPart} front={front} />}
       {step === 'colour' && <ColorStep d={d} say={say} toLayers={() => setStep('layers')} />}
       {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
-      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} />}
+      {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} onSend={send} say={say} tab={printTab} setTab={setPrintTab} />}
       <div className="walk">{nth > 0 && <button aria-label={`Back to ${STEPS[nth - 1][1]}`} onClick={() => setStep(STEPS[nth - 1][0])}><Icon name="down" />{STEPS[nth - 1][1]}</button>}{next && <button className="next" onClick={() => setStep(next[0])}>Next: {next[1]}<Icon name="down" /></button>}</div>
     </aside>}
 

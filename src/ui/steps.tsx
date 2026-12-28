@@ -20,6 +20,8 @@ import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
 import { HOLDERS, type HolderId, MOUNTS, lampFit } from '../engine/lamp.ts'
 import { saveDxf } from '../export.ts'
 import { ShapeGraph } from './graph.tsx'
+import { useLink } from '../link.ts'
+import { LivePrinters, SendPrint } from './printers.tsx'
 import { MOTIFS, type Motif, dyesOf, fromFile, letters, story } from './pictures.ts'
 
 const BAD_PICTURE = 'That picture could not be opened. Try a JPG or PNG.'
@@ -505,7 +507,8 @@ export const clock = (s: number) => { const m = Math.round(s / 60); return m < 6
 export const freshPrint = (p: Design['print']): Design['print'] => ({ ...defaultDesign().print, loops: p.loops, printer: p.printer, material: p.material, ...heat(p.printer, p.material), at: p.at, types: p.types, machines: Object.fromEntries(Object.entries(p.machines).filter(([k]) => !k.startsWith(`${p.printer}.`))) })
 
 const grams = (g: number) => `${g < 10 ? g.toFixed(1) : Math.round(g)} g`
-export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void }) {
+export type PrintTab = 'save' | 'reels' | 'set' | 'live'
+export function PrintStep({ d, path, busy, onSave, onSend, say, tab, setTab }: { d: Design; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void; onSend: (print: boolean) => void; say: (s: string) => void; tab: PrintTab; setTab: (t: PrintTab) => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), care = s?.warnings.filter(w => w.level !== 'stop') ?? [], bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
   const multi = PRINTERS[p.printer].multi, spools = d.color.palette.map((color, i) => ({ i, color, ...spool(p, i) })), used = spools.filter(x => !s || s.grams[x.i] > 0), kinds = [...new Set(used.map(x => x.type))]
   const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d), two = (v: number) => Math.round(v * 100) / 100
@@ -515,13 +518,15 @@ export function PrintStep({ d, path, busy, onSave }: { d: Design; path: Shown | 
   /** The filaments stay where they are loaded: colours a and b trade places, and take the colour they find there. */
   const move = (a: number, b: number) => { const at = p.at.map((x, k) => p.at[k === a ? b : k === b ? a : k]); commit({ ...d, color: { ...d.color, palette: d.color.palette.map((c, k) => (k === a || k === b ? mine[at[k]].color : c)) }, print: { ...p, at } }) }
   const limit = (key: string, v: number, set: Partial<Design['print']>) => patch('print', { ...set, machines: { ...p.machines, [`${p.printer}.${key}`]: v } }, key)
-  const [tab, setTab] = useState<'save' | 'reels' | 'set'>('save'), tabs = <Tabs label="Print" value={tab} onPick={setTab} options={[{ id: 'save', icon: 'save', label: 'Save' }, { id: 'reels', icon: 'loops', label: 'Filaments' }, { id: 'set', icon: 'tune', label: 'Settings' }]} />
+  const linked = !!useLink().hub?.printers[p.printer], tabs = <Tabs label="Print" value={tab} onPick={setTab} options={[{ id: 'save', icon: 'save', label: 'Save' }, { id: 'reels', icon: 'loops', label: 'Filaments' }, { id: 'set', icon: 'tune', label: 'Settings' }, { id: 'live', icon: 'camera', label: 'Printers' }]} />
+  if (tab === 'live') return <>{tabs}<LivePrinters printer={p.printer} say={say} /></>
   if (tab === 'save') return <>{tabs}<Pages>
     {s && <dl><div><dt><Icon name="clock" />Time, roughly</dt><dd>{clock(s.seconds)}</dd></div><div><dt><Icon name="loops" />Filament</dt><dd>{Math.round(s.grams.reduce((a, b) => a + b))} g</dd></div><div><dt><Icon name="colour" />Colour changes</dt><dd>{s.changes}</dd></div></dl>}
     {stop && <ul className="notes">{s!.warnings.filter(w => w.level === 'stop').map(w => <li key={w.text} className="stop">{w.text}</li>)}</ul>}
     {!!s && !s.logo && <button className="soft" onClick={() => patch('shape', { width: Math.min(PRINTERS[p.printer].bed[0] - 10, Math.ceil(d.shape.width * s.widen * 1.03)) })}><Icon name="size" />Make room for the logo</button>}
     {!!s?.needs && <button className="soft" disabled={s.needs > PRINTERS[p.printer].bed[2] - 6} onClick={() => patch('shape', { height: s.needs })}><Icon name="size" />Make it {s.needs} mm tall</button>}
-    <button className="main" disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
+    <SendPrint printer={p.printer} off={!s || !!stop} busy={busy} onSend={onSend} toLive={() => setTab('live')} />
+    <button className={linked ? 'soft' : 'main'} disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
     {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
     {!!care.length && <ul className="notes">{care.map(w => <li key={w.text}>{w.text}</li>)}</ul>}
   </Pages></>

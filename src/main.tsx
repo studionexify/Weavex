@@ -13,7 +13,7 @@ import { crown } from './engine/lamp.ts'
 import { pieces, plaqueDxf } from './engine/trophy.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
-import { boxed, save3mf, saveGcode, savePicture, saveProject, saveZip } from './export.ts'
+import { boxed, save3mf, saveGcode, savePicture, savePictures, saveProject, saveZip } from './export.ts'
 import { keepDesign } from './library.ts'
 import { sendPrint } from './link.ts'
 import { machine } from './machines/index.ts'
@@ -242,10 +242,22 @@ function App() {
     }, file => `Saved ${items.length} designs as ${file}.`)
     setBusy(false)
   }
+  /** Every chosen shot in turn: one is shown to keep or not, more go straight into one zip. */
   const shoot = async (solid: boolean) => {
-    setBusy(true); setDone(0); const now = current()
-    await attempt(async () => { const picture = await view.current!.shoot(look.size, solid); if (picture) setShot({ url: URL.createObjectURL(picture), picture, solid, of: now }); return false }, String)
-    setBusy(false)
+    const v = view.current!, list = look.shots.filter(x => x.on), now = current(), back = { ...look.shots[look.at], ...v.angle() }
+    if (!list.length) return
+    setBusy(true); setDone(0)
+    await attempt(async () => {
+      if (list.length === 1) { v.aim(list[0]); const picture = await v.shoot(look.size, solid); if (picture) setShot({ url: URL.createObjectURL(picture), picture, solid, of: now }); return false }
+      const out: { name: string; picture: Blob }[] = []
+      for (const [k, x] of list.entries()) {
+        v.onProgress = f => setDone((k + f) / list.length); v.aim(x)
+        const picture = await v.shoot(look.size, solid); if (!picture) return false
+        out.push({ name: `${fileName(now)}-${String(k + 1).padStart(2, '0')}-${x.id}${solid ? '' : '-no-background'}`, picture })
+      }
+      await savePictures(`${fileName(now)}-shots-${out.length}`, out); return out.length
+    }, n => `Saved ${n} pictures in one zip.`)
+    v.onProgress = setDone; v.aim(back); setBusy(false)
   }
   useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url) }, [shot])
   useEffect(() => setShot(null), [d, photo]) // the picture shows a design as it was
@@ -314,7 +326,7 @@ function App() {
       <div className="head"><Icon name="camera" /><h2>Render</h2>
         <button aria-label="Reset Render" title="Reset Render" disabled={busy || !!shot} onClick={() => setLook(startLook(d.print.material))}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" disabled={busy} onClick={() => setPhoto(false)}><Icon name="close" /></button></div>
-      <RenderStep look={look} set={x => setLook({ ...look, ...x })} view={v => view.current?.view(v)} busy={busy} done={done} onShoot={shoot} onStop={() => view.current?.stopShoot()} ready={!!shot} onBack={() => setShot(null)}
+      <RenderStep look={look} set={x => setLook({ ...look, ...x })} aim={x => view.current?.aim(x)} angle={() => view.current?.angle() ?? null} busy={busy} done={done} onShoot={shoot} onStop={() => view.current?.stopShoot()} ready={!!shot} onBack={() => setShot(null)}
         onSave={() => attempt(() => savePicture(shot!.of, shot!.picture, shot!.solid), file => `Saved as ${file}.`)} /></aside>}
     {!photo && tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
       <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 && <small>Step {nth + 1} of 4</small>}{tab[1]}</h2>

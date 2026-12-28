@@ -214,7 +214,7 @@ export function DesignStep({ d, say, onKeep, busy, onBatch }: { d: Design; say: 
     {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery find big label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} sections={sectionsOf(d)} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
   </>
 }
-const Tabs = <T extends string>({ label, options, value, onPick }: { label: string; options: { id: T; icon: Parameters<typeof Icon>[0]['name']; label: string }[]; value: T; onPick: (v: T) => void }) =>
+export const Tabs = <T extends string>({ label, options, value, onPick }: { label: string; options: { id: T; icon: Parameters<typeof Icon>[0]['name']; label: string }[]; value: T; onPick: (v: T) => void }) =>
   <div className="tabs" role="group" aria-label={label}>{options.map(o => <button key={o.id} aria-pressed={o.id === value} onClick={() => onPick(o.id)}><Icon name={o.icon} />{o.label}</button>)}</div>
 
 const FROM: { id: FromType; label: string }[] = [{ id: 'round', label: 'Round' }, { id: 'heart', label: 'Heart' }, { id: 'drop', label: 'Drop' }, { id: 'leaf', label: 'Leaf' }, { id: 'cross', label: 'Cross' }, { id: 'cloud', label: 'Cloud' }, { id: 'gear', label: 'Gear' }, { id: 'bean', label: 'Bean' }, { id: 'house', label: 'House' }]

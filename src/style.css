@@ -219,3 +219,11 @@ input,select{font-size:16px}.value input,.pick select{font-size:14px}
 .layer-tools{display:flex;gap:6px}.layer-tools button{flex:1 1 auto;min-height:36px;min-width:36px;display:flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);border-radius:10px;font-size:12.5px;white-space:nowrap;padding:0 6px}
 .layer-tools button[aria-pressed=true]{border-color:var(--hot);color:var(--hot)}.layer-tools .icon{width:17px;height:17px}.up{display:flex;rotate:180deg}
 .layer-list button>:first-child:not(span){width:28px!important;height:28px!important;max-height:28px;flex:none;border-radius:6px}
+.studios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.studios button{display:grid;gap:5px;padding:6px;border:2px solid transparent;border-radius:14px;background:var(--press);font-size:12.5px;line-height:1.2;text-align:center}
+.studios button[aria-pressed=true]{border-color:var(--hot);background:color-mix(in srgb,var(--hot) 14%,var(--card))}
+.studios i{height:40px;border-radius:9px;background:radial-gradient(ellipse at 45% 35%,color-mix(in srgb,var(--c) 80%,#fff),var(--c) 55%,color-mix(in srgb,var(--c) 70%,#000));box-shadow:inset 0 0 0 1px #0002}
+.studios .paper-horizon{background:linear-gradient(var(--c) 55%,color-mix(in srgb,var(--c) 75%,#fff) 60%)}.studios .paper-blinds{background:repeating-linear-gradient(170deg,var(--c) 0 5px,color-mix(in srgb,var(--c) 78%,#000) 5px 8px)}
+.studios .paper-spot{background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--c) 40%,#fff) 0,var(--c) 60%)}
+.shotlist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.shotlist>div{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding-right:6px;min-width:0}
+.shotlist>div.on{border-color:var(--hot);background:color-mix(in srgb,var(--hot) 10%,var(--card))}.shotlist button{flex:1;min-width:0;min-height:36px;padding:2px 6px;font-size:12px;line-height:1.15;text-align:left;border:0;background:none}
+.shotlist input{width:20px;height:20px;accent-color:var(--hot);flex:none}

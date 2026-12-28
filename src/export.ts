@@ -44,6 +44,9 @@ export function saveDxf(d: Design, text: string) {
 export const saveZip = (name: string, files: Record<string, string>) =>
   save(`${name}.zip`, new Blob([zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])), { level: 6 }) as BlobPart]))
 
+/** Many pictures in one zip, already compressed so stored as they are. */
+export const savePictures = async (name: string, pictures: { name: string; picture: Blob }[]) =>
+  save(`${name}.zip`, new Blob([zipSync(Object.fromEntries(await Promise.all(pictures.map(async p => [`${p.name}.png`, new Uint8Array(await p.picture.arrayBuffer())]))), { level: 0 }) as BlobPart]))
 export const savePicture = (d: Design, picture: Blob, solid: boolean) => save(`${fileName(d)}${solid ? '' : '-no-background'}.png`, picture)
 
 /** The package Bambu printers read AMS colours from. Built from the BambuStudio format; not yet tried on a printer. */

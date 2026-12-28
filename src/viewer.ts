@@ -78,7 +78,7 @@ void main() {
 
 const TOUCH = matchMedia('(pointer:coarse)').matches
 /** Lines drawn in a still picture: more would not fit in a phone's graphics memory. */
-const STILL = TOUCH ? 350_000 : 1_500_000
+const STILL = TOUCH ? 900_000 : 1_500_000 // never so few that layers are left out of a design at rest
 /** Lines drawn while things move, and pixels per screen pixel. Each step is lighter, and a device that stutters moves one down for good. */
 const STEPS = (TOUCH ? [[130e3, 1.5], [80e3, 1.5], [80e3, 1.2], [45e3, 1.2]] : [[400e3, 2], [200e3, 2], [120e3, 1.5], [60e3, 1.25]]) as [number, number][]
 let step = 0

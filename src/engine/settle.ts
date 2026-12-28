@@ -86,6 +86,6 @@ const swells = (m: Uint16Array) => (i: number, a: number) => Math.abs((m[4 * i] 
 export function real(s: Shown, print: { lw: number; lh: number; material: Material }, most: number): { fine: Lines; draft: Lines } {
   const all = settle(s, print), pick = (l: Lines, tol: number) => slim(l.pos, l.meta, l.count, l.layerStart, 0, s.layerTop.length, tol, swells(l.meta))
   let tol = 0.045, fine = pick(all, tol)
-  while (fine.count > most && tol < 0.3) fine = pick(all, tol *= 1.7)
+  while (fine.count > most && tol < 0.08) fine = pick(all, tol *= 1.3) // a looser fit than this bends the stitches
   return { fine, draft: pick(fine, Math.max(0.15, tol)) }
 }

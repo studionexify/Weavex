@@ -87,7 +87,7 @@ function useEngine(design: Design) {
   })
   /** The path as the plastic really settles, for pictures. */
   const settled = useCallback((p: Shown, d: Design) => new Promise<Extract<Answer, { kind: 'real' }>>((ok, no) => {
-    const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current[w.current.length - 1].postMessage({ kind: 'real', id: s.id, path: p, print: d.print, most: TOUCH ? 300_000 : 700_000 } satisfies Ask)
+    const s = state.current; s.jobs.set(++s.id, { ok, no }); w.current[w.current.length - 1].postMessage({ kind: 'real', id: s.id, path: p, print: d.print, most: TOUCH ? 1_200_000 : 2_500_000 } satisfies Ask)
   }), [])
   return { path, error, gcode, settled }
 }

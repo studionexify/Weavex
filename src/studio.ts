@@ -125,8 +125,11 @@ void main() {
 #endif
   half_ = size * .5 * vec2(wide, 1.3) * fat; // each layer melts a little into the last
   vec3 view = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - mid);
-  vec3 e = cross(dir, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
-  mid += dir * (position.y * 2. - 1.) * half_.y * (bent ? .04 : .7);
+  // the line as the camera sees it: a stretch that runs towards the camera is short on screen, so it grows into the round end of the bead instead of vanishing
+  vec3 s1 = dir - view * dot(dir, view); float pl = length(s1);
+  s1 = pl > 1e-3 ? s1 / pl : normalize(abs(view.z) < .9 ? cross(view, vec3(0., 0., 1.)) : cross(view, vec3(1., 0., 0.)));
+  vec3 e = normalize(cross(s1, view)); float end = position.y * 2. - 1.;
+  mid += dir * end * half_.y * (bent ? .04 : .7) + s1 * end * length(vec2(length(s1.xy) * half_.x, s1.z * half_.y)) * (1. - pl);
   spot = mid + e * position.x * length(vec2(length(e.xy) * half_.x, e.z * half_.y)) * 1.02;
   gl_Position = projectionMatrix * viewMatrix * vec4(spot, 1.);
 }`
@@ -137,7 +140,7 @@ float behind(vec3 p, vec2 off) { vec4 q = toLamp * vec4(p, 1.); vec2 uv = q.xy *
 `
 const frag = /* glsl */ `
 precision highp float; precision highp int;${noise}${light}
-uniform mat4 projectionMatrix; uniform vec3 colors[4]; uniform float flaws, rough, tint, gleam, clear, sparkle, fill, ground, mirror; uniform vec2 size;
+uniform mat4 projectionMatrix; uniform vec3 colors[4]; uniform float flaws, rough, tint, gleam, clear, sparkle, fill, ground, mirror; uniform vec2 size; uniform vec3 room;
 in vec3 vDir; flat in int slot; in vec3 mid; in vec3 spot; in vec2 half_;
 out vec4 color;
 void main() {
@@ -145,7 +148,10 @@ void main() {
   vec3 along = normalize(vDir);
   vec3 V = normalize(cameraPosition - spot), H = cross(vec3(0., 0., 1.), along); float hl = length(H); H = hl > 1e-3 ? H / hl : vec3(1., 0., 0.); vec3 U = cross(along, H);
   vec3 o = spot - mid; vec2 O = vec2(dot(o, H), dot(o, U)) / half_, D = vec2(dot(V, H), dot(V, U)) / half_;
-  float A = dot(D, D), B = dot(O, D), C = dot(O, O) - 1., t = (-B + sqrt(max(B * B - A * C, 0.))) / max(A, 1e-6);
+  float A = dot(D, D), B = dot(O, D), C = dot(O, O) - 1., disc = B * B - A * C;
+  // seen along its length the ray never leaves the bead: it meets the round end where it is
+  if (A < 1e-4 ? C > 0. : disc < 0.) discard;
+  float t = A < 1e-4 ? 0. : (-B + sqrt(disc)) / A;
   vec2 q = O + D * t; vec3 hit = spot + V * clamp(t, -2., 2.), n = normalize(H * q.x / half_.x + U * q.y / half_.y);
   vec4 clip = projectionMatrix * viewMatrix * vec4(hit, 1.); gl_FragDepth = clip.z / clip.w * .5 + .5;
 #ifdef MIRROR
@@ -175,10 +181,15 @@ void main() {
   float tuck = smoothstep(.35, 1., abs(q.y)), seam = 1. - .62 * tuck * tuck;
   lit *= mix(1., seam, .7);
   lit += c * (.35 + .65 * c) * fill * (.75 + .25 * n.z) * seam * seam; // light that has bounced around between the walls
+  // the room is seen mirrored in the plastic, faintly head on and strongly at a glance: this is what shows the form of a dark piece
+  vec3 face = H * sign(dot(H, V) + 1e-4), nr = normalize(n + face * 1.4), R = reflect(-V, nr); float up_ = mix(R.z, nr.z, rg * .7), side = dot(R, normalize(vec3(-.67, -.3, .55))), Fe = .045 + .955 * pow(1. - nv, 5.);
+  lit += mix(f0, vec3(1.), Fe) * room * (.22 + .78 * smoothstep(-.35, .65, up_) + 2.4 * smoothstep(.55, .95, side)) * (1. - .6 * rg) * seam * (d < slack ? 1. : .4); // and the big lamp on the left, as a soft window
   if (bulb.w > 0.) { // a bulb inside: lines glow where they are thin, and brightest in the grooves between them
     vec3 to = bulb.xyz - hit; float far = length(to), near = dot(n, normalize(to)); vec3 warm = vec3(1., .72, .42) * bulb.w * 235. / (far + 45.);
     lit += near > 0. ? c * warm * near * 1.5 : pow(c, vec3(.8)) * mix(vec3(1.), c, .5) * warm * (.32 + .75 * pow(abs(q.y), 3.)) * mix(.55, 1., -near) * (1. + flaws * .16 * patch_);
   }
+  // a dark piece gets white cards close round it, as a photographer would, so its form reads instead of sinking into black
+  lit *= 1. + 1.8 * (1. - smoothstep(.015, .25, dot(colors[slot], vec3(.3, .6, .1))));
 #ifdef MIRROR
   float R = mirror * exp(-(ground - hit.z) / 45.); color = vec4(min(lit, vec3(9.)) * R, R); // fades as it goes deeper
 #else
@@ -267,7 +278,7 @@ export class Studio {
     const v = (value: any) => ({ value }), lamp = { dark: v(this.dark.depthTexture), toLamp: v(new THREE.Matrix4()), depth: v(1), lamp: v(new THREE.Vector3()), power: v(new THREE.Vector3()), bulb: v(new THREE.Vector4()), slack: v(0.12), veil: v(1) }
     const { size, extra, colors } = shared, real = v(false), mat = (vertexShader: string, fragmentShader: string, uniforms: any, more: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms, side: THREE.DoubleSide, ...more })
     const flaws = v(0.5)
-    this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, real, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0), ground: v(0), mirror: v(0) })
+    this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, real, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0), ground: v(0), mirror: v(0), room: { value: new THREE.Vector3() } })
     this.seen = mat(vert, frag, this.bead.uniforms, { defines: { MIRROR: 1 }, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false })
     this.cast = mat(vert, 'precision highp float; out vec4 color; void main() { color = vec4(1.); }', { size, extra, flaws, real, ground: v(0) }, { defines: { SHADE: 1 } })
     this.floor = mat(plane, ground, { ...lamp, even: v(1), reach: v(60), seed: v(0), table: v(0), back: v(new THREE.Color()), shadow: v(true) })
@@ -301,6 +312,7 @@ export class Studio {
     // the first few samples are weighed against the whole, so the picture never flickers while it settles
     let sum = 0; this.weigh = this.samples.map(s => sum += (0.3 * s.color.x + 0.6 * s.color.y + 0.1 * s.color.z) * (0.25 + Math.max(0, s.dir.z)))
     b.fill.value = 0.16 * (L.sky[1] * 0.8 + L.lamps.reduce((a, l) => a + l.power, 0) * 0.3)
+    const wall = new THREE.Color(look.backdrop); b.room.value.set(wall.r, wall.g, wall.b).multiplyScalar(b.fill.value * 2.2 + 0.05)
     this.drafted = 0
   }
 

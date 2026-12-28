@@ -1,6 +1,6 @@
 import { type Candle, type Design, type Lamp, type FromType, type Insert, type Part, type Picture, type PlaqueForm, type StitchType, type Trophy, OLD_PATTERNS, OLD_STITCHES, PAINT, PATTERNS, PUFFS, SECTIONS, STITCHES, INSERTS, clamp, defaultDesign, freshCandle, freshLamp, freshTrophy } from './design.ts'
 import { PARTS } from './parts.ts'
-import { PRINTERS, heat } from './printers.ts'
+import { PRINTERS, heat, speedOf } from './printers.ts'
 import { md5 } from '../md5.ts'
 
 const pack = (a: Uint8Array) => { let s = ''; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192)); return btoa(s) }
@@ -81,7 +81,7 @@ export function fromJSON(raw: any): Design {
   d.pattern.size = clamp(d.pattern.size, 1, 60)
   const P = d.print
   P.tip = clamp(P.tip, 0.2, 1.2); P.wide = clamp(P.wide, 1, 3); P.flow = clamp(P.flow, 1, 60)
-  P.lh = clamp(P.lh, 0.06, P.tip * 0.8); P.lw = clamp(P.lw, P.tip, P.tip * P.wide); P.speed = clamp(P.speed, 5, 200); P.floor = clamp(Math.round(P.floor), 4, 12); P.brim = clamp(Math.round(P.brim), 0, 20)
+  P.lh = clamp(P.lh, 0.06, P.tip * 0.8); P.lw = clamp(P.lw, P.tip, P.tip * P.wide); P.floor = clamp(Math.round(P.floor), 4, 12); P.brim = clamp(Math.round(P.brim), 0, 20)
   P.loops = clamp(Math.round(raw.print?.liner === true ? 2 : P.loops), 1, 6) // 'liner' was the old name for one extra loop
   if (Array.isArray(raw.print?.at) && [0, 1, 2, 3].every(i => raw.print.at.includes(i)) && raw.print.at.length === 4) P.at = [...raw.print.at]
   if (Array.isArray(raw.print?.types)) P.types = P.types.map((_: unknown, i: number) => (['PLA', 'PETG', 'TPU'].includes(raw.print.types[i]) ? raw.print.types[i] : null))
@@ -92,9 +92,10 @@ export function fromJSON(raw: any): Design {
   if (typeof raw.print?.flow !== 'number') P.flow = heat(P.printer, P.material).flow // saved before the limit could be changed
   P.machines = {}
   for (const [k, v] of Object.entries(raw.print?.machines ?? {})) {
-    const m = /^(\w+)\.(?:(tip)|(wide)|(PLA|PETG|TPU)\.flow|(prime))$/.exec(k)
-    if (m && m[1] in PRINTERS && typeof v === 'number' && Number.isFinite(v)) P.machines[k] = m[2] ? clamp(v, 0.2, 1.2) : m[3] ? clamp(v, 1, 3) : m[5] ? clamp(v, 10, 60) : clamp(v, 1, 60)
+    const m = /^(\w+)\.(?:(tip)|(wide)|(PLA|PETG|TPU)\.flow|(prime)|(speed))$/.exec(k)
+    if (m && m[1] in PRINTERS && typeof v === 'number' && Number.isFinite(v)) P.machines[k] = m[2] ? clamp(v, 0.2, 1.2) : m[3] ? clamp(v, 1, 3) : m[5] ? clamp(v, 10, 60) : m[6] ? clamp(v, 5, 200) : clamp(v, 1, 60)
   }
+  P.speed = speedOf(P, P.printer) // it belongs to the machine, not to the design
   if (!STITCH_IDS.includes(d.stitch.type)) d.stitch.type = 'bead'
   if (!PATTERN_IDS.includes(d.pattern.type)) d.pattern.type = 'all'
   if (!PATTERN_IDS.includes(d.pattern.also)) d.pattern.also = 'none'

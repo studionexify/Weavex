@@ -11,8 +11,8 @@ export interface Version {
   file: string; /** Which piece of the design, for those printed in several. */ part: string
   /** Size of the whole design, mm. */ tall: number; wide: number
   tip: number; lh: number; lw: number; materials: Material[]
-  /** Top speed, mm/s, extra plastic in the fattest line, and the speed at which the nozzle can still rise and fall in time. */
-  speed: number; extra: number; steady: number
+  /** Extra plastic in the fattest line, and the speed, mm/s, at which the nozzle can still rise and fall in time. */
+  extra: number; steady: number
   /** Several necks or legs. */ apart: boolean
   /** Solid layers, and rows that belong together when a view leaves some out. */ floor: number; block: number
 }
@@ -77,7 +77,7 @@ export function readPack(zip: Uint8Array): Pack {
     versions: p.versions.map((v: any): Version => {
       if (typeof v?.file !== 'string' || !Array.isArray(v.materials)) throw no
       const materials = (['PLA', 'PETG', 'TPU'] as Material[]).filter(m => v.materials.includes(m)); if (!materials.length) throw no
-      return { file: v.file, part: text(v.part), tall: num(v.tall, 1, 1000), wide: num(v.wide, 1, 1000), tip: num(v.tip, 0.1, 2), lh: num(v.lh, 0.03, 1.6), lw: num(v.lw, 0.1, 4), materials, speed: num(v.speed, 1, 500), extra: num(v.extra, 0, 5), steady: num(v.steady, 0.1, 1e12), apart: v.apart === true, floor: num(v.floor, 0, 20000), block: num(v.block, 1, 20000) }
+      return { file: v.file, part: text(v.part), tall: num(v.tall, 1, 1000), wide: num(v.wide, 1, 1000), tip: num(v.tip, 0.1, 2), lh: num(v.lh, 0.03, 1.6), lw: num(v.lw, 0.1, 4), materials, extra: num(v.extra, 0, 5), steady: num(v.steady, 0.1, 1e12), apart: v.apart === true, floor: num(v.floor, 0, 20000), block: num(v.block, 1, 20000) }
     }),
   }
 }

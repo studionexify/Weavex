@@ -380,7 +380,7 @@ export const defaultDesign = (): Design => ({
   candle: null,
   lamp: null,
   print: {
-    printer: 'u1', material: 'PLA', at: [0, 1, 2, 3], types: [null, null, null, null], lh: 0.3, lw: 0.6, speed: 45, floor: 4,
+    printer: 'u1', material: 'PLA', at: [0, 1, 2, 3], types: [null, null, null, null], lh: 0.3, lw: 0.6, speed: 200, floor: 4,
     loops: 1, brim: 0, tower: true, nozzle: 220, bed: 65,
     tip: 0.4, wide: 2, flow: 12, machines: {},
   },

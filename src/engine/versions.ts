@@ -43,7 +43,7 @@ export const orders = (d: Design, list: Omit<Variant, 'key'>[]): Order[] => list
   const same = list.filter(v => v.tall === tall && v.tip === tip && v.lh === lh); if (same[0] !== list[i]) return []
   const whole = resized(d, k), made = layered(whole, tip, lh)
   return partsOf(made).map(([part, x]) => ({
-    design: x, part, tall, wide: Math.round(whole.shape.width), tip: x.print.tip, lh: x.print.lh, lw: x.print.lw, materials: same.map(v => v.material), speed: x.print.speed, extra: x.stitch.extra, apart: x.shape.necks > 1 || x.shape.legs > 1,
+    design: x, part, tall, wide: Math.round(whole.shape.width), tip: x.print.tip, lh: x.print.lh, lw: x.print.lw, materials: same.map(v => v.material), extra: x.stitch.extra, apart: x.shape.necks > 1 || x.shape.legs > 1,
     file: `${part} ${tall}mm ${tip} nozzle ${lh} layer.nexify`.toLowerCase().replaceAll(' ', '-'),
   }))
 })

@@ -9,7 +9,7 @@ import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
 import { rising, waveAt } from './rise.ts'
 import { room as glassRoom } from './glass.ts'
 import { primeOf, towerShape } from './purge.ts'
-import { TRAVEL, beadArea, flushed } from './bead.ts'
+import { TRAVEL, beadArea, cooled, flushed } from './bead.ts'
 
 export { TRAVEL, beadArea }
 
@@ -564,7 +564,7 @@ export function join(d: Design, parts: Part[]): Toolpath {
 
 /** What the shares, in order, come to as one print. */
 export function stats(d: Design, parts: Pick<Part, 'sums' | 'ends' | 'facts'>[]): Stats {
-  const sums: Sums = { seconds: 0, drawn: 0, aside: 0, primed: 0, grams: [0, 0, 0, 0] }
+  const sums: Sums = { seconds: 0, drawn: 0, slow: 0, aside: 0, primed: 0, grams: [0, 0, 0, 0] }
   let last: Part['ends'] | null = null
   for (const { sums: s, ends: e } of parts) {
     add(sums, s)
@@ -595,33 +595,34 @@ function centre(o: Float32Array, axis: 0 | 1) {
 }
 
 
-/** Print speed that keeps even the fattest line under the flow limit, mm/s. */
-export const pace = (d: Design, flow = d.print.flow) => Math.min(d.print.speed, flow / (beadArea(d.print.lw, d.print.lh) * (1 + d.stitch.extra)))
+/** Speed of the plain line, mm/s, under the flow limit. Where a line is fatter, only that stretch goes slower. */
+export const pace = (d: Design, flow = d.print.flow) => Math.min(d.print.speed, flow / beadArea(d.print.lw, d.print.lh))
 
-interface Sums { seconds: number; drawn: number; aside: number; primed: number; grams: number[] }
-const add = (a: Sums, b: Sums) => { a.seconds += b.seconds; a.drawn += b.drawn; a.aside += b.aside; a.primed += b.primed; b.grams.forEach((g, i) => { a.grams[i] += g }) }
+interface Sums { seconds: number; drawn: number; /** The same, with the stretches that go slower counted longer. */ slow: number; aside: number; primed: number; grams: number[] }
+const add = (a: Sums, b: Sums) => { a.seconds += b.seconds; a.drawn += b.drawn; a.slow += b.slow; a.aside += b.aside; a.primed += b.primed; b.grams.forEach((g, i) => { a.grams[i] += g }) }
 /** Travel time, and how much line and plastic these points take. */
 function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Array): Sums {
   const grams = [0, 0, 0, 0], per = grams.map((_, i) => (beadArea(d.print.lw, d.print.lh) * spool(d.print, i).density) / 1000)
-  let seconds = 0, drawn = 0, aside = 0, primed = 0
+  const full = (pace(d) * beadArea(d.print.lw, d.print.lh)) / d.print.flow
+  let seconds = 0, drawn = 0, slow = 0, aside = 0, primed = 0
   for (let i = 0; i + 1 < flow.length; i++) {
     const l = Math.sqrt((pos[3 * i + 3] - pos[3 * i]) ** 2 + (pos[3 * i + 4] - pos[3 * i + 1]) ** 2 + (pos[3 * i + 5] - pos[3 * i + 2]) ** 2)
     const slot = meta[4 * i + 2]
     if (slot === TRAVEL) seconds += l / 300 + 0.3
     else {
       const g = l * per[slot] * flow[i]
-      drawn += l; grams[slot] += g
+      drawn += l; slow += l * Math.max(1, flow[i] * full); grams[slot] += g
       if (meta[4 * i + 1] === 65535) { aside += l; primed += g }
     }
   }
-  return { seconds, drawn, aside, primed, grams }
+  return { seconds, drawn, slow, aside, primed, grams }
 }
 
-function judge(d: Design, m: Facts, { seconds, drawn, aside, primed, grams }: Sums): Stats {
+function judge(d: Design, m: Facts, { seconds, drawn, slow, aside, primed, grams }: Sums): Stats {
   const P = d.print, S = d.shape, mat = MATERIALS[P.material], printer = PRINTERS[P.printer]
   const spools = grams.map((_, i) => spool(P, i)).filter((_, i) => grams[i] > 0), types = new Set(spools.map(s => s.type))
   const speed = Math.min(pace(d, Math.min(...spools.map(s => s.flow))), (m.steady * (drawn - aside)) / m.L / P.loops) // the more line in a ring, the more time there is to move up and down
-  seconds = (seconds + drawn / speed) * 1.12 + m.changes * printer.changeSeconds + 300
+  seconds = (seconds + slow / cooled(speed, drawn / m.L)) * 1.12 + m.changes * printer.changeSeconds + 300
   const warnings: Stats['warnings'] = [], stop = (text: string, printer?: true) => warnings.push({ level: 'stop', text, ...(printer && { printer }) }), care = (text: string) => warnings.push({ level: 'care', text })
   const w = m.box[2] - m.box[0], h = m.box[3] - m.box[1], [bw, bd, bh] = printer.bed
   if (w > bw - 6 || h > bd - 6) stop(`${Math.round(Math.max(w, h))} mm wide is too big for the ${printer.name} bed${m.tower ? ' with its purge tower' : ''}. Make it narrower.`, true)

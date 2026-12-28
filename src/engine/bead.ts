@@ -17,3 +17,7 @@ export function flushed(from: string, to: string, held: number) {
   const hue = 230 * Math.min(up ? 1.2 : 0.67 * b.v + 0.33 * a.v, 1.2, Math.hypot(a.x - b.x, a.y - b.y))
   return Math.max(60, Math.sqrt(hue * hue + light * light + hue * light)) + held
 }
+
+/** Seconds a layer gets to cool before the next one, as in the owner's sliced files. Small rings are slowed for it, though never below COOL_LEAST mm/s, which has printed well. */
+const COOL = 8, COOL_LEAST = 45
+export const cooled = (speed: number, ring: number) => Math.min(speed, Math.max(COOL_LEAST, ring / COOL))

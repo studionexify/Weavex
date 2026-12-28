@@ -549,8 +549,9 @@ export function PrintStep({ d, path, busy, onSave, onSend, onPack, packing, say,
       { id: 'heat', icon: 'heat', label: 'Temperature', hint: 'Nozzle and bed', now: `${p.nozzle}° / ${p.bed}°`, body: <>{rows('print', p, [['nozzle', 'Nozzle temperature', 180, 270, 1, ' °C', 1, usual.nozzle], ['bed', 'Bed temperature', 0, 90, 1, ' °C', 1, usual.bed]])}</> },
       { id: 'line', icon: 'print', label: 'Nozzle and line', hint: 'Thickness, height, speed', now: `${p.tip} mm`, body: <>
         <Pick label="Nozzle fitted to the printer" value={String(p.tip)} options={[...new Set([0.2, 0.4, 0.6, 0.8, 1, 1.2, p.tip])].sort((a, b) => a - b).map(v => ({ id: String(v), label: `${v} mm` }))} onPick={v => limit('tip', Number(v), line(Number(v)))} />
-        {rows('print', p, [['lw', 'Line thickness', p.tip, two(p.tip * p.wide), 0.01, ' mm', 1, line(p.tip).lw], ['lh', 'Layer height', two(p.tip * 0.2), two(p.tip * 0.8), 0.01, ' mm', 1, line(p.tip).lh], ['speed', 'Top speed', 5, 200, 1, ' mm/s', 1, 45]])}
-        <p role="status">{real < p.speed - 0.5 ? `This line slows the print to ${real < 10 ? real.toFixed(1) : Math.round(real)} mm/s, to stay under ${p.flow} mm³/s of plastic.` : `Uses ${(real * area * (1 + d.stitch.extra)).toFixed(1)} of ${p.flow} mm³/s of plastic.`}</p>
+        {rows('print', p, [['lw', 'Line thickness', p.tip, two(p.tip * p.wide), 0.01, ' mm', 1, line(p.tip).lw], ['lh', 'Layer height', two(p.tip * 0.2), two(p.tip * 0.8), 0.01, ' mm', 1, line(p.tip).lh]])}
+        <Slider label="Top speed" value={p.speed} min={5} max={200} step={1} unit=" mm/s" home={PRINTERS[p.printer].speed} onChange={speed => limit('speed', speed, { speed })} />
+        <p role="status">{`Prints at ${real < 10 ? real.toFixed(1) : Math.round(real)} mm/s, ${(real * area).toFixed(1)} of ${p.flow} mm³/s`}</p>
         <button className="soft" onClick={() => patch('print', { lw: two(p.tip * p.wide), lh: line(p.tip).lh })}>Thickest line</button></> },
       { id: 'limits', icon: 'limit', label: 'Machine limits', hint: 'Most plastic, widest line', now: `${p.flow} mm³/s`, body: <>
         <Slider label={`Most plastic for ${p.material}`} value={p.flow} min={1} max={40} step={0.5} unit=" mm³/s" home={usual.flow} onChange={flow => limit(`${p.material}.flow`, flow, { flow })} />

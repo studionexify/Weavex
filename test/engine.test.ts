@@ -1,3 +1,4 @@
+import { cooled } from '../src/engine/bead.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -128,12 +129,29 @@ for (const id of Object.keys(PRINTERS) as PrinterId[]) test(`${id}: starts exact
   const plain = (s: string) => s.replace(/;.*/, '').trim().replace(/TOTAL_LAYER=\d+/, 'TOTAL_LAYER').replace(/^(G29 A1?) .*/, '$1').replace(/\s+/g, ' ')
   const lines = (s: string) => s.split('\n').map(plain).filter(Boolean)
   const want = lines(readFileSync(new URL(`cubes/${id}.start.txt`, import.meta.url), 'utf8')).filter(l => !['G21', 'M981 S1 P20000'].includes(l))
-  const got = lines(g.slice(g.indexOf('; CONFIG_BLOCK_END'), g.indexOf(';LAYER:1\n')))
+  const got = lines(g.slice(g.indexOf('; HEADER_BLOCK_END'), g.indexOf(';LAYER:1\n')))
   const end = want.lastIndexOf('G90') // after this the slicer starts its own print moves
   assert.ok(end > 15)
   assert.deepEqual(got.slice(0, end), want.slice(0, end))
 })
 
+test('Klipper printers find a slicer they know at the start, and the facts of the print at the very end', () => {
+  for (const id of ['u1', 'n4m'] as const) {
+    const d = small(d => { Object.assign(d.print, setup(d.print, id, 'PLA')); if (id === 'u1') { d.color.mode = 'stripes'; d.color.stripes = [{ slot: 0, h: 8 }, { slot: 1, h: 100 }] } else d.color.mode = 'solid' })
+    const p = makePath(d), g = makeGcode(d, p, machine(id)), tail = g.slice(g.lastIndexOf('EXECUTABLE_BLOCK_END'))
+    assert.match(g.slice(0, 500), id === 'u1' ? /Snapmaker\sOrca\s(.*)\son/ : /OrcaSlicer\s(.*)\son/) // the U1 firmware's own test
+    const mm = /filament used \[mm\] = (.*)/.exec(tail)![1].split(', ').map(Number), g_ = /filament used \[g\] = (.*)/.exec(tail)![1].split(', ').map(Number)
+    assert.equal(mm.length, 4); assert.equal(mm.filter(v => v > 0).length, id === 'u1' ? 2 : 1)
+    assert.ok(Math.abs(g_.reduce((a, b) => a + b) / p.stats.grams.reduce((a, b) => a + b) - 1) < 0.03, `${g_} for ${p.stats.grams}`)
+    assert.ok(tail.includes(`; total layers count = ${p.stats.layers}\n`) && !/undefined|NaN/.test(tail))
+  }
+})
+test('every printer keeps its normal speed: it belongs to the machine, and small rings slow down only to cool', () => {
+  const d = defaultDesign(); assert.equal(fromJSON({ ...toJSON(d), print: { ...d.print, speed: 45 } }).print.speed, 200); assert.equal(setup(d.print, 'n4m', 'PLA').speed, 120)
+  assert.equal(fromJSON({ ...toJSON(d), print: { ...d.print, machines: { 'u1.speed': 60 } } }).print.speed, 60)
+  assert.equal(cooled(75, 1000), 75); assert.equal(cooled(75, 480), 60); assert.equal(cooled(75, 100), 45); assert.equal(cooled(20, 100), 20)
+  assert.ok(makePath(d).stats.speed > 70)
+})
 test('thick lines: the plastic asked for never passes the flow limit', () => {
   for (const [tip, wide, flow] of [[0.4, 2, 12], [0.8, 2, 15], [1.2, 3, 8]]) {
     const d = small(d => { d.color.mode = 'solid'; Object.assign(d.print, setup(d.print, 'n4m', 'PLA'), line(tip), { wide, lw: tip * wide, flow, speed: 200 }) })
@@ -226,7 +244,17 @@ test('extra plastic swells the line where it comes out, and the print slows to s
   const { flow, meta, layerStart } = makePath(d)
   const a = layerStart[60], b = layerStart[61], edge = (b - a) / 5 // its two ends fade over each other
   for (let i = Math.ceil(a + edge); i < b - edge; i++) assert.ok(Math.abs(flow[i] - (1 + 0.6 * (meta[4 * i + 3] / 65535))) < 0.01)
-  assert.ok(Math.abs(pace(d) * beadArea(d.print.lw, d.print.lh) * 1.6 - d.print.flow) < 1e-6)
+  assert.ok(Math.abs(pace(d) * beadArea(d.print.lw, d.print.lh) - d.print.flow) < 1e-6)
+  d.shape.width = 220 // a ring long enough to cool at full speed
+  // only the fat stretches go slower, and none passes the limit
+  const p = makePath(d); let x = 0, y = 0, z = 0, f = 0, slow = 0, quick = 0
+  for (const l of makeGcode(d, p, machine('u1')).split(';LAYER:21\n')[1].split('PRINT_END')[0].split('\n')) {
+    if (!l.startsWith('G1')) continue
+    const v = (k: string, was: number) => { const m = new RegExp(`${k}(-?[\\d.]+)`).exec(l); return m ? Number(m[1]) : was }, [a, b, c, e] = [v('X', x), v('Y', y), v('Z', z), v('E', 0)], len = Math.hypot(a - x, b - y, c - z); f = v('F', f); x = a; y = b; z = c
+    if (e <= 0 || len < 0.3) continue
+    assert.ok((e * Math.PI * 0.875 ** 2 * f) / 60 / len < d.print.flow * 1.03, l); if (f / 60 < pace(d) * 0.8) slow++; else if (f / 60 > pace(d) * 0.95) quick++
+  }
+  assert.ok(slow > 100 && quick > 100, `${slow} ${quick}`)
   assert.equal(fromJSON({ ...toJSON(d), print: { ...d.print, loops: undefined, liner: true } }).print.loops, 2)
 })
 

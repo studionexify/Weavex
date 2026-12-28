@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Design } from './engine/design.ts'
+import { speedOf } from './engine/printers.ts'
 import { freeName, fromJSON, toJSON } from './engine/project.ts'
 import { adoptProfiles, onProfiles, profiles, read } from './profiles.ts'
 import { adopt, filaments, onChange, readLoaded } from './store.ts'
@@ -79,6 +80,6 @@ export async function dropDesign(id: string) {
 /** Opens as saved. Only the limits set for each machine stay as they are now. */
 export function openKept(x: Kept, now: Design): Design {
   const d = fromJSON(JSON.parse(x.design))
-  return { ...d, name: x.name, print: { ...d.print, machines: now.print.machines } }
+  return { ...d, name: x.name, print: { ...d.print, machines: now.print.machines, speed: speedOf(now.print, d.print.printer) } }
 }
 if (claude?.use) connect()

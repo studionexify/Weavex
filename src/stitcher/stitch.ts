@@ -1,7 +1,7 @@
 import type { Material } from '../engine/design.ts'
 import { MATERIALS } from '../engine/materials.ts'
 import { type Job, type Loaded, type Machine, type Printed, writeGcode } from '../engine/gcode.ts'
-import { TRAVEL, beadArea } from '../engine/bead.ts'
+import { TRAVEL, beadArea, cooled } from '../engine/bead.ts'
 import type { Pack, Path, Version } from './pack.ts'
 import { HEAT, type StitchPrinter } from './printers.ts'
 
@@ -32,13 +32,13 @@ export function suit(p: Path, at: number[], multi: boolean): { path: Path; chang
 export type Suited = ReturnType<typeof suit> & { box: number[]; reach: number; top: number; tower: boolean; long: number[]; travel: number }
 /** Size and length of a path. Slow enough to do once and keep. */
 export function measure(s: ReturnType<typeof suit>): Suited {
-  const { pos, meta, flow } = s.path, box = [Infinity, Infinity, -Infinity, -Infinity], long = [0, 0, 0, 0, 0]; let reach = 0, top = 0, travel = 0, tower = false
+  const { pos, meta, flow } = s.path, box = [Infinity, Infinity, -Infinity, -Infinity], long = [0, 0, 0, 0, 0, 0]; let reach = 0, top = 0, travel = 0, tower = false
   for (let i = 0; i < flow.length; i++) {
     const x = pos[3 * i], y = pos[3 * i + 1]; box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); top = Math.max(top, pos[3 * i + 2])
     if (meta[4 * i + 1] === 65535) tower = true; else reach = Math.max(reach, Math.hypot(x, y))
     if (i + 1 === flow.length) break
     const l = Math.hypot(pos[3 * i + 3] - x, pos[3 * i + 4] - y, pos[3 * i + 5] - pos[3 * i + 2]), slot = meta[4 * i + 2]
-    if (slot === TRAVEL) travel += l / 300 + 0.3; else { long[slot] += l * flow[i]; long[4] += l }
+    if (slot === TRAVEL) travel += l / 300 + 0.3; else { long[slot] += l * flow[i]; long[4] += l; long[5] += l * Math.max(1, flow[i]) }
   }
   return { ...s, box, reach, top, tower, long, travel }
 }
@@ -51,12 +51,12 @@ export function room(v: Version, s: Suited, pr: StitchPrinter): [number, number,
 export function plan(pack: Pack, v: Version, s: Suited, c: Choice): Plan {
   const pr = c.printer, tip = pr.tips.includes(v.tip) ? v.tip : pr.tips[0], { printer, code } = pr.fitted(tip), mat = MATERIALS[c.material], [, , usual] = pr.heat[c.material] ?? [0, 0, mat.maxFlow]
   // shortcut: a 0.2 nozzle melts about 2 mm3/s whatever the printer, use each profile's own number if such small nozzles sell
-  const flow = v.tip < 0.3 ? Math.min(2, usual) : usual, area = beadArea(v.lw, v.lh), speed = Math.min(v.speed, flow / (area * (1 + v.extra)), v.steady)
+  const flow = v.tip < 0.3 ? Math.min(2, usual) : usual, area = beadArea(v.lw, v.lh), speed = Math.min(pr.speed, flow / area, v.steady)
   const { top } = s, layers = s.path.layerTop.length
   const spools = [0, 1, 2, 3].map((i): Loaded => ({ type: c.material, ...mat, nozzle: c.nozzle, bed: c.bed, flow, at: c.at[i], color: c.loaded[c.at[i]].toUpperCase() }))
   // every place once: the ones left over go to the colours that do not print
   const free = [0, 1, 2, 3].filter(a => !s.used.some(i => spools[i].at === a)); spools.forEach((x, i) => { if (!s.used.includes(i)) { x.at = free.shift()!; x.color = c.loaded[x.at].toUpperCase() } })
-  const seconds = (s.travel + s.long[4] / speed) * 1.12 + s.changes * pr.changeSeconds + 300, stops: string[] = []
+  const seconds = (s.travel + s.long[5] / cooled(speed, s.long[4] / layers)) * 1.12 + s.changes * pr.changeSeconds + 300, stops: string[] = []
   const [w, d, h] = printer.bed, [ox, oy] = printer.origin, box = s.box.map((b, i) => b + (i % 2 ? oy + d / 2 - (s.box[1] + s.box[3]) / 2 + c.shift[1] : ox + w / 2 - (s.box[0] + s.box[2]) / 2 + c.shift[0]))
   const fits = room(v, s, pr), out = (k: number, low: number, high: number) => c.shift[k] < low - 0.01 || c.shift[k] > high + 0.01
   if (!pr.tips.includes(v.tip)) stops.push(`No ${v.tip} mm nozzle for the ${pr.name}.`)

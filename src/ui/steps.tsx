@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { type Band, type Design, type FromType, type Part, type Material, type PlaqueForm, type Section, type Trophy, type Candle, type Insert, type Lamp, type Mount, freshLamp, FLAME_SAFE, INSERTS, freshCandle, SECTIONS, freshTrophy, sectionOf, shapeGroups, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { LAYERS, SIZES, type Wish, allowed, fixed } from '../engine/versions.ts'
 import { TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
 import type { Shown } from '../engine/thin.ts'
 import { PRINTERS, heat, line, setup, spool, dyed, inStep, places, type Spool } from '../engine/printers.ts'
@@ -13,7 +14,7 @@ import { PARTS, PART_GROUPS, type PartKind, newPart, refit } from '../engine/par
 import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch, inFilaments, load, spoolsOf, useLoaded } from '../store.ts'
 import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
-import { Choice, Gallery, Icon, More, Pages, Pick, MotionArt, PartArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
+import { Choice, Gallery, Icon, More, Pages, Pick, MotionArt, PartArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Tabs, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
 import { LOOK_GROUPS, about, openLook, strong } from './looks.ts'
 import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
 import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
@@ -213,9 +214,6 @@ export function DesignStep({ d, say, onKeep, busy, onBatch }: { d: Design; say: 
     {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery find big label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} sections={sectionsOf(d)} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
   </>
 }
-const Tabs = <T extends string>({ label, options, value, onPick }: { label: string; options: { id: T; icon: Parameters<typeof Icon>[0]['name']; label: string }[]; value: T; onPick: (v: T) => void }) =>
-  <div className="tabs" role="group" aria-label={label}>{options.map(o => <button key={o.id} aria-pressed={o.id === value} onClick={() => onPick(o.id)}><Icon name={o.icon} />{o.label}</button>)}</div>
-
 const FROM: { id: FromType; label: string }[] = [{ id: 'round', label: 'Round' }, { id: 'heart', label: 'Heart' }, { id: 'drop', label: 'Drop' }, { id: 'leaf', label: 'Leaf' }, { id: 'cross', label: 'Cross' }, { id: 'cloud', label: 'Cloud' }, { id: 'gear', label: 'Gear' }, { id: 'bean', label: 'Bean' }, { id: 'house', label: 'House' }]
 export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest container that fits inside, mm. */ free: number | null; busy: boolean; onSave: Save }) {
   const s = d.shape, bed = PRINTERS[d.print.printer].bed
@@ -505,10 +503,24 @@ export const freshPrint = (p: Design['print']): Design['print'] => ({ ...default
 
 const grams = (g: number) => `${g < 10 ? g.toFixed(1) : Math.round(g)} g`
 export type PrintTab = 'save' | 'reels' | 'set' | 'live'
-export function PrintStep({ d, path, busy, onSave, onSend, say, tab, setTab }: { d: Design; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void; onSend: (print: boolean) => void; say: (s: string) => void; tab: PrintTab; setTab: (t: PrintTab) => void }) {
+const two = (v: number) => Math.round(v * 100) / 100
+/** What goes into the zip for Nexify Stitcher: every mix of what is ticked. */
+function Package({ d, busy, onPack }: { d: Design; busy: string; onPack: (w: Wish) => void }) {
+  const P = d.print, mine = two(P.lh), rows = LAYERS.map(([tip, lh]) => [tip, [...new Set(tip === P.tip ? [...lh, mine] : lh)].sort((a, b) => a - b)] as [number, number[]]); if (!rows.some(r => r[0] === P.tip)) rows.push([P.tip, [mine]])
+  const can = allowed(d), [layers, setLayers] = useState<[number, number][]>([[P.tip, mine]]), [sizes, setSizes] = useState([1]), [mats, setMats] = useState<Material[]>(can.includes(P.material) ? [P.material] : [can[0]])
+  const flip = <T,>(a: T[], x: T, same = (p: T) => p === x) => a.some(same) ? a.filter(p => !same(p)) : [...a, x], still = fixed(d), picked = still ? [1] : sizes, n = layers.length * picked.length
+  return <>
+    {rows.map(([tip, lh]) => <div key={tip} className="ticks"><Title icon="layers">{tip} mm nozzle, layer height</Title><div className="choice" role="group" aria-label={`Layer heights for the ${tip} mm nozzle`}>{lh.map(h => <button key={h} aria-pressed={layers.some(x => x[0] === tip && x[1] === h)} onClick={() => setLayers(flip(layers, [tip, h], x => x[0] === tip && x[1] === h))}>{h} mm</button>)}</div></div>)}
+    {!still && <div className="ticks"><Title icon="size">Sizes, mm tall</Title><div className="choice" role="group" aria-label="Sizes">{SIZES.map(k => <button key={k} aria-pressed={sizes.includes(k)} onClick={() => setSizes(flip(sizes, k))}>{Math.round(d.shape.height * k)}</button>)}</div></div>}
+    <div className="ticks"><Title icon="loops">Materials</Title><div className="choice" role="group" aria-label="Materials">{can.map(m => <button key={m} aria-pressed={mats.includes(m)} onClick={() => setMats(flip(mats, m))}>{m}</button>)}</div></div>
+    <button className="main" disabled={!!busy || !n || !mats.length} onClick={() => onPack({ layers, sizes: picked, materials: can.filter(m => mats.includes(m)) })}><Icon name="save" />{busy || `Save package (${n} ${n === 1 ? 'version' : 'versions'})`}</button>
+  </>
+}
+
+export function PrintStep({ d, path, busy, onSave, onSend, onPack, packing, say, tab, setTab }: { d: Design; onPack: (w: Wish) => void; packing: string; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void; onSend: (print: boolean) => void; say: (s: string) => void; tab: PrintTab; setTab: (t: PrintTab) => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), care = s?.warnings.filter(w => w.level !== 'stop') ?? [], bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
   const multi = PRINTERS[p.printer].multi, spools = d.color.palette.map((color, i) => ({ i, color, ...spool(p, i) })), used = spools.filter(x => !s || s.grams[x.i] > 0), kinds = [...new Set(used.map(x => x.type))]
-  const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d), two = (v: number) => Math.round(v * 100) / 100
+  const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d)
   useLoaded(); const mine = spoolsOf(p.printer), place = !multi ? 'Filament' : bambu ? 'AMS slot' : 'Toolhead'
   /** Changes one place, and the design colour that prints from it. */
   const fit = (at: number, x: Partial<Spool>, key = '') => load(mine.map((m, k) => (k === at ? { ...m, ...x } : m)), x.color ? { ...d, color: { ...d.color, palette: d.color.palette.map((c, i) => (p.at[i] === at ? x.color! : c)) } } : d, key)
@@ -525,6 +537,7 @@ export function PrintStep({ d, path, busy, onSave, onSend, say, tab, setTab }: {
     <SendPrint printer={p.printer} off={!s || !!stop} busy={busy} onSend={onSend} toLive={() => setTab('live')} />
     <button className={linked ? 'soft' : 'main'} disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
     {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
+    <More groups={[{ id: 'package', icon: 'open', label: 'Package for Nexify Stitcher', hint: 'One zip with every nozzle, layer height, size and material you tick', body: <Package d={d} busy={packing || (busy ? 'Working…' : '')} onPack={onPack} /> }]} />
     {!!care.length && <ul className="notes">{care.map(w => <li key={w.text}>{w.text}</li>)}</ul>}
   </Pages></>
   if (tab === 'reels') return <>{tabs}<Pages>

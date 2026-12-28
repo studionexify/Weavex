@@ -8,12 +8,13 @@ import { HIGH, LOGO_MAX, LOGO_MIN, WIDE, around, placeLogo } from './logo.ts'
 import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
 import { rising, waveAt } from './rise.ts'
 import { room as glassRoom } from './glass.ts'
-import { flushed, primeOf, towerShape } from './purge.ts'
+import { primeOf, towerShape } from './purge.ts'
+import { TRAVEL, beadArea, flushed } from './bead.ts'
+
+export { TRAVEL, beadArea }
 
 const TAU = Math.PI * 2
 const frac = (x: number) => x - Math.floor(x)
-/** Marks a point whose following segment is a travel move, not plastic. */
-export const TRAVEL = 255
 
 /** Longest straight line along the wall within a stitch, mm. */
 const STRIDE = 1.6
@@ -50,7 +51,8 @@ export interface Stats {
   logo: number; widen: number
   /** Widest container that fits inside, mm, or null if there is none. */
   glass: number | null
-  warnings: { level: 'stop' | 'care'; text: string }[]
+  /** `printer`: another printer may do it. */
+  warnings: { level: 'stop' | 'care'; text: string; printer?: true }[]
 }
 
 /** One stitch as [position along 0..1, push 0..1] points. It starts at the wall and ends where the next begins. */
@@ -592,8 +594,6 @@ function centre(o: Float32Array, axis: 0 | 1) {
   return c[axis]
 }
 
-/** Cross-section of a printed line, mm2. */
-export const beadArea = (lw: number, lh: number) => (lw - lh) * lh + Math.PI * (lh / 2) ** 2
 
 /** Print speed that keeps even the fattest line under the flow limit, mm/s. */
 export const pace = (d: Design, flow = d.print.flow) => Math.min(d.print.speed, flow / (beadArea(d.print.lw, d.print.lh) * (1 + d.stitch.extra)))
@@ -622,13 +622,13 @@ function judge(d: Design, m: Facts, { seconds, drawn, aside, primed, grams }: Su
   const spools = grams.map((_, i) => spool(P, i)).filter((_, i) => grams[i] > 0), types = new Set(spools.map(s => s.type))
   const speed = Math.min(pace(d, Math.min(...spools.map(s => s.flow))), (m.steady * (drawn - aside)) / m.L / P.loops) // the more line in a ring, the more time there is to move up and down
   seconds = (seconds + drawn / speed) * 1.12 + m.changes * printer.changeSeconds + 300
-  const warnings: Stats['warnings'] = [], stop = (text: string) => warnings.push({ level: 'stop', text }), care = (text: string) => warnings.push({ level: 'care', text })
+  const warnings: Stats['warnings'] = [], stop = (text: string, printer?: true) => warnings.push({ level: 'stop', text, ...(printer && { printer }) }), care = (text: string) => warnings.push({ level: 'care', text })
   const w = m.box[2] - m.box[0], h = m.box[3] - m.box[1], [bw, bd, bh] = printer.bed
-  if (w > bw - 6 || h > bd - 6) stop(`${Math.round(Math.max(w, h))} mm wide is too big for the ${printer.name} bed${m.tower ? ' with its purge tower' : ''}. Make it narrower.`)
-  if (m.top > bh - 4) stop(`${Math.round(m.top)} mm is too tall for the ${printer.name}. Its limit is ${bh - 4} mm.`)
-  if (m.changes && !printer.multi && m.changes > 12) stop(`${m.changes} colour changes by hand is too many for the ${printer.name}. Use one colour or a few wide stripes.`)
+  if (w > bw - 6 || h > bd - 6) stop(`${Math.round(Math.max(w, h))} mm wide is too big for the ${printer.name} bed${m.tower ? ' with its purge tower' : ''}. Make it narrower.`, true)
+  if (m.top > bh - 4) stop(`${Math.round(m.top)} mm is too tall for the ${printer.name}. Its limit is ${bh - 4} mm.`, true)
+  if (m.changes && !printer.multi && m.changes > 12) stop(`${m.changes} colour changes by hand is too many for the ${printer.name}. Use one colour or a few wide stripes.`, true)
   else if (m.changes && !printer.multi) care(`The ${printer.name} will pause ${m.changes === 1 ? 'once' : `${m.changes} times`} for you to swap the filament.`)
-  if (m.slots > printer.slots && printer.multi) stop(`The ${printer.name} holds ${printer.slots} colours.`)
+  if (m.slots > printer.slots && printer.multi) stop(`The ${printer.name} holds ${printer.slots} colours.`, true)
   if (types.has('PLA') && types.has('PETG')) care('PLA and PETG hardly stick to each other, so the piece can split where they meet. Use one type for all colours.')
   if (types.has('TPU') && printer.flavor === 'bambu' && m.changes) care('Ordinary TPU is too soft for the AMS to feed. Use one made for the AMS.')
   if (m.changes > 40 && printer.changeSeconds > 60) care(`${m.changes} colour changes add about ${Math.round((m.changes * printer.changeSeconds) / 3600)} hours here. The Snapmaker U1 is much faster at this.`)

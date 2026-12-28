@@ -1,0 +1,101 @@
+import * as THREE from 'three'
+import { fewer } from './engine/fewer.ts'
+import type { Shown } from './engine/thin.ts'
+
+/**
+ * Draws every printed line as one camera-facing quad shaded like a round bead.
+ * Two triangles per segment; how many are drawn has a limit, so no design can choke a graphics card.
+ */
+export const vert = /* glsl */ `
+uniform vec2 size; uniform vec2 stand; // stand: how far the piece is moved over the bed
+ uniform bool tower; uniform float extra; uniform float px;
+in vec3 before; in vec3 a; in vec3 b; in vec3 after; in vec4 ma; in vec4 mb;
+out float vx; out vec3 vN; out vec3 vE; out vec2 vUV; flat out int slot; out float push; flat out int piece; flat out float rise; out vec3 world;
+void main() {
+  slot = int(ma.z + .5);
+  if (slot > 3 || (!tower && ma.y > 65534.5)) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  vec3 A = a, B = b; vec3 dir = B - A; float len = length(dir);
+  dir = len > 1e-5 ? dir / len : vec3(1., 0., 0.);
+  vec3 p = mix(A, B, position.y);
+  vec3 view = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - p - vec3(stand, 0.));
+  // where the line runs on, both parts turn halfway towards each other, so they meet without a gap or a crease
+  vec3 other = position.y < .5 ? a - before : after - b; float ol = length(other); bool bent = ol > 1e-5 && ol < 9. && dot(other, dir) > .2 * ol;
+  vec3 way = bent ? normalize(other / ol + dir) : dir;
+  vec3 e = cross(way, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
+  float r = length(vec2(length(e.xy) * size.x * (1. + extra * mix(ma.w, mb.w, position.y) / 65535.), e.z * size.y)) * .5;
+  // lines only a few pixels wide overlap more, so no light slips between them
+  float wide = r * 2. * projectionMatrix[1][1] * px * .5 / -(viewMatrix * vec4(p + vec3(stand, 0.), 1.)).z;
+  p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) / dot(way, dir) + (bent ? vec3(0.) : dir * (position.y * 2. - 1.) * size.y * .35);
+  world = p; vx = position.x; vE = e; vN = normalize(view - way * dot(view, way));
+  float du = mb.x - ma.x;
+  vUV = vec2(ma.x + (abs(du) > 32767. ? 0. : du * position.y), ma.y) / 65534.;
+  piece = ma.y > 65534.5 ? 0 : 1;
+  push = mix(ma.w, mb.w, position.y) / 65535.; rise = mb.w - ma.w;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p + vec3(stand, 0.), 1.);
+}`
+export const frag = /* glsl */ `
+precision highp float;
+uniform vec3 colors[4]; uniform vec2 focus; uniform bool focusOn; uniform bool pick; uniform sampler2D paint; uniform bool painting;
+uniform float hollowAt; uniform vec3 key; uniform vec4 duo; // two-tone: stitch colour, background colour, 1 if both stitch, 2 if they stand side by side, 3 if they cross
+in float vx; in vec3 vN; in vec3 vE; in vec2 vUV; flat in int slot; in float push; flat in int piece; flat in float rise; in vec3 world;
+out vec4 color;
+void main() {
+  if (pick) {
+    if (piece == 0) discard;
+    float u = floor(vUV.x * 65535.), v = floor(vUV.y * 65535.);
+    color = vec4(floor(u / 256.), mod(u, 256.), floor(v / 256.), mod(v, 256.)) / 255.; return;
+  }
+  float far = smoothstep(.3, .75, fwidth(vx)); // lines thinner than a pixel or two shade as one surface
+  float x = clamp(vx, -1., 1.) * (1. - far), up = sqrt(1. - x * x);
+  vec3 n = normalize(vE * x + vN * up);
+  vec3 c = colors[slot];
+  // two colours in lines too thin to see would shimmer into rings, so from afar they blend by how far they come out
+  if (duo.z > 2.5) c = mix(c, mix(colors[int(slot == int(duo.x) ? duo.y : duo.x)], c, smoothstep(.1, .7, push)), far); // crossing cords: whichever is further out
+  else if (duo.z > 1.5) c = mix(c, colors[int(rise > 0. ? duo.x : duo.y)], far * .92); // the side of each cord that faces us
+  else if (duo.w > .5 && (slot == int(duo.x) || slot == int(duo.y))) {
+    float s = slot == int(duo.x) ? push : 1. - push * (duo.z > .5 ? 1. : 2.);
+    c = mix(c, mix(colors[int(duo.y)], colors[int(duo.x)], mix(duo.z > .5 ? .06 : .16, .95, clamp(s, 0., 1.))), far);
+  }
+  bool under = cameraPosition.z < 0.; // seen from below, the light moves below too, and the logo's hollow lies in shade
+  float d = max(dot(n, under ? vec3(key.xy, -key.z) : key), 0.), sky = .5 + .5 * (under ? -n.z : n.z);
+  float hollow = mix(mix(.42, 1., up), .86, far) * mix(mix(.66, 1.08, push), .95, duo.w * far);
+  vec3 lit = c * (d * vec3(1.25, 1.17, 1.05) + mix(vec3(.3, .22, .24), vec3(.5, .5, .56), sky)) * hollow;
+  float spec = pow(max(dot(n, normalize(key + vN)), 0.), 40.) * .13;
+  lit += spec;
+  if (under && piece == 1 && world.z > hollowAt) lit *= .42;
+  if (focusOn && (piece == 0 || vUV.y < focus.x || vUV.y > focus.y)) lit = mix(lit, vec3(.62, .5, .48), .78);
+  if (painting && piece == 1) {
+    float m = texture(paint, vUV).r * 255.;
+    if (m > .5) lit = mix(lit, m < 1.5 ? vec3(.95, .2, .1) : vec3(.12, .09, .2), .45);
+  }
+  color = vec4(pow(lit, vec3(1. / 2.2)), 1.);
+}`
+
+export const TOUCH = matchMedia('(pointer:coarse)').matches
+/** Lines drawn in a still picture: more would not fit in a phone's graphics memory. */
+export const STILL = TOUCH ? 350_000 : 1_500_000
+
+/** Lines on the graphics card. The same memory is filled again for each new path, never claimed anew unless it is too small. */
+export class Strand {
+  geo = new THREE.InstancedBufferGeometry(); of?: Shown; skip = 1; low = 0; high = 0; start: Uint32Array = new Uint32Array(1); most = 0
+  private pos = new THREE.InstancedInterleavedBuffer(new Float32Array(0), 3); private meta = new THREE.InstancedInterleavedBuffer(new Uint16Array(0), 4)
+  load(path: Shown, most: number, low = 0, high = path.layerTop.length) {
+    if (this.of === path && this.most === most && this.low === low && this.high === high) return
+    const got = fewer(path, most, n => {
+      if (3 * n + 6 > this.pos.array.length) {
+        const cap = Math.ceil(n * 1.25) + 2, g = this.geo; g.dispose()
+        this.pos = new THREE.InstancedInterleavedBuffer(new Float32Array(3 * cap), 3); this.meta = new THREE.InstancedInterleavedBuffer(new Uint16Array(4 * cap), 4)
+        for (const b of [this.pos, this.meta]) b.setUsage(THREE.DynamicDrawUsage)
+        g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3])
+        // a line knows its neighbours, so that a thread can bend smoothly from one to the next
+        ;['before', 'a', 'b', 'after'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.pos, 3, 3 * i)));['ma', 'mb'].forEach((k, i) => g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.meta, 4, 4 * i + 4)))
+      }
+      for (const b of [this.pos, this.meta]) { b.clearUpdateRanges(); b.addUpdateRange(0, (n + 2) * b.stride); b.needsUpdate = true }
+      return { pos: (this.pos.array as Float32Array).subarray(3), meta: (this.meta.array as Uint16Array).subarray(4) }
+    }, low, high)
+    const p = this.pos.array as Float32Array, end = 3 * got.count; p.copyWithin(0, 3, 6); p.copyWithin(end + 3, end, end + 3)
+    this.of = path; this.most = most; this.low = low; this.high = high; this.skip = got.skip; this.start = got.layerStart
+  }
+  /** Shows this many layers. */
+  upto(j: number) { this.geo.instanceCount = Math.max(0, Math.min(this.start[this.start.length - 1] - 1, this.start[j])) }
+}

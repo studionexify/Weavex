@@ -38,6 +38,15 @@ The start, colour-change and end G-code in `src/machines` is taken from cubes sl
 
 **No printer has run this output yet.** For the first print on each machine, use a short, single-colour piece and stay beside it.
 
+## Nexify Stitcher
+
+A second page for the people who get the designs: `stitcher.html`, code in `src/stitcher`, built to `dist/stitcher/stitcher.html`.
+Weavex saves a design as a package (Print, Save): a zip with `design.json` and one `.nexify` toolpath without any machine code for each nozzle, layer height and size.
+The Stitcher picks the toolpath for the chosen options, puts it on the bed of the chosen printer and writes the print file with that printer's own code.
+It must never import the shape, stitch or pattern code: the page will be public. A test checks this.
+Update the printers with `python3 -I tools/orca-machines.py <OrcaSlicer checkout> > src/stitcher/machines.json`; see `src/stitcher/NOTICE.md` for the licence.
+Packages are not encrypted yet, and there is no sign-in.
+
 ## Colour changes, library and file names
 
 - `src/engine/purge.ts` primes 20 mm³ of each new colour (the slicers' default is 45; the owner can set 10 to 60 per printer) on a small tower: the priming lines, then the wall, a sparse fill on layers without a change, and no tower above the last change. A 6 mm brim, three solid layers and four feet as wide as a slicer's tower hold it to the bed; the feet run out towards the top. The flush for each pair of colours follows the slicers' own matrix. Only printers that change colour by themselves get a tower.

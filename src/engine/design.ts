@@ -1,3 +1,4 @@
+import { clamp } from './clamp.ts'
 import type { PartKind } from './parts.ts'
 
 export type StitchType = 'plain' | 'wave' | 'zigzag' | 'bead' | 'loop' | 'block' | 'spike' | 'shell' | 'twin' | 'arch' | 'line' | 'curl' | 'cup' | 'fringe' | 'stair' | 'keyhole' | 'eight' | 'hook' | 'leaf' | 'crown' | 'pulse'
@@ -325,11 +326,7 @@ export const PUFFS: Record<PuffType, { label: string; set: Partial<Shape> }> = {
 export const presetShape = (id: string): Shape =>
   ({ ...neutralShape, height: 180, width: 80, pts: [], ...SHAPES[id].set, preset: id })
 
-export const MATERIALS: Record<Material, { nozzle: number; bed: number; density: number; maxFlow: number; fan: number; tg: number; hottest: number }> = {
-  PLA: { nozzle: 220, bed: 60, density: 1.24, maxFlow: 12, fan: 255, tg: 45, hottest: 240 },
-  PETG: { nozzle: 245, bed: 75, density: 1.27, maxFlow: 9, fan: 110, tg: 70, hottest: 270 },
-  TPU: { nozzle: 228, bed: 40, density: 1.21, maxFlow: 3, fan: 200, tg: 30, hottest: 250 },
-}
+export { MATERIALS } from './materials.ts'
 
 const STILL = { sway: 0, swayCount: 1, swayForm: 'round' as SwayForm, cross: 0, moire: 0, stream: 0, streamCount: 6, streamUp: 1, streamTurn: 0, bunch: 0, bunchCount: 8, bunchTurn: 0, bunchBoth: false, bunchForm: 'groups' as BunchForm, bunchUp: 8, fork: 0, hug: 0 }
 const FLAT = { lift: 0, liftCount: 6, wavyRim: false, liftForm: 'round' as RiseForm, liftTurn: 0, liftBeat: 0, tie: 0, climb: 0, climbWide: 1 }
@@ -377,7 +374,7 @@ export const defaultDesign = (): Design => ({
   },
 })
 
-export const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x)
+export { clamp }
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
 export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
 /** Repeatable 0..1 noise for a pair of integers. */

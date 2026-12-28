@@ -4,7 +4,7 @@
   "description": "Shape, stitch and colour 3D-printed vases, straight to G-code",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build --mode stitcher",
     "test": "node --test test/*.test.ts"
   },
   "repository": {

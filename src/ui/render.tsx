@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BACKDROPS, FINISHES, FRAMES, LIGHTS, type Look, PAPERS, SHOTS, type Shot, SIZES, STUDIOS, TABLES } from '../studio.ts'
+import { BACKDROPS, FINISHES, FRAMES, LIGHTS, type Look, PAPERS, QUALITY, SHOTS, type Shot, SIZES, STUDIOS, TABLES } from '../studio.ts'
 import { Choice, Icon, More, Pages, Pick, Slider, Title, Toggle, Dye } from './bits.tsx'
 import { Tabs } from './steps.tsx'
 
@@ -44,7 +44,8 @@ export function RenderStep({ look, set, aim, angle, busy, done, onShoot, onStop,
           <Toggle label="Shadow on the table" note="Also kept when there is no background" on={look.shadow} onChange={shadow => set({ shadow })} /></> },
         { id: 'finish', icon: 'brush', label: 'Plastic', hint: 'Matte, silk, glossy, sparkle', now: FINISHES[look.finish].label, body: <Choice label="Plastic" value={look.finish} onPick={finish => set({ finish })} options={list(FINISHES)} /> },
         { id: 'real', icon: 'vary', label: 'Print character', hint: 'Bumps, blobs and dull spots', now: `${Math.round(look.flaws * 100)}%`, body: <Slider label="Irregularities" value={look.flaws} min={0} max={1} step={0.05} scale={100} unit="%" home={0.5} onChange={flaws => set({ flaws })} /> },
-        { id: 'size', icon: 'cut', label: 'Picture size', hint: 'Shape and pixels', now: `${FRAMES[look.frame][1]}, ${SIZES[look.size]}`, body: <>
+        { id: 'size', icon: 'cut', label: 'Size and quality', hint: 'Shape, pixels, smoothness', now: `${SIZES[look.size]}, ${QUALITY[look.quality].label}`, body: <>
+          <Choice label="Quality" value={look.quality} onPick={quality => set({ quality })} options={list(QUALITY)} />
           <Choice label="Shape" value={look.frame} onPick={frame => set({ frame })} options={(Object.keys(FRAMES) as (keyof typeof FRAMES)[]).map(id => ({ id, label: FRAMES[id][1] }))} />
           <Pick label="Longest side" value={String(look.size)} onPick={v => set({ size: Number(v) as Look['size'] })} options={Object.entries(SIZES).map(([id, label]) => ({ id, label: `${label}, ${id} pixels` }))} /></> },
       ]} /></Pages>

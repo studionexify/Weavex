@@ -118,6 +118,8 @@ export interface Pattern {
   /** With 'edge', how much of the height the second pattern takes at foot and rim. */
   edge: number
   image: Picture | null
+  /** The folk pictures the image is drawn from, in order; a picture may come more than once. */
+  cast: string[]
   paint: Uint8Array | null
 }
 export interface Color {
@@ -371,7 +373,7 @@ export const defaultDesign = (): Design => ({
   section: 'vase',
   shape: presetShape('cylinder'),
   stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, ...FLAT, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0, sides: 0, on: 0, rough: 0, calm: 0, ...STILL },
-  pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
+  pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, cast: [], paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
   color: {
     mode: 'duet', palette: ['#5f8f7b', '#f3ead2', '#c9472f', '#a89a3c'], a: 0, b: 1,
     stripes: [{ slot: 1, h: 40 }, { slot: 2, h: 8 }, { slot: 3, h: 6 }, { slot: 0, h: 10 }], raise: false, own: [],

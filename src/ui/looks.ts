@@ -251,6 +251,7 @@ export function openLook(l: Look, now: Design): Design {
   if (l.glass) next.glass = fitGlass(next, l.glass.full)
   if (l.shape.open) next.lamp = freshLamp()
   if (l.light) { const c = { ...freshCandle(l.light, FLAME_SAFE.includes(now.print.material)), cups: l.shape.preset === 'cluster' ? l.shape.lobes : 1 }; Object.assign(next, fitTo({ ...next, candle: c }, c)) }
+  next.pattern.cast = l.cast ?? []
   if (l.cast) next.pattern.image = story(l.cast, next)
   // thick lines need wider gaps
   next.stitch.count = Math.min(next.stitch.count, Math.floor((Math.PI * l.shape.width) / (now.print.lw * (l.stitch.type === 'line' ? 1.6 : 2.6))))

@@ -32,9 +32,9 @@ export function ShapeGraph({ shape: s, bed, onChange }: { shape: Shape; bed: num
   const out = side.map(([r, z]) => `${x(r)},${y(z)}`), ghost = side.map(([r, z]) => `${x(-r)},${y(z)}`)
   // runs that lean too far to print without support show in the warning colour
   const steep = side.slice(1).map(([r, z], i) => (Math.abs(r - side[i][0]) / ((z - side[i][1]) * s.height) > STEEP ? `M${x(side[i][0])},${y(side[i][1])}L${x(r)},${y(z)}` : '')).join('')
-  const step = 10 ** Math.floor(Math.log10(s.height / 2)) * (s.height / 10 ** Math.floor(Math.log10(s.height)) > 2.5 ? 1 : 0.5)
+  const step = [10, 20, 25, 50, 100, 200].find(v => s.height / v <= 6) ?? 500
   const ticks = Array.from({ length: Math.floor(s.height / step) + 1 }, (_, i) => i * step)
-  const p = k[sel]
+  const p = k[sel], edge = Math.min(W - 26, x(reach * 1.12) + 6)
   const num = (label: string, v: number, f: (v: number) => void, max: number) => (
     <label className="num"><span>{label}</span><input type="number" inputMode="decimal" min={1} max={max} step={0.5} value={Math.round(v * 10) / 10}
       onChange={e => { const v = Number(e.target.value); if (v > 0) f(Math.min(v, max)) }} /><i>mm</i></label>)
@@ -44,14 +44,15 @@ export function ShapeGraph({ shape: s, bed, onChange }: { shape: Shape; bed: num
         onPointerDown={e => { if (e.target === svg.current || (e.target as Element).classList.contains('area')) { const m = toModel(e.clientX, e.clientY); if (m.z > 0.02 && m.z < 0.98) add(m.z, m.r) } }}
         onPointerMove={e => { if (held >= 0) { const m = toModel(e.clientX, e.clientY); move(held, m.z, m.r) } }}
         onPointerUp={() => hold(-1)} onPointerCancel={() => hold(-1)}>
-        {ticks.map(t => <g key={t} className="tick"><line x1={AX} x2={W - 4} y1={y(t / s.height)} y2={y(t / s.height)} /><text x={W - 4} y={y(t / s.height) - 3}>{t}</text></g>)}
+        {ticks.map(t => <g key={t} className="tick"><line x1={AX} x2={edge} y1={y(t / s.height)} y2={y(t / s.height)} /><text x={edge + 22} y={y(t / s.height) + 3}>{t}</text></g>)}
         <polygon className="area" points={[...out, `${AX},${y(1)}`, `${AX},${y(0)}`].join(' ')} />
         <polyline className="ghost" points={ghost.join(' ')} />
         <line className="axis" x1={AX} x2={AX} y1={TOP - 6} y2={BOT} />
         <polyline className="edge" points={out.join(' ')} />
         {steep && <path className="steep" d={steep} />}
+        {k.map((q, i) => <circle key={`h${i}`} className="hit" cx={x(mm(q.r))} cy={y(q.z)} r={28} onPointerDown={e => { e.stopPropagation(); svg.current!.setPointerCapture(e.pointerId); hold(i); pick(i) }} />)}
         {k.map((q, i) => (
-          <circle key={i} cx={x(mm(q.r))} cy={y(q.z)} r={held === i ? 8 : 6} className={i === sel ? 'on' : ''} tabIndex={0} role="slider"
+          <circle key={i} cx={x(mm(q.r))} cy={y(q.z)} r={held === i ? 9 : 7} className={i === sel ? 'on' : ''} tabIndex={0} role="slider"
             aria-label={`Point ${i + 1}, ${Math.round(q.z * s.height)} mm up`} aria-valuenow={Math.round(mm(q.r) * 2)} aria-valuemin={1} aria-valuemax={bed[0]}
             onPointerDown={e => { e.stopPropagation(); svg.current!.setPointerCapture(e.pointerId); hold(i); pick(i) }}
             onFocus={() => pick(i)}
@@ -69,8 +70,8 @@ export function ShapeGraph({ shape: s, bed, onChange }: { shape: Shape; bed: num
           else if (sel > 0) move(sel, v / s.height, p.r)
         }, sel === k.length - 1 ? bed[2] - 6 : s.height)}
       </div>}
-      <div className="choice" role="group" aria-label="Outline tools">
-        {sel < k.length - 1 && <button onClick={() => set(k.map((q, j) => (j === sel ? { ...q, line: !q.line } : q)))}>{p.line ? 'Run above: straight' : 'Run above: curve'}</button>}
+      <div className="choice tools" role="group" aria-label="Outline tools">
+        {sel < k.length - 1 && <button aria-label={`Run above this point: ${p.line ? 'straight' : 'curve'}`} onClick={() => set(k.map((q, j) => (j === sel ? { ...q, line: !q.line } : q)))}>{p.line ? 'Straight' : 'Curve'}</button>}
         <button aria-pressed={k.every(q => !q.line)} onClick={() => set(k.map(q => ({ ...q, line: false })))}>All curve</button>
         <button aria-pressed={k.every(q => q.line)} onClick={() => set(k.map(q => ({ ...q, line: true })))}>All straight</button>
         <button aria-label="Add a point" onClick={() => { const i = Math.min(sel, k.length - 2); add((k[i].z + k[i + 1].z) / 2) }}>+</button>

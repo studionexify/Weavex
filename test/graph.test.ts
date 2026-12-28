@@ -31,3 +31,9 @@ test('every new candle holder takes a tealight or a pillar, flame and all', () =
     assert.deepEqual(makePath(d).stats.warnings.filter(w => w.level === 'stop').map(w => w.text), [], `${l.label} ${ins}`)
   }
 })
+
+test('folk pictures on a piece are kept in order with it, and go with its picture', () => {
+  const b = defaultDesign(), cast = ['deer', 'bird', 'deer'], d = { ...b, pattern: { ...b.pattern, type: 'image' as const, cast, image: { w: 2, h: 2, data: new Uint8Array(4) } } }
+  assert.deepEqual(fromJSON(toJSON(d)).pattern.cast, cast)
+  assert.deepEqual(fromJSON(toJSON({ ...d, pattern: { ...d.pattern, image: null } })).pattern.cast, [])
+})

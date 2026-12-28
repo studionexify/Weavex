@@ -112,6 +112,8 @@ export function fromJSON(raw: any): Design {
   }))
   d.pattern.paint = unpack(raw.pattern?.paint, PAINT * PAINT)
   d.pattern.image = picture(raw.pattern?.image)
+  d.pattern.cast = Array.isArray(raw.pattern?.cast) ? raw.pattern.cast.filter((m: unknown) => typeof m === 'string' && m.length < 24).slice(0, 12) : []
+  if (!d.pattern.image) d.pattern.cast = []
   return d
 }
 

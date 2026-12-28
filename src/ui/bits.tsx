@@ -270,3 +270,28 @@ export function useKeys(f: (e: KeyboardEvent) => void) {
   const r = useRef(f); r.current = f
   useEffect(() => { const h = (e: KeyboardEvent) => r.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h) }, [])
 }
+
+/** Things put on the piece, one after another like layers: pick one, then replace, copy, move or delete it. */
+export function Layers({ label, items, at, pick, onMove, onDrop, onCopy, onSwap, swapping, onClear }: {
+  label: string; items: { label: string; note?: string; art?: ReactNode }[]; at: number; pick: (i: number) => void
+  onMove: (i: number, way: -1 | 1) => void; onDrop: (i: number) => void; onCopy?: (i: number) => void
+  /** Starts replacing the one picked: the next choice takes its place. */ onSwap: (i: number) => void; swapping: boolean; onClear: () => void
+}) {
+  if (!items.length) return null
+  const i = Math.min(at, items.length - 1)
+  return <div className="layers">
+    <div className="layer-list" role="listbox" aria-label={label}>
+      {items.map((x, j) => <button key={j} role="option" aria-selected={j === i} onClick={() => pick(j)}>{x.art}<span>{x.label}</span>{x.note && <small>{x.note}</small>}</button>)}
+    </div>
+    <div className="layer-tools" role="group" aria-label={`${items[i].label}: change it`}>
+      <button aria-pressed={swapping} onClick={() => onSwap(i)}><Icon name="shuffle" />{swapping ? 'Pick below' : 'Replace'}</button>
+      {onCopy && <button aria-label="Copy" onClick={() => onCopy(i)}><Icon name="copy" /></button>}
+      <button aria-label="Move earlier" disabled={i === 0} onClick={() => onMove(i, -1)}><span className="up"><Icon name="down" /></span></button>
+      <button aria-label="Move later" disabled={i === items.length - 1} onClick={() => onMove(i, 1)}><Icon name="down" /></button>
+      <button aria-label="Delete" onClick={() => onDrop(i)}><Icon name="bin" /></button>
+      <button onClick={onClear}>Clear all</button>
+    </div>
+  </div>
+}
+/** The list with one moved a place earlier or later. */
+export const moved = <T,>(l: T[], i: number, way: -1 | 1) => { const n = [...l], j = i + way; [n[i], n[j]] = [n[j], n[i]]; return n }

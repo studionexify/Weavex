@@ -35,6 +35,8 @@ export class Viewer {
   private studio?: Studio; private frameShape = 0
   /** Hears how far the realistic picture is, 0..1. */
   onProgress = (_: number) => {}
+  /** Hears where the camera is once the user has turned, moved or zoomed the scene being photographed. */
+  onAngle = (_: ReturnType<Viewer['angle']>) => {}
   /** Hears that the device took the graphics away. This view is of no use after that. */
   onLost = () => {}
   private steady = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -51,6 +53,7 @@ export class Viewer {
     this.orbit.minDistance = 60; this.orbit.maxDistance = 2600; this.orbit.maxPolarAngle = Math.PI * 0.56
     this.orbit.addEventListener('change', () => { this.dirty = this.turned = true; this.moved = performance.now() })
     this.orbit.addEventListener('start', () => { this.goal = null })
+    this.orbit.addEventListener('end', () => { if (this.frameShape) this.onAngle(this.angle()) })
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
       uniforms: {
@@ -87,7 +90,7 @@ export class Viewer {
     this.frame = requestAnimationFrame(this.loop)
     if (this.goal) {
       this.cam.position.lerp(this.goal, this.steady ? 1 : 0.16); this.dirty = true
-      if (this.cam.position.distanceTo(this.goal) < 0.5) this.goal = null
+      if (this.cam.position.distanceTo(this.goal) < 0.5) { this.goal = null; if (this.frameShape) this.onAngle(this.angle()) }
     }
     this.orbit.update()
     if (this.frameShape) {
@@ -140,7 +143,7 @@ export class Viewer {
       if (!was) this.stage()
       this.studio.set(look)
     } else if (was) { this.studio!.rest(); this.real = null; this.cam.fov = 28; this.cam.updateProjectionMatrix() }
-    if (was !== this.frameShape) { this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); this.view(was && look ? 'keep' : 'home') }
+    if (was !== this.frameShape) { this.orbit.enableDamping = !look && !this.steady; /* no gliding on after the angle is kept */ this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); if (look) this.aim(look.shots[look.at]); else this.view('home') }
     this.dirty = true
   }
   /** Hands the piece to the studio: lighter for setting the scene, whole for the picture. */
@@ -154,21 +157,21 @@ export class Viewer {
     if (of !== this.path) return
     this.real = r && { of, fine: { ...of, ...r.fine }, draft: { ...of, ...r.draft } }; this.plain = r ? undefined : of; this.stage(); this.dirty = true
   }
-  async shoot(long: number, solid: boolean) { while (this.path!.skip > 1 || (this.real?.of !== this.path && this.plain !== this.path)) await new Promise(ok => setTimeout(ok, 50)); this.stage(true); try { return await this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) } finally { this.stage() } }
+  async shoot(long: number, solid: boolean) { while (this.path!.skip > 1 || (this.real?.of !== this.path && this.plain !== this.path)) await new Promise(ok => setTimeout(ok, 50)); this.stage(true); this.orbit.enabled = false; try { return await this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) } finally { this.orbit.enabled = true; this.stage() } }
   stopShoot() { this.studio?.stop() }
   /** How far away the whole piece just fits the picture, for this lens. */
   private fits() { return Math.max(this.height * 0.78, (this.radius * 1.5) / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * 0.96 }
   /** Puts the camera at this shot at once. */
   aim(s: Shot) {
     this.cam.fov = s.lens; this.cam.updateProjectionMatrix()
-    const t = this.orbit.target.set(0, 0, this.height * s.lift), a = (s.az * Math.PI) / 180, e = (s.el * Math.PI) / 180
+    const t = this.orbit.target.set((s.x ?? 0) * this.height, (s.y ?? 0) * this.height, this.height * s.lift), a = (s.az * Math.PI) / 180, e = (s.el * Math.PI) / 180
     this.cam.position.set(Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)).multiplyScalar(this.fits() * s.zoom).add(t)
     this.goal = null; this.orbit.update(); this.dirty = true
   }
   /** Where the camera is now, as a shot. */
-  angle(): Pick<Shot, 'az' | 'el' | 'zoom' | 'lift'> {
+  angle(): Pick<Shot, 'az' | 'el' | 'zoom' | 'lift' | 'x' | 'y'> {
     const t = this.orbit.target, v = this.cam.position.clone().sub(t), r = v.length(), round = (x: number, k: number) => Math.round(x * k) / k
-    return { az: round((Math.atan2(v.x, -v.y) * 180) / Math.PI, 1), el: round((Math.asin(v.z / r) * 180) / Math.PI, 1), zoom: round(r / this.fits(), 100), lift: round(t.z / this.height, 100) }
+    return { az: round((Math.atan2(v.x, -v.y) * 180) / Math.PI, 10), el: round((Math.asin(v.z / r) * 180) / Math.PI, 10), zoom: round(r / this.fits(), 1000), lift: round(t.z / this.height, 1000), x: round(t.x / this.height, 1000), y: round(t.y / this.height, 1000) }
   }
 
   setTheme(top: string, side: string) {
@@ -212,8 +215,8 @@ export class Viewer {
     this.shade.scale.setScalar(r * 1.5)
     const first = !this.height
     if (first || Math.abs(path.stats.top - this.height) > this.height * 0.12 || Math.abs(r - this.radius) > this.radius * 0.3) {
-      this.height = path.stats.top; this.radius = r; this.view(first ? 'home' : 'keep')
-    } else this.orbit.target.z = path.stats.top * 0.42
+      this.height = path.stats.top; this.radius = r; if (this.frameShape) this.aim(this.studio!.look.shots[this.studio!.look.at]); else this.view(first ? 'home' : 'keep')
+    } else if (!this.frameShape) this.orbit.target.z = path.stats.top * 0.42
     this.dirty = true
   }
   private peek = 0

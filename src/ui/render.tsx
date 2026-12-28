@@ -6,8 +6,8 @@ import { Tabs } from './controls.tsx'
 const list = <T extends string>(all: Record<T, { label: string }>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id].label }))
 const names = <T extends string>(all: Record<T, string>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id] }))
 
-export function RenderStep({ look, set, aim, angle, busy, done, onShoot, onStop, ready, onSave, onBack }: {
-  look: Look; set: (x: Partial<Look>) => void; aim: (s: Shot) => void; angle: () => Pick<Shot, 'az' | 'el' | 'zoom' | 'lift'> | null
+export function RenderStep({ look, set, aim, busy, done, onShoot, onStop, ready, onSave, onBack }: {
+  look: Look; set: (x: Partial<Look>) => void; aim: (s: Shot) => void;
   busy: boolean; done: number; onShoot: (solid: boolean) => void; onStop: () => void; /** A finished picture is on show. */ ready: boolean; onSave: () => void; onBack: () => void
 }) {
   const [tab, setTab] = useState<'studio' | 'shots'>('studio')
@@ -18,7 +18,7 @@ export function RenderStep({ look, set, aim, angle, busy, done, onShoot, onStop,
     <button className="main" onClick={onSave}><Icon name="save" />Save image</button>
     <button className="soft" onClick={onBack}><Icon name="undo" />Change the scene</button></div>
   const shots = look.shots, at = Math.min(look.at, shots.length - 1), s = shots[at], chosen = shots.filter(x => x.on).length
-  const put = (i: number, x: Partial<Shot>) => { const next = shots.map((y, j) => (j === i ? { ...y, ...x } : y)); set({ shots: next }); if (i === at && !('on' in x && Object.keys(x).length === 1)) aim(next[i]) }
+  const put = (i: number, x: Partial<Shot>) => { const next = shots.map((y, j) => (j === i ? { ...y, on: true, ...x } : y)); set({ shots: next }); if (i === at && !('on' in x && Object.keys(x).length === 1)) aim(next[i]) }
   const go = (i: number) => { set({ at: i }); aim(shots[i]) }
   return <>
     <Tabs label="Scene or shots" value={tab} onPick={t => { setTab(t); if (t === 'shots') aim(s) }} options={[{ id: 'studio', icon: 'sun', label: 'Studio' }, { id: 'shots', icon: 'camera', label: `Shots (${chosen})` }]} />
@@ -58,8 +58,7 @@ export function RenderStep({ look, set, aim, angle, busy, done, onShoot, onStop,
       <div className="choice" role="group" aria-label="Choose shots">
         <button onClick={() => set({ shots: shots.map(x => ({ ...x, on: true })) })}>All</button>
         <button onClick={() => set({ shots: shots.map(x => ({ ...x, on: false })) })}>None</button>
-        <button onClick={() => { const v = angle(); if (v) put(at, v) }}>Use the view</button>
-        <button onClick={() => put(at, SHOTS.find(x => x.id === s.id)!)}>Reset</button>
+        <button onClick={() => put(at, { x: 0, y: 0, ...SHOTS.find(x => x.id === s.id)!, on: s.on })}>Reset</button>
       </div>
       <Title icon="camera">{s.label}</Title>
       <Slider label="Round the piece" value={s.az} min={-180} max={180} step={1} unit="°" onChange={az => put(at, { az })} />

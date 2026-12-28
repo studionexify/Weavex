@@ -16,7 +16,7 @@ type Lamp = { from: [turn: number, up: number]; size: number; power: number; col
 export const LIGHTS: Record<'studio' | 'window' | 'sun' | 'moody' | 'lit', { label: string; note: string; lamps: Lamp[]; sky: [number, number, number]; glow: number }> = {
   studio: { label: 'Studio', note: 'Big soft lamps, true colours', sky: [0.44, 0.455, 0.49], glow: 0, lamps: [{ from: [-48, 48], size: 0.36, power: 2.2, color: [1, 0.97, 0.93] }, { from: [70, 22], size: 0.5, power: 0.4, color: [0.9, 0.95, 1] }, { from: [150, 48], size: 0.3, power: 0.55, color: [1, 1, 1] }] },
   window: { label: 'Window', note: 'Daylight from one side', sky: [0.36, 0.4, 0.47], glow: 0, lamps: [{ from: [-82, 30], size: 0.5, power: 2.5, color: [0.97, 0.98, 1] }] },
-  sun: { label: 'Sunshine', note: 'Warm, with crisp shadows', sky: [0.42, 0.5, 0.66], glow: 0, lamps: [{ from: [-60, 37], size: 0.035, power: 2.7, color: [1, 0.87, 0.68] }] },
+  sun: { label: 'Sunshine', note: 'Warm, from low down', sky: [0.42, 0.5, 0.66], glow: 0, lamps: [{ from: [-60, 37], size: 0.13, power: 2.7, color: [1, 0.87, 0.68] }] },
   moody: { label: 'Dramatic', note: 'Dark, with lit edges', sky: [0.09, 0.1, 0.13], glow: 0, lamps: [{ from: [-112, 34], size: 0.28, power: 2.5, color: [1, 0.93, 0.84] }, { from: [122, 26], size: 0.25, power: 1.3, color: [0.68, 0.8, 1] }] },
   lit: { label: 'Lit lamp', note: 'A warm bulb inside', sky: [0.17, 0.17, 0.21], glow: 1, lamps: [{ from: [-55, 45], size: 0.5, power: 0.42, color: [0.85, 0.9, 1] }] },
 }
@@ -26,7 +26,7 @@ export const SIZES = { 1080: 'HD', 2160: 'Large', 3840: '4K' }
 export const BACKDROPS = ['#efece6', '#ffffff', '#e8d5c4', '#e6bdb0', '#b9c4ac', '#a9bccb', '#77716d', '#26262b']
 export const PAPERS = { sweep: 'Seamless', horizon: 'Wall and floor', blinds: 'Blind shadows', spot: 'Spotlight' }
 /** One camera place: degrees round from the front and up from the table, how far as a share of what fits the piece, where it aims as a share of its height, lens in degrees. */
-export interface Shot { id: string; label: string; az: number; el: number; zoom: number; lift: number; lens: number; on: boolean }
+export interface Shot { id: string; label: string; az: number; el: number; zoom: number; lift: number; lens: number; on: boolean; /** Where it aims beside the middle, as a share of the height, once the view was moved sideways. */ x?: number; y?: number }
 const shot = (id: string, label: string, az: number, el: number, zoom = 1, lift = 0.45, lens = 35, on = false): Shot => ({ id, label, az, el, zoom, lift, lens, on })
 export const SHOTS: Shot[] = [
   shot('hero', 'Hero', 32, 18, 1, 0.45, 35, true), shot('front', 'Front', 0, 4, 1, 0.48, 30, true), shot('side', 'Profile', 90, 3, 1, 0.48, 30), shot('back', 'Back three-quarter', 150, 18),
@@ -64,6 +64,8 @@ export const QUALITY = { draft: { label: 'Draft', n: 48 }, standard: { label: 'S
 /** Light samples and longest side of the draft. */
 const DRAFT = 24, DRAFT_SIDE = 900
 const frac = (x: number) => x - Math.floor(x), GOLD = 0.618034
+/** soft: how wide its shadow on the table spreads with distance. 0 casts none there: only the main lamp and the sky do, so the piece has one shadow. */
+interface Ray { dir: THREE.Vector3; color: THREE.Vector3; soft: number }
 /** The lamps and the sky as single rays, mixed so that any first few already look like the whole. Directions are turned to the camera later. */
 export function rays({ light, turn, backdrop, quality }: Look) {
   const SAMPLES = QUALITY[quality].n
@@ -72,7 +74,7 @@ export function rays({ light, turn, backdrop, quality }: Look) {
   const under = [floor.r, floor.g, floor.b].map((f, i) => f * (0.3 * L.sky[i] + 0.12 * L.lamps.reduce((a, l) => a + l.power * l.color[i], 0)) + 0.02)
   const sources = [...L.lamps.map(l => ({ l, color: l.color.map(c => c * l.power), up: 0 })), { l: null, color: L.sky.map(x => x * 2), up: 1 }, { l: null, color: under.map(x => x * 2), up: -1 }]
   const share = sources.map(s => 0.35 + lum(s.color)), all = share.reduce((a, b) => a + b), used = sources.map(() => 0)
-  const out: { dir: THREE.Vector3; color: THREE.Vector3 }[] = [], who: number[] = []
+  const out: Ray[] = [], who: number[] = []
   for (let i = 0; i < SAMPLES; i++) { // whichever source is furthest behind its share goes next
     let k = 0; sources.forEach((_, q) => { if (((i + 1) * share[q]) / all - used[q] > ((i + 1) * share[k]) / all - used[k]) k = q })
     const { l, color, up } = sources[k], n = ++used[k], a = frac(n * 0.754878 + 0.3), b = frac(n * 0.56984 + 0.5), dir = new THREE.Vector3()
@@ -82,7 +84,7 @@ export function rays({ light, turn, backdrop, quality }: Look) {
       const side = new THREE.Vector3(-Math.sin(t), Math.cos(t), 0), over = dir.clone().cross(side)
       dir.addScaledVector(side, r * Math.cos(w)).addScaledVector(over, r * Math.sin(w)).normalize()
     } else { const z = 0.02 + 0.98 * a, w = b * Math.PI * 2, r = Math.sqrt(1 - z * z); dir.set(r * Math.cos(w), r * Math.sin(w), z * up) }
-    out.push({ dir, color: new THREE.Vector3(...color) }); who.push(k)
+    out.push({ dir, color: new THREE.Vector3(...color), soft: l ? (k ? 0 : l.size) : up > 0 ? 0.6 : 0 }); who.push(k)
   }
   out.forEach((o, i) => o.color.divideScalar(used[who[i]] / SAMPLES))
   return out
@@ -200,9 +202,21 @@ const plane = /* glsl */ `out vec3 at; void main() { at = (modelMatrix * vec4(po
 // a plain table only darkens what is behind it, so its shadow also works without a background
 const ground = /* glsl */ `
 precision highp float; precision highp int;${noise}${light}
-uniform float even, reach, seed; uniform int table; uniform vec3 back; uniform bool shadow; in vec3 at; out vec4 color;
+uniform float even, reach, seed, soft, span; // span = width of the shadow map in mm
+uniform int table; uniform vec3 back; uniform bool shadow; in vec3 at; out vec4 color;
+vec2 ring_(int i, float n, float turn) { float a = float(i) * 2.39996 + turn; return vec2(cos(a), sin(a)) * sqrt((float(i) + .5) / n); }
+// sharp where the piece touches the table, wider the further away what blocks the light is
+float lightAt(float turn) {
+  if (soft <= 0.) return 1.;
+  float sum = 0., n = 0., wide = min(soft * depth * .5, span * .25), clear_ = 0.;
+  for (int i = 0; i < 16; i++) { vec2 o = ring_(i, 16., turn) * wide; float d = behind(at, o / span); if (d > slack && length(o) <= soft * d + slack) { sum += d; n++; } }
+  if (n < .5) return 1.;
+  wide = max(soft * sum / n, slack);
+  for (int i = 0; i < 24; i++) clear_ += behind(at, ring_(i, 24., turn + 1.) * wide / span) < slack ? 1. : 0.;
+  return clear_ / 24.;
+}
 void main() {
-  float r = length(at.xy) / reach, w = hash(vec3(gl_FragCoord.xy, seed)) * 6.2832, s = sqrt(hash(vec3(gl_FragCoord.yx, seed + 9.))) * .006;
+  float r = length(at.xy) / reach, w = hash(vec3(gl_FragCoord.xy, seed)) * 6.2832;
   vec3 n = vec3(0., 0., 1.), c = back; float shine = 0.;
   if (table == 1) { float b = wave(at * .05) * .6 + wave(at * .16) * .3 + wave(at * .9) * .14; n = normalize(vec3(wave(at * .3) * .05 + wave(at * 1.7) * .05, wave(at.yxz * .3) * .05 + wave(at.yxz * 1.7) * .05, 1.)); c = back * (.93 + .09 * b) - .05 * smoothstep(.78, .9, wave(at * .7)); }
   if (table == 2) { float board = floor(at.y / 95. + .4), x = at.x + board * 317., y = at.y + wave(vec3(x * .007, board, 3.)) * 7.;
@@ -210,7 +224,7 @@ void main() {
     float gap = abs(fract(at.y / 95. + .4) - .5); c = k * (.9 + .13 * fine + .1 * (hash(vec3(board, 1., 1.)) - .5)) * mix(.3, 1., smoothstep(0., .006, .5 - gap)); n = normalize(vec3(0., fine * .05, 1.)); shine = .5; }
   if (table == 3) { float g = wave(at * 2.6) * .6 + wave(at * 5.5) * .4; n = normalize(vec3(g * .32, wave(at.yxz * 2.6 + 5.) * .32, 1.)); vec2 l = abs(fract(at.xy / 25. + .5) - .5) * 25.; c = mix(vec3(.1, .083, .058), vec3(.26, .2, .125), .5 + .5 * g); c = mix(c, vec3(.5, .45, .36), .3 * (1. - smoothstep(.12, .3, min(l.x, l.y)))); shine = 1.; }
   if (table == 4) { c = back * .55; shine = .9; }
-  float d = behind(at, vec2(cos(w), sin(w)) * s), open = d < slack - .07 ? 1. : 1. - veil, lift = max(lamp.z, 0.) * even; // even = how much one sample counts
+  float open = 1. - veil * (1. - lightAt(w)), lift = max(lamp.z, 0.) * even; // even = how much one sample counts
   float seen = dot(power, vec3(.3, .6, .1)) * lift * open, fade = table == 0 ? 0. : 1. - smoothstep(1.5, 4.2, r);
   vec3 lit = c * power * max(dot(n, lamp), 0.) * step(0., lamp.z) * even * open;
   if (shine > 0. && lamp.z > 0.) lit += power * even * open * shine * .05 * pow(max(dot(n, normalize(lamp + normalize(cameraPosition - at))), 0.), 24.) * 4.;
@@ -281,7 +295,7 @@ export class Studio {
     this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, real, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0), ground: v(0), mirror: v(0), room: { value: new THREE.Vector3() } })
     this.seen = mat(vert, frag, this.bead.uniforms, { defines: { MIRROR: 1 }, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false })
     this.cast = mat(vert, 'precision highp float; out vec4 color; void main() { color = vec4(1.); }', { size, extra, flaws, real, ground: v(0) }, { defines: { SHADE: 1 } })
-    this.floor = mat(plane, ground, { ...lamp, even: v(1), reach: v(60), seed: v(0), table: v(0), back: v(new THREE.Color()), shadow: v(true) })
+    this.floor = mat(plane, ground, { ...lamp, even: v(1), reach: v(60), seed: v(0), soft: v(0), span: v(1), table: v(0), back: v(new THREE.Color()), shadow: v(true) })
     const over = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false }
     this.glass = mat(plane, pane, { power: lamp.power, lamp: lamp.lamp, sky: v(new THREE.Vector3()) }, over)
     this.add = mat(flat_, 'precision highp float; uniform sampler2D now; in vec2 uv_; out vec4 color; void main() { color = texture(now, uv_); }', { now: v(null) }, { ...over, blendDst: THREE.OneFactor, depthTest: false })
@@ -322,7 +336,7 @@ export class Studio {
     const t = ((key.from[0] + this.look.turn - 90) * Math.PI) / 180, e = (key.from[1] * Math.PI) / 180, dir = new THREE.Vector3(Math.cos(t) * Math.cos(e), Math.sin(t) * Math.cos(e), Math.sin(e))
     const soft = lum(sky) + more.reduce((a, l) => a + lum(l.color) * l.power * 0.35, 0), up = own * dir.z, { fill, veil } = { fill: this.bead.uniforms.fill, veil: this.floor.uniforms.veil }, was = fill.value
     fill.value = was + soft; veil.value = (0.7 * up) / (up + soft)
-    this.film.n = 0; this.sample(cam, this.film, true, { dir, color: new THREE.Vector3(...key.color).multiplyScalar(key.power) }, 1 / up); this.film.n = 0
+    this.film.n = 0; this.sample(cam, this.film, true, { dir, color: new THREE.Vector3(...key.color).multiplyScalar(key.power), soft: key.size }, 1 / up); this.film.n = 0
     fill.value = was; veil.value = 1
     this.develop(this.film, null, true, false, 1)
   }
@@ -336,7 +350,7 @@ export class Studio {
     const u = this.bead.uniforms; u.depth.value = sun.far; u.toLamp.value.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse); u.lamp.value.copy(dir); u.power.value.copy(s.color)
     u.slack.value = Math.max(0.12, (r * 3) / this.dark.width)
     const L = LIGHTS[this.look.light]; u.bulb.value.set(0, 0, box.height * 0.45, L.glow)
-    const even = this.samples.reduce((a, q) => a + (0.3 * q.color.x + 0.6 * q.color.y + 0.1 * q.color.z) * Math.max(0, q.dir.z), 0); this.floor.uniforms.even.value = share || this.samples.length / even; this.floor.uniforms.seed.value = i
+    const even = this.samples.reduce((a, q) => a + (0.3 * q.color.x + 0.6 * q.color.y + 0.1 * q.color.z) * Math.max(0, q.dir.z), 0); this.floor.uniforms.even.value = share || this.samples.length / even; this.floor.uniforms.seed.value = i; this.floor.uniforms.soft.value = s.soft; this.floor.uniforms.span.value = r * 2
     gl.setClearColor(0, 0); gl.setRenderTarget(this.dark); gl.clear(); gl.render(this.shade, sun)
     // camera: moved inside its lens for depth of field, and inside the pixel for smooth edges
     eye.copy(cam); eye.clearViewOffset(); eye.near = Math.max(1, far - whole * 2); eye.far = far + box.reach * 60; eye.updateProjectionMatrix()

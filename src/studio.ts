@@ -20,22 +20,53 @@ export const LIGHTS: Record<'studio' | 'window' | 'sun' | 'moody' | 'lit', { lab
   moody: { label: 'Dramatic', note: 'Dark, with lit edges', sky: [0.09, 0.1, 0.13], glow: 0, lamps: [{ from: [-112, 34], size: 0.28, power: 2.5, color: [1, 0.93, 0.84] }, { from: [122, 26], size: 0.25, power: 1.3, color: [0.68, 0.8, 1] }] },
   lit: { label: 'Lit lamp', note: 'A warm bulb inside', sky: [0.17, 0.17, 0.21], glow: 1, lamps: [{ from: [-55, 45], size: 0.5, power: 0.42, color: [0.85, 0.9, 1] }] },
 }
-export const TABLES = { sweep: 'Plain', plaster: 'Plaster', wood: 'Wood', bed: 'Print bed' }
+export const TABLES = { sweep: 'Plain', plaster: 'Plaster', wood: 'Wood', bed: 'Print bed', mirror: 'Mirror' }
 export const FRAMES = { square: [1, 'Square'], portrait: [4 / 5, 'Portrait'], story: [9 / 16, 'Story'], wide: [16 / 9, 'Wide'] } as const
 export const SIZES = { 1080: 'HD', 2160: 'Large', 3840: '4K' }
 export const BACKDROPS = ['#efece6', '#ffffff', '#e8d5c4', '#e6bdb0', '#b9c4ac', '#a9bccb', '#77716d', '#26262b']
+export const PAPERS = { sweep: 'Seamless', horizon: 'Wall and floor', blinds: 'Blind shadows', spot: 'Spotlight' }
+/** One camera place: degrees round from the front and up from the table, how far as a share of what fits the piece, where it aims as a share of its height, lens in degrees. */
+export interface Shot { id: string; label: string; az: number; el: number; zoom: number; lift: number; lens: number; on: boolean }
+const shot = (id: string, label: string, az: number, el: number, zoom = 1, lift = 0.45, lens = 35, on = false): Shot => ({ id, label, az, el, zoom, lift, lens, on })
+export const SHOTS: Shot[] = [
+  shot('hero', 'Hero', 32, 18, 1, 0.45, 35, true), shot('front', 'Front', 0, 4, 1, 0.48, 30, true), shot('side', 'Profile', 90, 3, 1, 0.48, 30), shot('back', 'Back three-quarter', 150, 18),
+  shot('left', 'Left three-quarter', -38, 16), shot('high', 'High angle', 28, 42), shot('top', 'Top down', 0, 86, 1.05, 0.6, 35), shot('overhead', 'Overhead three-quarter', 60, 62),
+  shot('low', 'Low hero', 25, 2, 0.95, 0.38, 26), shot('rim', 'Rim close-up', 30, 24, 0.55, 0.86, 35, true), shot('macro', 'Texture macro', 18, 6, 0.17, 0.52, 30, true), shot('foot', 'Foot close-up', 35, 14, 0.4, 0.12, 35),
+  shot('wide', 'Wide room', 35, 14, 1.9, 0.4, 35), shot('tele', 'Flat long lens', 22, 8, 1, 0.47, 14), shot('drama', 'Dramatic low side', -64, 5, 1.05, 0.4, 24),
+]
+/** Ready studios: light, backdrop, table and its look together. */
+export const STUDIOS: Record<string, { label: string; light: keyof typeof LIGHTS; backdrop: string; table: keyof typeof TABLES; paper: keyof typeof PAPERS; bright?: number; turn?: number }> = {
+  white: { label: 'Seamless white', light: 'studio', backdrop: '#f4f3f1', table: 'sweep', paper: 'sweep' },
+  paper: { label: 'Warm paper', light: 'studio', backdrop: '#ece4d8', table: 'sweep', paper: 'sweep' },
+  blinds: { label: 'Grey with blinds', light: 'window', backdrop: '#d8d8d6', table: 'sweep', paper: 'blinds', turn: -20 },
+  velvet: { label: 'Black velvet', light: 'moody', backdrop: '#141416', table: 'sweep', paper: 'spot' },
+  gallery: { label: 'Gallery daylight', light: 'window', backdrop: '#fafafa', table: 'sweep', paper: 'horizon' },
+  saffron: { label: 'Saffron wall', light: 'studio', backdrop: '#e3a139', table: 'sweep', paper: 'sweep', bright: 1.05 },
+  rose: { label: 'Rose wall', light: 'studio', backdrop: '#b4566b', table: 'sweep', paper: 'sweep', bright: 1.1 },
+  terracotta: { label: 'Terracotta shelf', light: 'sun', backdrop: '#b0502e', table: 'plaster', paper: 'horizon' },
+  sage: { label: 'Sage room', light: 'window', backdrop: '#b6c2aa', table: 'sweep', paper: 'horizon' },
+  concrete: { label: 'Concrete', light: 'studio', backdrop: '#8e8b87', table: 'plaster', paper: 'horizon' },
+  oak: { label: 'Oak table', light: 'window', backdrop: '#e6dccf', table: 'wood', paper: 'horizon' },
+  stone: { label: 'Sunlit stone', light: 'sun', backdrop: '#e4d9c8', table: 'plaster', paper: 'blinds', turn: 25 },
+  mirror: { label: 'Black mirror', light: 'moody', backdrop: '#121214', table: 'mirror', paper: 'spot' },
+  gloss: { label: 'White gloss', light: 'studio', backdrop: '#f2f1ef', table: 'mirror', paper: 'sweep' },
+  night: { label: 'Night lamp', light: 'lit', backdrop: '#24242a', table: 'sweep', paper: 'spot' },
+}
 export const freshLook = (material = 'PLA') => ({
   finish: (material === 'PETG' ? 'clear' : 'basic') as keyof typeof FINISHES, light: 'studio' as keyof typeof LIGHTS, table: 'sweep' as keyof typeof TABLES, frame: 'square' as keyof typeof FRAMES,
-  size: 2160 as keyof typeof SIZES, backdrop: BACKDROPS[0], flaws: 0.5, bright: 1, turn: 0, blur: 0.2, shadow: true,
+  size: 2160 as keyof typeof SIZES, backdrop: '#f4f3f1', flaws: 0.5, bright: 1, turn: 0, blur: 0.2, shadow: true,
+  studio: 'white', paper: 'sweep' as keyof typeof PAPERS, quality: 'standard' as keyof typeof QUALITY, shots: SHOTS.map(s => ({ ...s })), at: 0,
 })
 export type Look = ReturnType<typeof freshLook>
 
-export const SAMPLES = 96
+/** Light samples per picture: more is smoother light and softer shadows, and slower. */
+export const QUALITY = { draft: { label: 'Draft', n: 48 }, standard: { label: 'Standard', n: 96 }, high: { label: 'High', n: 256 }, ultra: { label: 'Ultra', n: 512 } }
 /** Light samples and longest side of the draft. */
 const DRAFT = 24, DRAFT_SIDE = 900
 const frac = (x: number) => x - Math.floor(x), GOLD = 0.618034
 /** The lamps and the sky as single rays, mixed so that any first few already look like the whole. Directions are turned to the camera later. */
-export function rays({ light, turn, backdrop }: Look) {
+export function rays({ light, turn, backdrop, quality }: Look) {
+  const SAMPLES = QUALITY[quality].n
   const L = LIGHTS[light], floor = new THREE.Color(backdrop), lum = (c: number[]) => c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1
   // the last two are the sky, and what the table throws back up
   const under = [floor.r, floor.g, floor.b].map((f, i) => f * (0.3 * L.sky[i] + 0.12 * L.lamps.reduce((a, l) => a + l.power * l.color[i], 0)) + 0.02)
@@ -66,7 +97,12 @@ float wave(vec3 p) { vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f);
 `
 const vert = /* glsl */ `${noise}
 uniform vec2 size; uniform float extra; uniform float flaws;
-uniform bool real; in vec3 before; in vec3 a; in vec3 b; in vec3 after; in vec4 ma; in vec4 mb;
+uniform bool real; uniform float ground; in vec3 before; in vec3 a; in vec3 b; in vec3 after; in vec4 ma; in vec4 mb;
+#ifdef MIRROR
+vec3 M(vec3 p) { return vec3(p.xy, 2. * ground - p.z); }
+#else
+vec3 M(vec3 p) { return p; }
+#endif
 out vec3 vDir; flat out int slot; out vec3 mid; out vec3 spot; out vec2 half_;
 // no layer lands exactly on the last: the frame shakes a little, and each layer sits a hair to one side
 vec3 shaken(vec3 p) { float z = p.z / size.y; vec3 q = vec3(p.xy * .05, z * .93), s = vec3(p.xy * .42, z);
@@ -74,12 +110,12 @@ vec3 shaken(vec3 p) { float z = p.z / size.y; vec3 q = vec3(p.xy * .05, z * .93)
 // the plastic comes out a little unevenly, and now and then leaves a small blob
 float swell(vec3 p) { vec3 q = vec3(p.xy, p.z / size.y); return 1. + flaws * (.13 * wave(q * vec3(.3, .3, 1.)) + .5 * smoothstep(.7, .95, wave(q * vec3(.55, .55, 1.) + 11.))); }
 void main() {
-  slot = int(ma.z + .5); vec3 A = a, B = b; float len = distance(a, b);
+  slot = int(ma.z + .5); vec3 A = M(a), B = M(b); float len = distance(A, B);
   if (ma.y > 65534.5) { gl_Position = vec4(2., 2., 2., 1.); return; }
   if (slot > 3) { gl_Position = vec4(2., 2., 2., 1.); return; } // the nozzle wipes and pulls back before it moves without printing, so no hairs
   vec3 dir = len > 1e-5 ? (B - A) / len : vec3(1., 0., 0.); mid = mix(A, B, position.y);
   // both lines that meet at a point end across the same line there, so a bend has no corners
-  vec3 other = position.y < .5 ? a - before : after - b; float ol = length(other); bool bent = real && ol > 1e-5 && dot(other, dir) > .2 * ol && ol < 9.;
+  vec3 other = position.y < .5 ? A - M(before) : M(after) - B; float ol = length(other); bool bent = real && ol > 1e-5 && dot(other, dir) > .2 * ol && ol < 9.;
   if (bent) dir = normalize(dir + other / ol); vDir = dir;
   // the simulation says how thick the thread is here
   vec2 fat = real ? mix(vec2(floor(ma.x / 256.), mod(ma.x, 256.)), vec2(floor(mb.x / 256.), mod(mb.x, 256.)), position.y) / 64. : vec2(1.);
@@ -101,7 +137,7 @@ float behind(vec3 p, vec2 off) { vec4 q = toLamp * vec4(p, 1.); vec2 uv = q.xy *
 `
 const frag = /* glsl */ `
 precision highp float; precision highp int;${noise}${light}
-uniform mat4 projectionMatrix; uniform vec3 colors[4]; uniform float flaws, rough, tint, gleam, clear, sparkle, fill; uniform vec2 size;
+uniform mat4 projectionMatrix; uniform vec3 colors[4]; uniform float flaws, rough, tint, gleam, clear, sparkle, fill, ground, mirror; uniform vec2 size;
 in vec3 vDir; flat in int slot; in vec3 mid; in vec3 spot; in vec2 half_;
 out vec4 color;
 void main() {
@@ -112,6 +148,11 @@ void main() {
   float A = dot(D, D), B = dot(O, D), C = dot(O, O) - 1., t = (-B + sqrt(max(B * B - A * C, 0.))) / max(A, 1e-6);
   vec2 q = O + D * t; vec3 hit = spot + V * clamp(t, -2., 2.), n = normalize(H * q.x / half_.x + U * q.y / half_.y);
   vec4 clip = projectionMatrix * viewMatrix * vec4(hit, 1.); gl_FragDepth = clip.z / clip.w * .5 + .5;
+#ifdef MIRROR
+  vec3 Lp = vec3(lamp.xy, -lamp.z), at = vec3(hit.xy, 2. * ground - hit.z); // lit as the real piece is, seen in the floor
+#else
+  vec3 Lp = lamp, at = hit;
+#endif
 
   // the nozzle drags fine lines along the bead, and cooling leaves some stretches duller than others
   float round_ = atan(q.y, q.x), layer = hit.z / size.y;
@@ -120,22 +161,29 @@ void main() {
   float rg = clamp(rough * (1. + flaws * (.45 * patch_ + .2 * grain)), .12, 1.);
   vec3 c = colors[slot] * (1. + flaws * .05 * patch_), deep = pow(c, vec3(1.35));
 
-  float nl = dot(n, lamp), d = behind(hit, vec2(0.)), open = d < slack ? 1. : exp(-(d - slack) / clear) * .55;
+  float nl = dot(n, Lp), d = behind(at, vec2(0.)), open = d < slack ? 1. : exp(-(d - slack) / clear) * .55;
   float wrap = max(0., (nl + .12) / 1.12); // light creeps a little way round inside the plastic
   vec3 E = power * wrap * open, lit = mix(c, deep, d < slack ? 0. : 1.) * E * (1. - tint * .55);
   lit += deep * power * max(-nl, 0.) * exp(-max(d, half_.y * 1.6) / clear) * .8; // and through a thin wall from behind
-  vec3 h = normalize(lamp + V); float nh = max(dot(n, h), 0.), nv = max(dot(n, V), .02), a2 = rg * rg; a2 *= a2;
+  vec3 h = normalize(Lp + V); float nh = max(dot(n, h), 0.), nv = max(dot(n, V), .02), a2 = rg * rg; a2 *= a2;
   float den = nh * nh * (a2 - 1.) + 1., ggx = a2 / (3.1416 * den * den), l0 = max(nl, 0.), k = rg * rg * .5, vis = .25 / ((nv * (1. - k) + k) * (l0 * (1. - k) + k));
   vec3 f0 = mix(vec3(.045), c * .9 + .06, tint), F = f0 + (1. - f0) * pow(1. - max(dot(h, V), 0.), 5.);
   vec3 shine = F * min(ggx * vis, 14.) * l0 * gleam * 3.1416;
   if (sparkle > 0.) { vec3 g = floor(hit * 5.); float s = hash(g); if (s > .86) { vec3 m = normalize(n + (vec3(hash(g + 7.), hash(g + 19.), hash(g + 43.)) - .5) * 1.7); shine += (colors[slot] * .5 + .5) * pow(max(dot(m, h), 0.), 60.) * 5.; } }
   lit += shine * power * (d < slack ? 1. : 0.);
-  lit += c * (.35 + .65 * c) * fill * (.75 + .25 * n.z); // light that has bounced around between the walls
+  // where one bead tucks under the next, little light gets in: the fine dark lines that show every layer up close
+  float tuck = smoothstep(.35, 1., abs(q.y)), seam = 1. - .62 * tuck * tuck;
+  lit *= mix(1., seam, .7);
+  lit += c * (.35 + .65 * c) * fill * (.75 + .25 * n.z) * seam * seam; // light that has bounced around between the walls
   if (bulb.w > 0.) { // a bulb inside: lines glow where they are thin, and brightest in the grooves between them
     vec3 to = bulb.xyz - hit; float far = length(to), near = dot(n, normalize(to)); vec3 warm = vec3(1., .72, .42) * bulb.w * 235. / (far + 45.);
     lit += near > 0. ? c * warm * near * 1.5 : pow(c, vec3(.8)) * mix(vec3(1.), c, .5) * warm * (.32 + .75 * pow(abs(q.y), 3.)) * mix(.55, 1., -near) * (1. + flaws * .16 * patch_);
   }
+#ifdef MIRROR
+  float R = mirror * exp(-(ground - hit.z) / 45.); color = vec4(min(lit, vec3(9.)) * R, R); // fades as it goes deeper
+#else
   color = vec4(min(lit, vec3(9.)), 1.);
+#endif
 }`
 const plane = /* glsl */ `out vec3 at; void main() { at = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.); }`
 // a plain table only darkens what is behind it, so its shadow also works without a background
@@ -150,6 +198,7 @@ void main() {
     float ring = wave(vec3(x * .006, y * .3, board)), fine = wave(vec3(x * .05, y * 2.4, board)); vec3 k = mix(vec3(.42, .24, .12), vec3(.56, .35, .19), smoothstep(-.8, .8, ring + .3 * wave(vec3(x * .01, y * .4, 5.))));
     float gap = abs(fract(at.y / 95. + .4) - .5); c = k * (.9 + .13 * fine + .1 * (hash(vec3(board, 1., 1.)) - .5)) * mix(.3, 1., smoothstep(0., .006, .5 - gap)); n = normalize(vec3(0., fine * .05, 1.)); shine = .5; }
   if (table == 3) { float g = wave(at * 2.6) * .6 + wave(at * 5.5) * .4; n = normalize(vec3(g * .32, wave(at.yxz * 2.6 + 5.) * .32, 1.)); vec2 l = abs(fract(at.xy / 25. + .5) - .5) * 25.; c = mix(vec3(.1, .083, .058), vec3(.26, .2, .125), .5 + .5 * g); c = mix(c, vec3(.5, .45, .36), .3 * (1. - smoothstep(.12, .3, min(l.x, l.y)))); shine = 1.; }
+  if (table == 4) { c = back * .55; shine = .9; }
   float d = behind(at, vec2(cos(w), sin(w)) * s), open = d < slack - .07 ? 1. : 1. - veil, lift = max(lamp.z, 0.) * even; // even = how much one sample counts
   float seen = dot(power, vec3(.3, .6, .1)) * lift * open, fade = table == 0 ? 0. : 1. - smoothstep(1.5, 4.2, r);
   vec3 lit = c * power * max(dot(n, lamp), 0.) * step(0., lamp.z) * even * open;
@@ -168,7 +217,7 @@ void main() {
 const flat_ = /* glsl */ `out vec2 uv_; void main() { uv_ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }`
 const finish = /* glsl */ `
 precision highp float; precision highp int;${noise}
-uniform sampler2D sum; uniform vec3 scale; uniform float bright, halo, aspect; uniform vec3 back; uniform bool clear_, flip; in vec2 uv_; out vec4 color;
+uniform sampler2D sum; uniform vec3 scale; uniform float bright, halo, aspect; uniform vec3 back; uniform bool clear_, flip; uniform int paper; in vec2 uv_; out vec4 color;
 vec3 film(vec3 c) { // keeps filament colours true and only rolls off the brightest spots
   float x = min(c.r, min(c.g, c.b)), o = x < .08 ? x - 6.25 * x * x : .04; c -= o; float p = max(c.r, max(c.g, c.b)); if (p < .76) return c;
   float d = .24, q = 1. - d * d / (p + d - .76); c *= q / p; return mix(c, vec3(q), 1. - 1. / (.15 * (p - q) + 1.)); }
@@ -178,6 +227,10 @@ void main() {
   float a = clamp(s.a, 0., 1.); vec3 c = a > .001 ? film(s.rgb * bright / a) * a : s.rgb * bright;
   if (clear_) { color = vec4(a > .001 ? pow(clamp(c / a, 0., 1.), vec3(1. / 2.2)) : vec3(0.), a); return; }
   vec2 m = uv - vec2(.42, .62); vec3 b = back * mix(1.05, .74, smoothstep(.1, 1.05, length(m * vec2(1., .85)))) * mix(1., .42, halo);
+  float wall = smoothstep(.3, .46, uv.y); // where the table meets the wall, softly
+  if (paper == 1) b *= mix(1.06, .86, wall);
+  if (paper == 2) b *= mix(1.04, .9, wall) * (1. - .2 * wall * smoothstep(-.35, .35, sin((uv.y * 34. + uv.x * 3.) * 3.1416)) * smoothstep(.25, .9, 1. - abs(uv.x - .5)));
+  if (paper == 3) b *= mix(1.9, .3, smoothstep(.04, .62, length((uv - vec2(.5, .55)) * vec2(aspect, 1.) * vec2(.8, 1.))));
   c = pow(clamp(c + b * (1. - a), 0., 1.), vec3(1. / 2.2)); // a trace of grain hides the steps in smooth backgrounds
   color = vec4(c + (hash(vec3(gl_FragCoord.xy, 5.)) - .5) * .012, 1.);
 }`
@@ -196,7 +249,7 @@ export class Studio {
   private scene = new THREE.Scene(); private shade = new THREE.Scene(); private sheet = new THREE.Scene()
   private sun = new THREE.OrthographicCamera(); private flat = new THREE.OrthographicCamera(); private eye = new THREE.PerspectiveCamera()
   private dark: THREE.WebGLRenderTarget; private film = new Film(1, 1)
-  private bead: THREE.ShaderMaterial; private cast: THREE.ShaderMaterial; private floor: THREE.ShaderMaterial; private glass: THREE.ShaderMaterial; private add: THREE.ShaderMaterial; private out: THREE.ShaderMaterial
+  private bead: THREE.ShaderMaterial; private seen: THREE.ShaderMaterial; private mirrored?: THREE.Mesh; private cast: THREE.ShaderMaterial; private floor: THREE.ShaderMaterial; private glass: THREE.ShaderMaterial; private add: THREE.ShaderMaterial; private out: THREE.ShaderMaterial
   private table: THREE.Mesh; private page: THREE.Mesh; private lines?: THREE.Mesh; private caster?: THREE.Mesh; private panes: THREE.Mesh[]
   private samples = rays(this.look); private weigh: number[] = []; private box = { height: 100, reach: 60, z: 0 }
   private side: number; private drafted = 0; private detail = 1; private sent = 0; private fence: WebGLSync | null = null; private busy = false; private halt = false
@@ -214,13 +267,14 @@ export class Studio {
     const v = (value: any) => ({ value }), lamp = { dark: v(this.dark.depthTexture), toLamp: v(new THREE.Matrix4()), depth: v(1), lamp: v(new THREE.Vector3()), power: v(new THREE.Vector3()), bulb: v(new THREE.Vector4()), slack: v(0.12), veil: v(1) }
     const { size, extra, colors } = shared, real = v(false), mat = (vertexShader: string, fragmentShader: string, uniforms: any, more: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms, side: THREE.DoubleSide, ...more })
     const flaws = v(0.5)
-    this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, real, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0) })
-    this.cast = mat(vert, 'precision highp float; out vec4 color; void main() { color = vec4(1.); }', { size, extra, flaws, real }, { defines: { SHADE: 1 } })
+    this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, real, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0), ground: v(0), mirror: v(0) })
+    this.seen = mat(vert, frag, this.bead.uniforms, { defines: { MIRROR: 1 }, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false })
+    this.cast = mat(vert, 'precision highp float; out vec4 color; void main() { color = vec4(1.); }', { size, extra, flaws, real, ground: v(0) }, { defines: { SHADE: 1 } })
     this.floor = mat(plane, ground, { ...lamp, even: v(1), reach: v(60), seed: v(0), table: v(0), back: v(new THREE.Color()), shadow: v(true) })
     const over = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false }
     this.glass = mat(plane, pane, { power: lamp.power, lamp: lamp.lamp, sky: v(new THREE.Vector3()) }, over)
     this.add = mat(flat_, 'precision highp float; uniform sampler2D now; in vec2 uv_; out vec4 color; void main() { color = texture(now, uv_); }', { now: v(null) }, { ...over, blendDst: THREE.OneFactor, depthTest: false })
-    this.out = mat(flat_, finish, { sum: v(null), scale: v(new THREE.Vector3()), bright: v(1), halo: v(0), aspect: v(1), back: v(new THREE.Color()), clear_: v(false), flip: v(false) }, { depthTest: false, depthWrite: false })
+    this.out = mat(flat_, finish, { sum: v(null), scale: v(new THREE.Vector3()), bright: v(1), halo: v(0), aspect: v(1), back: v(new THREE.Color()), clear_: v(false), flip: v(false), paper: v(0) }, { depthTest: false, depthWrite: false })
     this.table = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.floor); this.page = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.add); this.page.frustumCulled = false
     this.panes = glass.map(() => { const m = new THREE.Mesh(new THREE.BufferGeometry(), this.glass); m.frustumCulled = false; return m })
     this.scene.add(this.table, ...this.panes); this.sheet.add(this.page)
@@ -229,9 +283,10 @@ export class Studio {
 
   setPath(g: THREE.BufferGeometry, height: number, reach: number, lh: number, real: boolean) {
     this.bead.uniforms.real.value = real
-    if (this.lines) { this.scene.remove(this.lines); this.shade.remove(this.caster!) }
+    if (this.lines) { this.scene.remove(this.lines, this.mirrored!); this.shade.remove(this.caster!) }
     this.lines = new THREE.Mesh(g, this.bead); this.caster = new THREE.Mesh(g, this.cast); this.lines.frustumCulled = this.caster.frustumCulled = false
-    this.scene.add(this.lines); this.shade.add(this.caster)
+    this.mirrored = new THREE.Mesh(g, this.seen); this.mirrored.frustumCulled = false; this.mirrored.renderOrder = 2
+    this.scene.add(this.lines, this.mirrored); this.shade.add(this.caster); this.bead.uniforms.ground.value = lh / 2
     this.box = { height, reach, z: lh / 2 }; this.table.position.z = lh / 2; this.table.scale.setScalar(reach * 60); this.floor.uniforms.reach.value = reach
     this.set(this.look)
   }
@@ -240,8 +295,9 @@ export class Studio {
     const f = FINISHES[look.finish], L = LIGHTS[look.light], b = this.bead.uniforms, g = this.floor.uniforms, o = this.out.uniforms
     for (const k of ['rough', 'tint', 'gleam', 'clear', 'sparkle'] as const) b[k].value = f[k]
     b.flaws.value = look.flaws * 2
+    const shiny = look.table === 'mirror'; b.mirror.value = shiny ? 0.5 : 0; this.floor.depthWrite = !shiny
     g.table.value = Object.keys(TABLES).indexOf(look.table); g.shadow.value = look.shadow; g.back.value.set(look.backdrop); o.back.value.set(look.backdrop)
-    o.bright.value = look.bright * 0.58; o.halo.value = L.glow; this.glass.uniforms.sky.value.set(...L.sky)
+    o.bright.value = look.bright * 0.58; o.paper.value = Object.keys(PAPERS).indexOf(look.paper); o.halo.value = L.glow; this.glass.uniforms.sky.value.set(...L.sky)
     // the first few samples are weighed against the whole, so the picture never flickers while it settles
     let sum = 0; this.weigh = this.samples.map(s => sum += (0.3 * s.color.x + 0.6 * s.color.y + 0.1 * s.color.z) * (0.25 + Math.max(0, s.dir.z)))
     b.fill.value = 0.16 * (L.sky[1] * 0.8 + L.lamps.reduce((a, l) => a + l.power, 0) * 0.3)
@@ -268,7 +324,7 @@ export class Studio {
     const u = this.bead.uniforms; u.depth.value = sun.far; u.toLamp.value.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse); u.lamp.value.copy(dir); u.power.value.copy(s.color)
     u.slack.value = Math.max(0.12, (r * 3) / this.dark.width)
     const L = LIGHTS[this.look.light]; u.bulb.value.set(0, 0, box.height * 0.45, L.glow)
-    const even = this.samples.reduce((a, q) => a + (0.3 * q.color.x + 0.6 * q.color.y + 0.1 * q.color.z) * Math.max(0, q.dir.z), 0); this.floor.uniforms.even.value = share || SAMPLES / even; this.floor.uniforms.seed.value = i
+    const even = this.samples.reduce((a, q) => a + (0.3 * q.color.x + 0.6 * q.color.y + 0.1 * q.color.z) * Math.max(0, q.dir.z), 0); this.floor.uniforms.even.value = share || this.samples.length / even; this.floor.uniforms.seed.value = i
     gl.setClearColor(0, 0); gl.setRenderTarget(this.dark); gl.clear(); gl.render(this.shade, sun)
     // camera: moved inside its lens for depth of field, and inside the pixel for smooth edges
     eye.copy(cam); eye.clearViewOffset(); eye.near = Math.max(1, far - whole * 2); eye.far = far + box.reach * 60; eye.updateProjectionMatrix()
@@ -276,14 +332,15 @@ export class Studio {
     P[8] += ((frac(i * 0.754878) - 0.5) * 2.6) / film.w - (P[0] * dx) / sharp; P[9] += ((frac(i * 0.56984) - 0.5) * 2.6) / film.h - (P[5] * dy) / sharp
     eye.position.add(new THREE.Vector3(dx, dy, 0).applyQuaternion(eye.quaternion)); eye.updateMatrixWorld()
     this.floor.uniforms.table.value = solid ? Object.keys(TABLES).indexOf(this.look.table) : 0
+    if (this.mirrored) this.mirrored.visible = solid && this.look.table === 'mirror'
     this.panes.forEach((m, k) => { m.geometry = this.source[k].geometry; m.position.copy(this.source[k].parent!.position); m.visible = this.source[k].parent!.visible })
     gl.setRenderTarget(film.now); gl.clear(); gl.render(this.scene, eye)
     this.page.material = this.add; this.add.uniforms.now.value = film.now.texture
     const auto = gl.autoClear; gl.autoClear = false; gl.setRenderTarget(film.sum); if (!i) gl.clear(); gl.render(this.sheet, this.flat); gl.autoClear = auto; film.n++
   }
   private develop(film: Film, to: THREE.WebGLRenderTarget | null, solid: boolean, flip: boolean, scale = 0) {
-    const o = this.out.uniforms, n = film.n, all = this.weigh[SAMPLES - 1]; o.sum.value = film.sum.texture; o.aspect.value = film.w / film.h; o.clear_.value = !solid; o.flip.value = flip
-    o.scale.value.setScalar(scale || all / (this.weigh[n - 1] * SAMPLES))
+    const o = this.out.uniforms, n = film.n, all = this.weigh[this.samples.length - 1]; o.sum.value = film.sum.texture; o.aspect.value = film.w / film.h; o.clear_.value = !solid; o.flip.value = flip
+    o.scale.value.setScalar(scale || all / (this.weigh[n - 1] * this.samples.length))
     this.page.material = this.out; this.gl.setRenderTarget(to); this.gl.render(this.sheet, this.flat); this.gl.setRenderTarget(null)
   }
   /** One screen frame of the scene being set up: a small, quick draft that never does more than one light sample at a time, and rests when it is good enough to judge. */
@@ -313,12 +370,12 @@ export class Studio {
     this.film.size(1, 1); this.dark.setSize(this.side, this.side)
     try {
       let batch = 1
-      while (film.n < SAMPLES) {
-        const t = performance.now(); for (let k = 0; k < batch && film.n < SAMPLES; k++) this.sample(still, film, solid)
+      while (film.n < this.samples.length) {
+        const t = performance.now(); for (let k = 0; k < batch && film.n < this.samples.length; k++) this.sample(still, film, solid)
         this.gl.setRenderTarget(null); const f = this.mark(); do await new Promise(ok => setTimeout(ok)); while (!this.ready(f))
         if (this.gl.getContext().isContextLost()) throw new Error('The graphics ran out of memory, so the picture was not saved. Pick a smaller size.')
         if (this.halt) return null
-        tell(film.n / SAMPLES); batch = performance.now() - t < 50 ? Math.min(16, batch * 2) : Math.max(1, batch >> 1)
+        tell(film.n / this.samples.length); batch = performance.now() - t < 50 ? Math.min(16, batch * 2) : Math.max(1, batch >> 1)
       }
       this.develop(film, out, solid, true)
       const data = new Uint8ClampedArray(w * h * 4); await this.gl.readRenderTargetPixelsAsync(out, 0, 0, w, h, data as any)
@@ -328,5 +385,5 @@ export class Studio {
   }
   /** Gives the graphics memory back until the next picture, so the rest of the app keeps it. */
   rest() { this.film.dispose(); this.film = new Film(1, 1); this.dark.dispose() }
-  dispose() { this.film.dispose(); this.dark.depthTexture?.dispose(); this.dark.dispose(); for (const m of [this.bead, this.cast, this.floor, this.glass, this.add, this.out]) m.dispose(); this.table.geometry.dispose(); this.page.geometry.dispose() }
+  dispose() { this.film.dispose(); this.dark.depthTexture?.dispose(); this.dark.dispose(); for (const m of [this.bead, this.seen, this.cast, this.floor, this.glass, this.add, this.out]) m.dispose(); this.table.geometry.dispose(); this.page.geometry.dispose() }
 }

@@ -58,6 +58,8 @@ export function fromJSON(raw: any): Design {
   S.puffOut = clamp(S.puffOut, 0, 20); S.puffAround = clamp(Math.round(S.puffAround), 1, 24); S.puffUp = clamp(S.puffUp, 1, 20); S.puffSize = clamp(S.puffSize, 0, 1.6)
   S.puffFull = clamp(S.puffFull, 0, 1); S.puffTurn = clamp(S.puffTurn, -2, 2); S.puffMix = clamp(S.puffMix, 0, 1); S.puffEdge = clamp(S.puffEdge, 0, 0.25); S.puffFade = clamp(S.puffFade, -1, 1); S.puffAt = clamp(S.puffAt, 0, 1)
   S.puffPic = picture(raw.shape.puffPic)
+  S.knots = Array.isArray(raw.shape.knots) && raw.shape.knots.length >= 2 && raw.shape.knots.length <= 40 ? raw.shape.knots.map((k: any) => ({ z: clamp(Number(k?.z) || 0, 0, 1), r: clamp(Number(k?.r) || 0.5, 0.05, 2), line: k?.line === true })) : null
+  if (S.knots) { S.knots.sort((a: { z: number }, b: { z: number }) => a.z - b.z); S.knots[0].z = 0; S.knots[S.knots.length - 1].z = 1 }
   S.trophy = trophyOf(raw.shape.trophy); S.win = null; S.solid = null; S.open = raw.shape.open === true
   if (SECTIONS.some(x => x.id === raw.section)) d.section = raw.section
   d.candle = candleOf(raw.candle)
@@ -110,6 +112,8 @@ export function fromJSON(raw: any): Design {
   }))
   d.pattern.paint = unpack(raw.pattern?.paint, PAINT * PAINT)
   d.pattern.image = picture(raw.pattern?.image)
+  d.pattern.cast = Array.isArray(raw.pattern?.cast) ? raw.pattern.cast.filter((m: unknown) => typeof m === 'string' && m.length < 24).slice(0, 12) : []
+  if (!d.pattern.image) d.pattern.cast = []
   return d
 }
 

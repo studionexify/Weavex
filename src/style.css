@@ -134,8 +134,14 @@ form.word{display:grid;gap:6px;min-height:0}.word input{min-height:var(--tap);bo
 .toggle i{width:32px;height:18px;border-radius:9px;background:light-dark(#cdb6c8,#6b4a57);flex:none;position:relative;transition:background .15s}
 .toggle i::after{content:"";position:absolute;width:14px;height:14px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .15s}
 .toggle input:checked+i{background:var(--hot)}.toggle input:checked+i::after{left:16px}.toggle input:focus-visible+i{outline:2px solid var(--ink)}
-.profile{width:100%;max-height:calc(100cqh - 70px);touch-action:none;background:var(--press);border-radius:8px}
-.profile polygon{fill:var(--card);stroke:var(--ink);stroke-width:1.5}.profile circle{fill:var(--hot);cursor:ew-resize}
+.graph{display:grid;gap:6px;flex:none}aside{container-type:size}
+.graph svg{width:100%;height:clamp(96px,24cqh,260px);touch-action:none;background:var(--press);border-radius:10px;user-select:none}
+.graph .area{fill:color-mix(in srgb,var(--hot) 14%,transparent)}.graph .edge{fill:none;stroke:var(--hot);stroke-width:2}.graph .ghost{fill:none;stroke:var(--ink);opacity:.25;stroke-width:1.2}
+.graph .steep{fill:none;stroke:#d9480f;stroke-width:3.5}.graph .axis{stroke:var(--ink);opacity:.35;stroke-dasharray:3 3}
+.graph .tick line{stroke:var(--ink);opacity:.08}.graph .tick text,.graph .tag{font-size:9px;fill:var(--ink);opacity:.55;text-anchor:end}.graph .tag{text-anchor:start;opacity:.9;font-weight:600}
+.graph circle{fill:var(--card);stroke:var(--hot);stroke-width:2;cursor:grab}.graph circle.on{fill:var(--hot)}.graph circle.hit{fill:transparent;stroke:none;cursor:grab}
+.graph-row,.graph .tools{display:flex;gap:6px;flex-wrap:nowrap}.graph .tools button{flex:1 1 auto;min-width:36px;min-height:36px;padding:0 8px;font-size:12px;white-space:nowrap}.num{flex:1;display:flex;align-items:center;gap:6px;background:var(--press);border-radius:8px;padding:4px 8px;font-size:13px}
+.num input{width:100%;min-width:0;border:0;background:transparent;font:inherit;color:inherit}.num span{flex:none;opacity:.7}.num i{font-style:normal;opacity:.6}
 .filaments{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .reel{padding:0;height:40px;cursor:pointer;display:grid;place-items:center;background:var(--c);box-shadow:inset 0 0 0 1px #0002}.reel span{font-size:11px;font-weight:600;line-height:18px;min-width:18px;border-radius:9px;background:var(--card);color:var(--ink);text-align:center}
 .dyebox{position:fixed;inset:auto;margin:0;width:232px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);box-shadow:0 8px 28px #0003}.dyebox:popover-open{display:grid;gap:8px}
@@ -187,6 +193,7 @@ footer .minor{height:58px;font-size:13px}footer .minor svg{width:25px;height:25p
 .empty{display:grid;justify-items:center;gap:12px;text-align:center;padding:18px 8px;break-inside:avoid}.empty .icon{width:48px;height:48px;color:var(--hot)}.empty p{margin:0}.empty button{width:100%}
 @media(max-width:760px){
 .app{--side:0px;--bar:54px;--foot:calc(60px + env(safe-area-inset-bottom));--tray:52%}
+.app:has(aside .graph){--tray:62%}
 .stage{inset:calc(var(--bar)*var(--k)) 0 calc(var(--foot)*var(--k))}.app.open .stage{left:0;bottom:calc(var(--tray) + var(--foot)*var(--k))}
 aside{left:0;right:0;width:auto;top:auto;bottom:var(--foot);height:var(--tray);border:0;border-radius:20px 20px 0 0;gap:8px;padding:0 12px 8px}
 .head{min-height:48px;padding-block:2px;margin-inline:-12px;padding-left:12px}.head>.icon{width:34px;height:34px;padding:6px}#design-name,.roll,h1{display:none}header{padding:0 8px}.menus{margin:0}
@@ -200,9 +207,25 @@ aside:not(:has(>.tabs)) .bar:has(>i:first-child){right:98px;top:2px}.walk{displa
 footer{inset:auto 0 0;top:auto;width:auto;height:var(--foot);border:0;flex-direction:row;gap:2px;padding:5px 5px calc(5px + env(safe-area-inset-bottom))}footer button{flex:1;height:auto;min-height:50px;font-size:12px;gap:2px;border-radius:14px}footer svg{width:26px;height:26px}footer .minor{height:auto;font-size:12px}footer b{display:none}footer button:nth-child(4){margin:0}footer button:nth-child(4)::after{display:none}
 .app.photo .stage{inset:calc(var(--bar)*var(--k) + 8px) 8px calc(50% + 8px)}.app.photo aside{bottom:0;height:50%}.shots{grid-template-columns:1fr 1fr;margin-inline:-12px;padding:8px 12px 2px}
 .toast{bottom:calc(var(--foot) + 12px);right:12px;left:12px;max-width:none}
-.profile{max-width:300px;justify-self:center}.above{max-width:260px;justify-self:center}
+.above{max-width:260px;justify-self:center}
 input,select{font-size:16px}.value input,.pick select{font-size:14px}
 }
 /* a phone with the interface set large */
 .narrow .head>.icon,.narrow .render span,.narrow .tabs .icon{display:none}.app.narrow nav .render{padding:0 10px}.narrow .menus>div>button{padding:0 9px}.narrow header{gap:2px}.narrow nav [aria-label=Redo]{display:none}.narrow .tabs button{padding:0 2px!important}.narrow .menu{position:fixed;left:8px;top:var(--bar)}.narrow .tools{flex-wrap:wrap}.narrow .tools h3{flex:1 0 100%}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.flow .choice.art canvas{max-height:max(34px,calc(100cqh - 46px));width:auto}
+.layers{display:grid;gap:6px;flex:none}.layer-list{display:flex;flex-wrap:wrap;gap:6px;max-height:84px;overflow:hidden auto}
+.layer-list button{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:10px;padding:3px 9px 3px 5px;min-height:34px;font-size:13px}
+.layer-list button svg{width:24px;height:24px;fill:currentColor}.layer-list small{font-size:11px;opacity:.65}
+.layer-list button[aria-selected=true]{border-color:var(--hot);background:color-mix(in srgb,var(--hot) 12%,var(--card));color:var(--hot);font-weight:600}
+.layer-tools{display:flex;gap:6px}.layer-tools button{flex:1 1 auto;min-height:36px;min-width:36px;display:flex;align-items:center;justify-content:center;gap:4px;border:1px solid var(--line);border-radius:10px;font-size:12.5px;white-space:nowrap;padding:0 6px}
+.layer-tools button[aria-pressed=true]{border-color:var(--hot);color:var(--hot)}.layer-tools .icon{width:17px;height:17px}.up{display:flex;rotate:180deg}
+.layer-list button>:first-child:not(span){width:28px!important;height:28px!important;max-height:28px;flex:none;border-radius:6px}
+.studios{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.studios button{display:grid;gap:5px;padding:6px;border:2px solid transparent;border-radius:14px;background:var(--press);font-size:12.5px;line-height:1.2;text-align:center}
+.studios button[aria-pressed=true]{border-color:var(--hot);background:color-mix(in srgb,var(--hot) 14%,var(--card))}
+.studios i{height:40px;border-radius:9px;background:radial-gradient(ellipse at 45% 35%,color-mix(in srgb,var(--c) 80%,#fff),var(--c) 55%,color-mix(in srgb,var(--c) 70%,#000));box-shadow:inset 0 0 0 1px #0002}
+.studios .paper-horizon{background:linear-gradient(var(--c) 55%,color-mix(in srgb,var(--c) 75%,#fff) 60%)}.studios .paper-blinds{background:repeating-linear-gradient(170deg,var(--c) 0 5px,color-mix(in srgb,var(--c) 78%,#000) 5px 8px)}
+.studios .paper-spot{background:radial-gradient(circle at 50% 50%,color-mix(in srgb,var(--c) 40%,#fff) 0,var(--c) 60%)}
+.shotlist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.shotlist>div{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding-right:6px;min-width:0}
+.shotlist>div.on{border-color:var(--hot);background:color-mix(in srgb,var(--hot) 10%,var(--card))}.shotlist button{flex:1;min-width:0;min-height:36px;padding:2px 6px;font-size:12px;line-height:1.15;text-align:left;border:0;background:none}
+.shotlist input{width:20px;height:20px;accent-color:var(--hot);flex:none}

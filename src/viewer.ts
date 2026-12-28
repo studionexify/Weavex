@@ -7,7 +7,7 @@ import { outlines, profile } from './engine/shape.ts'
 import { type Lines } from './engine/settle.ts'
 import { type Shown } from './engine/thin.ts'
 import { STILL, Strand, TOUCH, frag, vert } from './strand.ts'
-import { FRAMES, type Look, Studio } from './studio.ts'
+import { FRAMES, type Look, type Shot, Studio } from './studio.ts'
 
 /** Lines drawn while things move, and pixels per screen pixel. Each step is lighter, and a device that stutters moves one down for good. */
 const STEPS = (TOUCH ? [[130e3, 1.5], [80e3, 1.5], [80e3, 1.2], [45e3, 1.2]] : [[400e3, 2], [200e3, 2], [120e3, 1.5], [60e3, 1.25]]) as [number, number][]
@@ -139,7 +139,7 @@ export class Viewer {
       if (!this.studio) { try { this.studio = new Studio(this.gl, this.mat.uniforms, this.glass.children as THREE.Mesh[]) } catch (e) { this.frameShape = 0; throw e } }
       if (!was) this.stage()
       this.studio.set(look)
-    } else if (was) { this.studio!.rest(); this.real = null }
+    } else if (was) { this.studio!.rest(); this.real = null; this.cam.fov = 28; this.cam.updateProjectionMatrix() }
     if (was !== this.frameShape) { this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); this.view(was && look ? 'keep' : 'home') }
     this.dirty = true
   }
@@ -156,6 +156,20 @@ export class Viewer {
   }
   async shoot(long: number, solid: boolean) { while (this.path!.skip > 1 || (this.real?.of !== this.path && this.plain !== this.path)) await new Promise(ok => setTimeout(ok, 50)); this.stage(true); try { return await this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) } finally { this.stage() } }
   stopShoot() { this.studio?.stop() }
+  /** How far away the whole piece just fits the picture, for this lens. */
+  private fits() { return Math.max(this.height * 0.78, (this.radius * 1.5) / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * 0.96 }
+  /** Puts the camera at this shot at once. */
+  aim(s: Shot) {
+    this.cam.fov = s.lens; this.cam.updateProjectionMatrix()
+    const t = this.orbit.target.set(0, 0, this.height * s.lift), a = (s.az * Math.PI) / 180, e = (s.el * Math.PI) / 180
+    this.cam.position.set(Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)).multiplyScalar(this.fits() * s.zoom).add(t)
+    this.goal = null; this.orbit.update(); this.dirty = true
+  }
+  /** Where the camera is now, as a shot. */
+  angle(): Pick<Shot, 'az' | 'el' | 'zoom' | 'lift'> {
+    const t = this.orbit.target, v = this.cam.position.clone().sub(t), r = v.length(), round = (x: number, k: number) => Math.round(x * k) / k
+    return { az: round((Math.atan2(v.x, -v.y) * 180) / Math.PI, 1), el: round((Math.asin(v.z / r) * 180) / Math.PI, 1), zoom: round(r / this.fits(), 100), lift: round(t.z / this.height, 100) }
+  }
 
   setTheme(top: string, side: string) {
     const [s, t] = this.table.material as THREE.MeshBasicMaterial[]

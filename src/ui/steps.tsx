@@ -14,12 +14,13 @@ import { PARTS, PART_GROUPS, type PartKind, newPart, refit } from '../engine/par
 import { PALETTES } from '../engine/surprise.ts'
 import { commit, patch, inFilaments, load, spoolsOf, useLoaded } from '../store.ts'
 import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
-import { Choice, Gallery, Icon, More, Pages, Pick, MotionArt, PartArt, ProfileEditor, PuffArt, ShapeArt, Slider, StitchArt, Tabs, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
+import { Choice, Gallery, Icon, Layers, More, moved, Pages, Pick, MotionArt, PartArt, PuffArt, ShapeArt, Slider, StitchArt, Tabs, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
 import { LOOK_GROUPS, about, openLook, strong } from './looks.ts'
 import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
 import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
 import { HOLDERS, type HolderId, MOUNTS, lampFit } from '../engine/lamp.ts'
 import { saveDxf } from '../export.ts'
+import { ShapeGraph } from './graph.tsx'
 import { useLink } from '../link.ts'
 import { LivePrinters, SendPrint } from './printers.tsx'
 import { MOTIFS, type Motif, dyesOf, fromFile, letters, story } from './pictures.ts'
@@ -220,9 +221,9 @@ export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest con
   const split = (n: 'necks' | 'legs') => <Choice label={n} options={[1, 2, 3, 4, 5, 6].map(i => ({ id: String(i), label: i === 1 ? 'None' : String(i) }))} value={String(s[n])}
     onPick={v => patch('shape', { [n]: Number(v) })} />
   return <>
+    <ShapeGraph shape={s} bed={bed} onChange={set => patch('shape', set, 'knots')} />
     <Gallery<string> label="Base shapes" value={s.preset} groups={shapeGroups(d.section)} sections={sectionsOf(d)} options={id => ({ label: SHAPES[id].label, art: <ShapeArt id={id} /> })}
       onPick={id => commit(onShape(d, id))} adjust={() => <>
-    {rows('shape', s, [['height', 'Height', 20, bed[2] - 6, 1, ' mm'], ['width', 'Width', 20, bed[0] - 10, 1, ' mm'], pct('belly', 'Belly', -0.3, 0.6), ['twist', 'Twist', -360, 360, 1, '°', 1, 0]])}
     <More groups={[
       ...(d.lamp ? [
         { id: 'lamp', icon: 'sun' as const, label: 'Lamp', hint: 'Holder, how it fits, and the crown plate', now: d.lamp.spider ? 'Spider' : 'Plate', body: <LampPart d={d} busy={busy} onSave={onSave} /> }] : []),
@@ -233,15 +234,11 @@ export function ShapeStep({ d, free, busy, onSave }: { d: Design; /** Widest con
         { id: 'top', icon: 'layers' as const, label: 'Separate top', hint: 'A top that prints by itself, and room for weight', now: s.trophy?.top ? 'On' : '', body: <TrophyPart part="top" d={d} busy={busy} onSave={onSave} /> }] : []),
       { id: 'loops', icon: 'loops', label: 'Wall loops', hint: 'For a thicker, stronger wall', now: d.print.loops > 1 ? String(d.print.loops) : '', body: <WallLoops d={d} /> },
       ...d.candle ? [] : [{ id: 'glass', icon: 'glass' as const, label: 'Container inside', hint: 'Holds water, bought or printed', now: d.glass.on ? 'On' : '', body: <GlassInside d={d} widest={free} busy={busy} onSave={onSave} /> }],
-      { id: 'draw', icon: 'pen', label: 'Draw the side', hint: 'Drag the outline by hand', body: <><ProfileEditor shape={s} onChange={pts => patch('shape', { pts }, 'pts')} /></> },
-      { id: 'curve', icon: 'curve', label: 'Curves', hint: 'Foot, top, waist, lip, bulges', body: rows('shape', s, [
-        pct('foot', 'Foot', 0.4, 1.6, 1), pct('top', 'Top', 0.4, 1.6, 1), pct('bellyPos', 'Belly height', 0.1, 0.9, 0.4), pct('neck', 'Waist', 0, 0.5), pct('neckPos', 'Waist height', 0.1, 0.95, 0.75),
-        pct('flare', 'Lip flare', -0.3, 0.6), ['bulges', 'Bulges', 0, 8, 1, '', 1, 0], pct('bulgeDepth', 'Bulge depth', 0.02, 0.4, 0.12)]) },
       { id: 'cross', icon: 'above', label: 'Shape from above', hint: 'Heart, leaf, petals, flat sides', now: s.from === 'round' ? '' : FROM.find(f => f.id === s.from)!.label, body: <><Choice label="Outline from above" value={s.from} options={FROM} onPick={from => patch('shape', { from })} />{rows('shape', s, [
         ['lobes', 'Petals', 0, 16, 1, '', 1, 0], pct('lobeDepth', 'Petal depth', 0, 0.35, 0.12), pct('lobeSharp', 'Petal point', 0, 1), pct('lobeFade', 'Petals towards the top', -1, 1), ['sides', 'Flat sides', 0, 8, 1, '', 1, 0], pct('soft', 'Corner softness', 0.1, 0.9, 0.3), pct('sideFade', 'Flat sides towards the top', -1, 1), pct('oval', 'Oval', -0.35, 0.35)])}</> },
       { id: 'ribs', icon: 'ribs', label: 'Grooves', hint: 'Upright or spiral channels', now: s.ribs ? String(s.ribs) : '', body: rows('shape', s, [['ribs', 'Grooves', 0, 60, 1, '', 1, 0], ['ribDepth', 'Groove depth', 0, 6, 0.1, ' mm', 1, 1.5], ['ribTurn', 'Groove spiral', -360, 360, 1, '°', 1, 0]]) },
-      { id: 'move', icon: 'move', label: 'Movement', hint: 'Lean, bend, sway, wobble', body: rows('shape', s, [
-        ['swing', 'Twist back and forth', 0, 60, 1, '°', 1, 0], ['swingCount', 'Times', 0.5, 6, 0.5, '', 1, 2],
+      { id: 'move', icon: 'move', label: 'Movement', hint: 'Twist, lean, bend, sway, wobble', body: rows('shape', s, [
+        ['twist', 'Twist', -360, 360, 1, '°', 1, 0], ['swing', 'Twist back and forth', 0, 60, 1, '°', 1, 0], ['swingCount', 'Times', 0.5, 6, 0.5, '', 1, 2],
         pct('lean', 'Lean', -0.4, 0.4), pct('bend', 'Bend', -0.5, 0.5), pct('sway', 'Sway', -0.2, 0.2), pct('organic', 'Handmade wobble', 0, 0.25), pct('asym', 'Lopsided', 0, 0.3), ['seed', 'Wobble version', 1, 99, 1]]) },
       { id: 'necks', icon: 'necks', label: 'Necks', hint: 'Split the top', now: s.necks > 1 ? String(s.necks) : '', body: <>{split('necks')}{s.necks > 1 && rows('shape', s, [pct('neckAt', 'Split height', 0.25, 0.9, 0.65), pct('neckSpread', 'Spread', 0, 0.6), pct('neckThick', 'Thickness', 0.35, 0.9, 0.7)])}</> },
       { id: 'legs', icon: 'legs', label: 'Legs', hint: 'Split the foot', now: s.legs > 1 ? String(s.legs) : '', body: <>{split('legs')}{s.legs > 1 && rows('shape', s, [pct('legAt', 'Join height', 0.1, 0.7, 0.3), pct('legSpread', 'Spread', 0, 0.6), pct('legThick', 'Thickness', 0.35, 0.9, 0.7)])}</> },
@@ -328,11 +325,8 @@ function Elements({ d, part, pick, front }: { d: Design; part: number; pick: (i:
   }
   const Bar = ([k, label, min, max, step, unit, scale, home]: Row) => <Slider key={k} label={label} value={p[k as 'size']} min={min} max={max} step={step} unit={unit} scale={scale} home={home} onChange={v => set({ [k]: v }, k)} />
   const own = (close?: () => void) => <>
-    {s.parts.length > 1 && <div className="bandlist" role="group" aria-label="On this piece">{s.parts.map((x, i) => <button key={i} aria-pressed={i === part} onClick={() => pick(i)}>{PARTS[x.kind][0]}<small>{x.around * x.rows > 1 ? `${x.around * x.rows} of them` : 'One'}</small></button>)}</div>}
     {p && <>
-      <div className="tools"><h3>{PARTS[p.kind][0]}</h3><button className="soft" onClick={() => { setSwap(true); close?.() }}><Icon name="shuffle" />Swap</button>
-        <button className="soft" disabled={s.parts.length >= MOST_PARTS} onClick={() => { put([...s.parts, { ...p, u: (p.u + 0.5 / Math.max(2, p.around)) % 1 }]); pick(s.parts.length) }}><Icon name="copy" />Copy</button>
-        <button className="soft" onClick={() => { put(s.parts.filter((_, i) => i !== part)); pick(Math.max(0, part - 1)) }}><Icon name="bin" />Remove</button></div>
+      <h3>{PARTS[p.kind][0]}</h3>
       <Choice label="Layout" value={null} options={[{ id: 'one', label: 'One' }, { id: 'ring', label: 'Ring' }, { id: 'column', label: 'Column' }, { id: 'all', label: 'All over' }, { id: 'loose', label: 'Scattered' }]} onPick={id => set(layouts(p, s)[id])} />
       {([['size', 'Size', 5, 250, 1, ' mm', 1, PARTS[p.kind][2]], ['out', 'Out from the wall', -20, 30, 0.5, ' mm', 1, PARTS[p.kind][3]], ['around', 'How many around', 1, 40, 1], ['rows', 'Rows', 1, 30, 1]] as Row[]).map(Bar)}
       <More groups={[
@@ -342,20 +336,26 @@ function Elements({ d, part, pick, front }: { d: Design; part: number; pick: (i:
       ]} />
     </>}
   </>
-  if (s.parts.length >= MOST_PARTS && !swap) return <Pages><p>That is the most one piece can hold. Remove one to add another.</p>{own()}</Pages>
+  const layers = <Layers label="On this piece" items={s.parts.map(x => ({ label: PARTS[x.kind][0], note: x.around * x.rows > 1 ? `×${x.around * x.rows}` : '', art: <PartArt id={x.kind} /> }))} at={part} pick={i => { pick(i); setSwap(false) }}
+    onMove={(i, w) => { put(moved(s.parts, i, w)); pick(i + w) }} onDrop={i => { put(s.parts.filter((_, j) => j !== i)); pick(Math.max(0, i - 1)); setSwap(false) }}
+    onCopy={s.parts.length < MOST_PARTS ? i => { const q = s.parts[i]; put([...s.parts, { ...q, u: (q.u + 0.5 / Math.max(2, q.around)) % 1 }]); pick(s.parts.length) } : undefined}
+    onSwap={i => { pick(i); setSwap(!swap) }} swapping={swap} onClear={() => { put([]); pick(0); setSwap(false) }} />
+  if (s.parts.length >= MOST_PARTS && !swap) return <>{layers}<Pages>{own()}</Pages></>
   return <>
-    {swap && <p role="status">Choose a replacement</p>}
+    {layers}
     <Gallery<PartKind> label="Elements" value={p?.kind ?? null} groups={PART_GROUPS} options={id => ({ label: PARTS[id][0], art: <PartArt id={id} /> })} onPick={add} adjust={p && own} />
   </>
 }
 
 function Flat({ d, brush, setBrush, say }: { d: Design; brush: Brush; setBrush: (b: Brush) => void; say: (s: string) => void }) {
   const p = d.pattern, file = useRef<HTMLInputElement>(null)
-  const load = async (f?: File) => { if (f) try { patch('pattern', { image: await fromFile(f, 256), type: 'image', size: 4 }) } catch { say(BAD_PICTURE) } }
-  const [cast, setCast] = useState<Motif[]>([])
+  const load = async (f?: File) => { if (f) try { patch('pattern', { cast: [], image: await fromFile(f, 256), type: 'image', size: 4 }) } catch { say(BAD_PICTURE) } }
+  const cast = (p.type === 'image' ? p.cast : []).filter((m): m is Motif => m in MOTIFS), [at, setAt] = useState(0), [swap, setSwap] = useState(false)
+  const show = (next: Motif[]) => commit(next.length ? { ...d, stitch: fine(d), pattern: { ...p, type: 'image', size: 4, density: 0.5, cast: next, image: story(next, d) } }
+    : { ...d, pattern: { ...p, type: defaultDesign().pattern.type, cast: [], image: null } }, 'story')
   const tell = (m: Motif) => {
-    const next = cast.includes(m) ? cast.filter(x => x !== m) : [...cast, m]; setCast(next)
-    if (next.length) commit({ ...d, stitch: fine(d), pattern: { ...p, type: 'image', size: 4, density: 0.5, image: story(next, d) } }, 'story')
+    if (swap && cast.length) { show(cast.map((x, j) => (j === Math.min(at, cast.length - 1) ? m : x))); setSwap(false) }
+    else if (cast.length < 12) { show([...cast, m]); setAt(cast.length) }
   }
   const many: Row = pct('density', p.type === 'image' ? 'How dark counts' : 'How many', 0.02, 0.98, 0.5)
   return <>
@@ -367,10 +367,13 @@ function Flat({ d, brush, setBrush, say }: { d: Design; brush: Brush; setBrush: 
         ...(p.type === 'image' || isTile(p.type) ? [] : [pct('fade', 'More at the top', -1, 1)]), ...(p.type === 'streaks' ? [pct('angle', 'Slant', -1, 1, 0.3)] : [])])}
       {SHUFFLES.includes(p.type) && <button className="soft" onClick={() => patch('pattern', { seed: p.seed + 1 })}><Icon name="shuffle" />Shuffle</button>}
       <More groups={[
-        { id: 'story', icon: 'heart', label: 'Folk pictures', hint: 'Animals, people, flowers', now: cast.length ? String(cast.length) : '', body: <><div className="choice art" role="group" aria-label="Folk pictures">
+        { id: 'story', icon: 'heart', label: 'Folk pictures', hint: 'Animals, people, flowers', now: cast.length ? String(cast.length) : '', body: <><Layers label="Pictures on this piece" items={cast.map(m => ({ label: MOTIFS[m][0], art: <svg viewBox="-3 -3 38 38" aria-hidden="true"><path fillRule="evenodd" d={MOTIFS[m][1]} /></svg> }))} at={at} pick={i => { setAt(i); setSwap(false) }}
+          onMove={(i, w) => { show(moved(cast, i, w)); setAt(i + w) }} onDrop={i => { show(cast.filter((_, j) => j !== i)); setAt(Math.max(0, i - 1)); setSwap(false) }}
+          onCopy={cast.length < 12 ? i => { show([...cast, cast[i]]); setAt(cast.length) } : undefined} onSwap={i => { setAt(i); setSwap(!swap) }} swapping={swap} onClear={() => { show([]); setSwap(false) }} />
+          <div className="choice art" role="group" aria-label="Folk pictures">
           {(Object.keys(MOTIFS) as Motif[]).map(m => <button key={m} aria-pressed={cast.includes(m)} onClick={() => tell(m)}><svg viewBox="-3 -3 38 38" className="motif" aria-hidden="true"><path fillRule="evenodd" d={MOTIFS[m][1]} /></svg><span>{MOTIFS[m][0]}</span></button>)}</div></> },
         { id: 'word', icon: 'word', label: 'Write a word', hint: 'A name or a date', body: <Words id="pattern-word" label="A name, a date or a short word" onWord={t => commit({ ...d, stitch: fine(d), pattern: { ...p, type: 'image', size: 8, density: 0.5,
-          image: letters(t, 256, Math.round(clamp((512 * d.shape.height) / (Math.PI * d.shape.width), 64, 1024))) } })} /> },
+          cast: [], image: letters(t, 256, Math.round(clamp((512 * d.shape.height) / (Math.PI * d.shape.width), 64, 1024))) } })} /> },
         { id: 'move', icon: 'turn', label: 'Turn and stretch', hint: 'Or swap stitched and plain', now: p.invert ? 'Swapped' : '', body: <>{rows('pattern', p, [['turn', 'Turn around the piece', -3, 3, 0.05, ' turns', 1, 0], ['stretch', 'Stretch upwards', 0.25, 4, 0.05, '×', 1, 1]])}<Toggle label="Swap stitched and plain" on={p.invert} onChange={invert => patch('pattern', { invert })} /></> },
         { id: 'mix', icon: 'mix', label: 'Mix two patterns', hint: 'Combine, or add a border', now: p.also === 'none' ? '' : 'On', body: <>
           <Gallery<PatternType | 'none'> label="Second patterns" value={p.also} groups={SECOND} options={id => (id === 'none' ? { label: 'None', art: <PuffArt id="none" /> } : patternOption(p, id))} onPick={also => patch('pattern', { also })} />

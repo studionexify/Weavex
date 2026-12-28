@@ -50,6 +50,8 @@ export interface Shape {
   puffMix: number; puffEdge: number; puffFade: number; puffAt: number; puffPic: Picture | null
   /** Plaque face and separate top of a trophy, or null. */
   trophy: Trophy | null
+  /** The outline drawn in the shape graph, foot to rim. When set it is the whole side outline, in place of the points and curve settings. */
+  knots: Knot[] | null
   /** A fitted part, printed solid from stacked outlines instead of woven. */
   solid: Solid | null
   /** No floor: a lamp shade open at the foot. Its logo goes on the fitted part. */
@@ -117,6 +119,8 @@ export interface Pattern {
   /** With 'edge', how much of the height the second pattern takes at foot and rim. */
   edge: number
   image: Picture | null
+  /** The folk pictures the image is drawn from, in order; a picture may come more than once. */
+  cast: string[]
   paint: Uint8Array | null
 }
 export interface Color {
@@ -150,6 +154,8 @@ export interface Design {
 /** Paint grid: PAINT x PAINT cells, u across and height up. 0 untouched, 1 stitch, 2 no stitch. */
 export const PAINT = 256
 
+/** Outline points for a preset: [z, r, straight] each. */
+const kn = (p: number[][]): Knot[] => p.map(([z, r, l]) => ({ z, r, line: l === 1 }))
 export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   cylinder: { label: 'Cylinder', set: { pts: [1, 1, 1, 1, 1, 1, 1], height: 180, width: 80 } },
   classic: { label: 'Vase', set: { pts: [0.6, 0.86, 1, 0.94, 0.68, 0.5, 0.62], height: 190, width: 110 } },
@@ -247,6 +253,12 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   candlestick: { label: 'Candlestick', set: { pts: [1, 0.72, 0.5, 0.4, 0.34, 0.31, 0.31], height: 150, width: 92 } },
   cluster: { label: 'Tealight cluster', set: { pts: [0.94, 1, 1, 1, 1, 1, 1], height: 62, width: 130, lobes: 3, lobeDepth: 0.22 } },
   sleeve: { label: 'Pillar sleeve', set: { pts: [1, 1, 1, 1, 1, 1, 1], height: 170, width: 118, sides: 6, soft: 0.2 } },
+  tier: { label: 'Tiered stand', set: { height: 80, width: 112, ribs: 56, ribDepth: 1.2, knots: kn([[0, 0.82, 1], [0.12, 0.82, 1], [0.26, 1, 1], [0.46, 1, 1], [0.68, 0.66, 1], [1, 0.66, 1]]) } },
+  bubbles: { label: 'Bubble stack', set: { height: 150, width: 92, knots: kn([[0, 0.8], [0.17, 1], [0.33, 0.76], [0.5, 1], [0.67, 0.76], [0.83, 1], [1, 0.82]]) } },
+  donuts: { label: 'Donut stack', set: { height: 72, width: 112, knots: kn([[0, 0.74], [0.25, 1], [0.5, 0.8], [0.75, 1], [1, 0.72]]) } },
+  ruffle: { label: 'Ruffle dish', set: { height: 60, width: 150, lobes: 14, lobeDepth: 0.07, lobeFade: -1, knots: kn([[0, 1, 1], [0.04, 1, 1], [0.55, 0.6, 1], [1, 0.6, 1]]) } },
+  squat: { label: 'Fluted squat', set: { height: 72, width: 132, ribs: 40, ribDepth: 2, knots: kn([[0, 0.62], [0.35, 1], [0.75, 0.82], [1, 0.62]]) } },
+  facet: { label: 'Faceted globe', set: { height: 86, width: 122, sides: 12, soft: 0.15, knots: kn([[0, 0.7], [0.45, 1], [1, 0.78]]) } },
   hood: { label: 'Dome pendant', set: { pts: [1, 0.97, 0.9, 0.8, 0.68, 0.56, 0.46], height: 210, width: 205, open: true } },
   tulipshade: { label: 'Bell pendant', set: { pts: [1, 0.84, 0.72, 0.64, 0.58, 0.54, 0.48], height: 200, width: 200, open: true } },
   drum: { label: 'Drum pendant', set: { pts: [1, 1, 1, 1, 1, 0.97, 0.84], height: 190, width: 220, open: true } },
@@ -261,7 +273,7 @@ export const neutralShape: Omit<Shape, 'preset' | 'pts' | 'height' | 'width'> = 
   lobeSharp: 0, lobeFade: 0, sideFade: 0, ribs: 0, ribDepth: 1.5, ribTurn: 0, swing: 0, swingCount: 2,
   organic: 0, asym: 0, seed: 7,
   necks: 1, neckAt: 0.65, neckSpread: 0, neckThick: 0.7, legs: 1, legAt: 0.3, legSpread: 0, legThick: 0.7,
-  puff: 'none', puffOut: 8, puffAround: 8, puffUp: 5, puffSize: 1, puffFull: 0.6, puffTurn: 0, puffMix: 0, puffEdge: 0.05, puffFade: 0, puffAt: 0.6, puffPic: null, trophy: null, win: null, solid: null, open: false,
+  puff: 'none', puffOut: 8, puffAround: 8, puffUp: 5, puffSize: 1, puffFull: 0.6, puffTurn: 0, puffMix: 0, puffEdge: 0.05, puffFade: 0, puffAt: 0.6, puffPic: null, trophy: null, win: null, solid: null, open: false, knots: null,
 }
 /** Every raised form, with the numbers that suit it when it is first picked. */
 export const PUFFS: Record<PuffType, { label: string; set: Partial<Shape> }> = {
@@ -324,7 +336,7 @@ export const PUFFS: Record<PuffType, { label: string; set: Partial<Shape> }> = {
   picture: { label: 'Picture', set: { puffAround: 1, puffOut: 5 } },
 }
 export const presetShape = (id: string): Shape =>
-  ({ ...neutralShape, height: 180, width: 80, pts: [], ...SHAPES[id].set, preset: id })
+  ({ ...neutralShape, height: 180, width: 80, pts: [1, 1, 1, 1, 1, 1, 1], ...SHAPES[id].set, preset: id })
 
 export { MATERIALS } from './materials.ts'
 
@@ -358,7 +370,7 @@ export const defaultDesign = (): Design => ({
   section: 'vase',
   shape: presetShape('cylinder'),
   stitch: { type: 'bead', out: 2, count: 64, width: 0.75, slant: 0, drift: 0.25, every: 2, tall: 3, ...FLAT, grow: 0, swell: 0, swellCount: 3, jitter: 0, alt: 0, flip: false, both: false, extra: 0, sides: 0, on: 0, rough: 0, calm: 0, ...STILL },
-  pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
+  pattern: { type: 'scatter', density: 0.5, size: 4, fade: -0.75, angle: 0.3, seed: 3, invert: false, image: null, cast: [], paint: null, turn: 0, stretch: 1, also: 'none', how: 'cut', edge: 0.14 },
   color: {
     mode: 'duet', palette: ['#5f8f7b', '#f3ead2', '#c9472f', '#a89a3c'], a: 0, b: 1,
     stripes: [{ slot: 1, h: 40 }, { slot: 2, h: 8 }, { slot: 3, h: 6 }, { slot: 0, h: 10 }], raise: false, own: [],
@@ -420,8 +432,11 @@ export const SHAPE_GROUPS = [
   { label: 'Trophy cups and waists', items: ['pinch', 'crown', 'chalice', 'torch'] },
   { label: 'Trophy spires', items: ['flame', 'spire'] },
   { label: 'Pendants', items: ['hood', 'tulipshade', 'drum', 'globe'] },
-  { label: 'Candle holders', items: ['storm', 'hurricane', 'votive', 'tealight', 'candlestick', 'sleeve', 'cluster'] },
+  { label: 'Candle holders', items: ['storm', 'hurricane', 'votive', 'tealight', 'candlestick', 'sleeve', 'cluster', 'tier', 'bubbles', 'donuts', 'ruffle', 'squat', 'facet'] },
 ] as const
+/** A point of the side outline: z up the piece 0..1, r its width as a share of the piece's width, line when the way up to the next point is straight. */
+export interface Knot { z: number; r: number; line: boolean }
+
 /** One straight run of a solid part, from z to z mm: an outline and the holes through it, as x,y pairs. Each run must stand on the one below. */
 export interface Stage { from: number; to: number; outer: Float32Array; holes: Float32Array[] }
 export interface Solid { stages: Stage[] }

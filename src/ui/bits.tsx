@@ -5,7 +5,7 @@ import { type Steady, bunchAt, forkAt, swayAt } from '../engine/motion.ts'
 import { isTile, patternAt } from '../engine/pattern.ts'
 import { stitchPoints } from '../engine/path.ts'
 import { form, isSingle } from '../engine/relief.ts'
-import { outlines, profile } from '../engine/shape.ts'
+import { outlines } from '../engine/shape.ts'
 import { Icon, type IconName } from './controls.tsx'
 import { search } from './search.ts'
 import { TH, TW, later, paintThumb } from './thumb.ts'
@@ -172,27 +172,32 @@ export const patternOption = (p: Pattern, id: PatternType) => ({
 })
 
 /** Side view of the piece with seven beads to drag. */
-export function ProfileEditor({ shape, onChange }: { shape: Shape; onChange: (pts: number[]) => void }) {
-  const svg = useRef<SVGSVGElement>(null), [held, hold] = useState(-1)
-  const n = shape.pts.length - 1, y = (t: number) => 190 - t * 170, X = (k: number) => 130 + k * 72
-  const line = (dir: number) => Array.from({ length: 41 }, (_, i) => `${130 + dir * (profile(shape, i / 40) / shape.width) * 144},${y(i / 40)}`)
-  const move = (i: number, v: number) => onChange(shape.pts.map((p, k) => (k === i ? clamp(Math.round(v * 100) / 100, 0.15, 1.5) : p)))
-  return (
-    <svg ref={svg} className="profile" viewBox="0 0 260 210" role="group" aria-label="Side view. Drag the beads to change the outline."
-      onPointerMove={e => { if (held >= 0) { const r = svg.current!.getBoundingClientRect(); move(held, (((e.clientX - r.left) / r.width) * 260 - 130) / 72) } }}
-      onPointerUp={() => hold(-1)} onPointerCancel={() => hold(-1)}>
-      <polygon points={[...line(1), ...line(-1).reverse()].join(' ')} />
-      {shape.pts.map((p, i) => (
-        <circle key={i} cx={X(p)} cy={y(i / n)} r={held === i ? 11 : 8} tabIndex={0} role="slider" aria-label={`Width at ${Math.round((i / n) * 100)}% height`}
-          aria-valuenow={Math.round(p * 100)} aria-valuemin={15} aria-valuemax={150}
-          onPointerDown={e => { svg.current!.setPointerCapture(e.pointerId); hold(i) }}
-          onKeyDown={e => { const d = { ArrowRight: 0.03, ArrowUp: 0.03, ArrowLeft: -0.03, ArrowDown: -0.03 }[e.key]; if (d) { e.preventDefault(); move(i, p + d) } }} />
-      ))}
-    </svg>
-  )
-}
-
 export function useKeys(f: (e: KeyboardEvent) => void) {
   const r = useRef(f); r.current = f
   useEffect(() => { const h = (e: KeyboardEvent) => r.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h) }, [])
 }
+
+/** Things put on the piece, one after another like layers: pick one, then replace, copy, move or delete it. */
+export function Layers({ label, items, at, pick, onMove, onDrop, onCopy, onSwap, swapping, onClear }: {
+  label: string; items: { label: string; note?: string; art?: ReactNode }[]; at: number; pick: (i: number) => void
+  onMove: (i: number, way: -1 | 1) => void; onDrop: (i: number) => void; onCopy?: (i: number) => void
+  /** Starts replacing the one picked: the next choice takes its place. */ onSwap: (i: number) => void; swapping: boolean; onClear: () => void
+}) {
+  if (!items.length) return null
+  const i = Math.min(at, items.length - 1)
+  return <div className="layers">
+    <div className="layer-list" role="listbox" aria-label={label}>
+      {items.map((x, j) => <button key={j} role="option" aria-selected={j === i} onClick={() => pick(j)}>{x.art}<span>{x.label}</span>{x.note && <small>{x.note}</small>}</button>)}
+    </div>
+    <div className="layer-tools" role="group" aria-label={`${items[i].label}: change it`}>
+      <button aria-pressed={swapping} onClick={() => onSwap(i)}><Icon name="shuffle" />{swapping ? 'Pick below' : 'Replace'}</button>
+      {onCopy && <button aria-label="Copy" onClick={() => onCopy(i)}><Icon name="copy" /></button>}
+      <button aria-label="Move earlier" disabled={i === 0} onClick={() => onMove(i, -1)}><span className="up"><Icon name="down" /></span></button>
+      <button aria-label="Move later" disabled={i === items.length - 1} onClick={() => onMove(i, 1)}><Icon name="down" /></button>
+      <button aria-label="Delete" onClick={() => onDrop(i)}><Icon name="bin" /></button>
+      <button onClick={onClear}>Clear all</button>
+    </div>
+  </div>
+}
+/** The list with one moved a place earlier or later. */
+export const moved = <T,>(l: T[], i: number, way: -1 | 1) => { const n = [...l], j = i + way; [n[i], n[j]] = [n[j], n[i]]; return n }

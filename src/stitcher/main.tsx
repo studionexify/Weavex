@@ -77,10 +77,10 @@ function App() {
     setBusy('')
   }
   /** The version that has this, and is otherwise as close as can be to the one in use. */
-  const pick = (x: Partial<Version>) => {
-    const has = (o: Version, k: keyof Version) => o[k] === (x[k] ?? v![k]), keys: (keyof Version)[] = ['part', 'tall', 'tip', 'lh'], best = pack!.versions.filter(o => Object.keys(x).every(k => has(o, k as keyof Version))).sort((a, b) => score(b) - score(a))[0]
+  const pick = (x: Partial<Version>, m?: Material) => {
+    const has = (o: Version, k: keyof Version) => o[k] === (x[k] ?? v![k]), keys: (keyof Version)[] = ['part', 'tall', 'tip', 'lh'], best = pack!.versions.filter(o => Object.keys(x).every(k => has(o, k as keyof Version)) && (!m || o.materials.includes(m))).sort((a, b) => score(b) - score(a))[0]
     function score(o: Version) { return keys.reduce((s, k, i) => s + (has(o, k) ? 2 ** (4 - i) : 0), 0) - Math.abs(o.lh / o.tip - v!.lh / v!.tip) }
-    if (best) { setV(best); if (!best.materials.includes(material)) use(best.materials[0]) }
+    if (best) { setV(best); if (m) use(m); else if (!best.materials.includes(material)) use(best.materials[0]) }
   }
   const use = (m: Material, id = printerId) => { setMaterial(m); setHeat(heatOf(id, m)) }
   const toPrinter = (id: string) => { setPrinterId(id); try { localStorage.setItem(KEEP, id) } catch { /* only a convenience */ } setHeat(heatOf(id, material)) }
@@ -115,7 +115,7 @@ function App() {
             <Row title="Nozzle"><Choice label="Nozzle" value={String(v.tip)} options={tips.map(t => ({ id: String(t), label: `${t} mm` }))} onPick={t => pick({ tip: +t })} /></Row>
             <Row title="Layer height"><Choice label="Layer height" value={String(v.lh)} options={heights.map(t => ({ id: String(t), label: `${t} mm` }))} onPick={t => pick({ tip: v.tip, lh: +t })} /></Row>
             <Row title="Size"><Choice label="Size" value={String(v.tall)} options={sizes.map(t => ({ id: String(t), label: `${t} × ${all.find(x => x.tall === t)!.wide} mm` }))} onPick={t => pick({ tall: +t })} /></Row>
-            <Row title="Material"><Choice label="Material" value={material} options={v.materials.map(id => ({ id, label: id }))} onPick={m => use(m)} /></Row></>}
+            <Row title="Material"><Choice label="Material" value={material} options={uniq(all.flatMap(x => x.materials)).map(id => ({ id, label: id }))} onPick={m => (v.materials.includes(m) ? use(m) : pick({}, m))} /></Row></>}
           {tab === 'colour' && <>
             {!forced && colours.length > 1 && <Toggle label="Print in one colour" on={one} onChange={setOne} />}
             <div className="paints">{(solo ? [first] : colours).map(i => { const spot = places[i], g = p?.grams[places.indexOf(spot)] ?? 0; return <div key={i} role="group" aria-label={`Colour ${i + 1}`}>

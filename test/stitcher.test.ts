@@ -6,19 +6,21 @@ import { strToU8, zipSync } from 'fflate'
 import { type Design, defaultDesign, freshCandle } from '../src/engine/design.ts'
 import { TRAVEL } from '../src/engine/bead.ts'
 import { makePath } from '../src/engine/path.ts'
+import { plain, numbers, readProfiles, variants } from '../src/engine/variants.ts'
 import { type Order, build, orders, resized } from '../src/engine/versions.ts'
 import { type Pack, type Version, decode, encode, readPack, readPath } from '../src/stitcher/pack.ts'
 import { HEAT, PRINTERS } from '../src/stitcher/printers.ts'
 import { type Choice, measure, nameOf, plan, stitch, suit } from '../src/stitcher/stitch.ts'
 
 const small = (f: (d: Design) => void = () => {}) => { const d = structuredClone(defaultDesign()); d.name = 'Test & "vase"'; d.shape.height = 60; d.shape.width = 70; f(d); return d }
+const mix = (d: Design, layers: number[][], sizes: number[], mats: Material[]) => sizes.flatMap(k => layers.flatMap(([tip, lh]) => mats.map(material => ({ k, tall: Math.round(d.shape.height * k), tip, lh, material }))))
 const made = (d: Design, o: Order[]) => {
   const files: Record<string, Uint8Array> = {}, versions = o.map(({ design: _, ...v }, i): Version => { const { bytes, ...b } = build(o[i]); files[v.file] = bytes; return { ...v, ...b } })
   return zipSync({ ...files, 'design.json': strToU8(JSON.stringify({ stitcher: 1, name: d.name, colors: d.color.palette, versions })) }, { level: 0 })
 }
 const choose = (id: string, x: Partial<Choice> = {}): Choice => { const printer = PRINTERS.find(p => p.id === id)!; const [nozzle, bed] = printer.heat.PLA!; return { printer, material: 'PLA', nozzle, bed, at: [0, 1, 2, 3], loaded: ['#aa2233', '#ffffff', '#22aa44', '#112233'], shift: [0, 0], ...x } }
 
-const duet = small(), zip = made(duet, orders(duet, { layers: [[0.4, 0.3]], sizes: [1], materials: ['PLA', 'PETG'] })), pack = readPack(zip), path = readPath(zip, pack.versions[0].file)
+const duet = small(), zip = made(duet, orders(duet, mix(duet, [[0.4, 0.3]], [1], ['PLA', 'PETG']))), pack = readPack(zip), path = readPath(zip, pack.versions[0].file)
 
 test('a path comes out of the package as it went in', () => {
   const real = makePath({ ...duet, print: { ...duet.print, tip: 0.4, lh: 0.3, printer: 'u1', speed: 1e4, flow: 1e6 } }), back = decode(encode(real))
@@ -74,12 +76,12 @@ test('a strange file is refused, never read half', () => {
 })
 test('a bigger size has more stitches of the same size, and thinner layers keep the height of a stitch', () => {
   const d = small(), big = resized(d, 1.5); assert.equal(big.stitch.count, d.stitch.count * 1.5); assert.equal(big.stitch.out, d.stitch.out); assert.equal(big.shape.width, 105)
-  const o = orders(small(d => { d.stitch.tall = 3 }), { layers: [[0.4, 0.3], [0.6, 0.45]], sizes: [1, 1.5], materials: ['PLA'] }); assert.equal(o.length, 4); assert.equal(new Set(o.map(x => x.file)).size, 4)
+  const o = orders(small(d => { d.stitch.tall = 3 }), mix(small(d => { d.stitch.tall = 3 }), [[0.4, 0.3], [0.6, 0.45]], [1, 1.5], ['PLA'])); assert.equal(o.length, 4); assert.equal(new Set(o.map(x => x.file)).size, 4)
   const back = build(o[2]); assert.ok(decode(back.bytes).flow.length > 1000 && back.steady > 0)
   assert.ok(o.every(x => x.design.shape.height / x.tall > 0.98))
 })
 test('a design in several pieces brings them all', () => {
-  const d = small(d => { d.candle = { ...freshCandle('tealight', true) }; d.shape.width = 120; d.shape.height = 90 }), o = orders(d, { layers: [[0.4, 0.3]], sizes: [1], materials: ['PETG'] })
+  const d = small(d => { d.candle = { ...freshCandle('tealight', true) }; d.shape.width = 120; d.shape.height = 90 }), o = orders(d, mix(d, [[0.4, 0.3]], [1], ['PETG']))
   assert.deepEqual(o.map(x => x.part), ['Piece', 'Seat ring'])
   for (const x of o) { const p = decode(build(x).bytes); assert.ok(p.meta.some((m, i) => i % 4 === 2 && m !== TRAVEL)) }
 })
@@ -93,4 +95,23 @@ test('the public page never pulls in the design engine', () => {
   walk('src/stitcher/main.tsx'); walk('src/stitcher/worker.ts')
   const bad = [...seen].filter(f => /engine\/(shape|stitch|pattern|path|design|presets|worker)\.ts$/.test(f))
   assert.ok(seen.size > 8); assert.deepEqual(bad, [])
+})
+
+test('a package offers every combination that can be printed, less the ones switched off', () => {
+  const d = small(), o = { ...plain(d), tips: [0.4, 0.8], lhs: [0.2, 0.3, 0.6], sizes: [60, 90], materials: ['PLA', 'PETG'] as Material[] }, all = variants(d, o)
+  assert.equal(all.length, 2 * 5 * 2); // 0.4 takes 0.2 and 0.3, 0.8 takes all three
+  assert.equal(new Set(all.map(v => v.key)).size, all.length)
+})
+test('sizes in % follow the design, and a piece made to fit keeps its size', () => {
+  const o = { ...plain(small()), unit: '%' as const, sizes: [50, 100, 150] }
+  assert.deepEqual(variants(small(), o).map(v => v.tall), [30, 60, 90]); assert.deepEqual(variants(small(d => { d.shape.height = 200 }), o).map(v => v.tall), [100, 200, 300])
+  const cup = small(d => { d.candle = { ...freshCandle('tealight', true) }; d.shape.height = 90 }); assert.deepEqual(variants(cup, { ...o, materials: ['PLA', 'PETG'] }).map(v => [v.tall, v.k, v.material]), [[90, 1, 'PETG']])
+})
+test('materials share one file, and only those left on are offered', () => {
+  const d = small(), all = variants(d, { ...plain(d), sizes: [60, 90], materials: ['PLA', 'PETG'] }), o = orders(d, all.filter(v => !(v.tall === 90 && v.material === 'PLA')))
+  assert.deepEqual(o.map(x => [x.tall, x.materials]), [[60, ['PLA', 'PETG']], [90, ['PETG']]]); assert.equal(o[1].design.shape.height, 90)
+})
+test('typed values and kept profiles are cleaned up', () => {
+  assert.deepEqual(numbers('0.3, 0.2 0.2;9 x', [0.06, 0.8], false), [0.2, 0.3]); assert.deepEqual(numbers('', [1, 2], true), [])
+  assert.deepEqual(readProfiles('junk'), []); assert.deepEqual(readProfiles([{ name: ' ' }, null, { name: 'Shop', offer: { tips: [0.4, 'x'], lhs: [5], sizes: [100], unit: '%', materials: ['PLA', 'Clay'], off: [3, 'a'] } }]), [{ name: 'Shop', offer: { tips: [0.4], lhs: [0.8], sizes: [100], unit: '%', materials: ['PLA'], off: ['a'] } }])
 })

@@ -14,7 +14,8 @@ import { pieces, plaqueDxf } from './engine/trophy.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
 import type { Version } from './stitcher/pack.ts'
-import { type Order, type Wish, orders } from './engine/versions.ts'
+import { type Order, orders } from './engine/versions.ts'
+import type { Variant } from './engine/variants.ts'
 import { boxed, save3mf, saveGcode, savePack, savePicture, savePictures, saveProject, saveZip } from './export.ts'
 import { keepDesign } from './library.ts'
 import { sendPrint } from './link.ts'
@@ -249,7 +250,7 @@ function App() {
     setBusy(false)
   }
   /** The design in every version that is asked for, in one zip for Nexify Stitcher. */
-  const packUp = async (w: Wish) => {
+  const packUp = async (w: Variant[]) => {
     setBusy(true); setPacking('Weaving…')
     await attempt(async () => {
       const now = dyed(current(), spoolsOf(current().print.printer)), all = orders(now, w); let ready = 0

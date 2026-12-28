@@ -71,7 +71,7 @@ export function readPack(zip: Uint8Array): Pack {
   if (p?.stitcher !== 1) { if (p?.stitcher > 1) throw new Error('This package needs a newer Nexify Stitcher.'); throw no }
   const num = (v: any, low: number, high: number) => { if (typeof v !== 'number' || !(v >= low && v <= high)) throw no; return v }
   const text = (v: any) => { const s = typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _.()'+]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) : ''; if (!s) throw no; return s }
-  if (!Array.isArray(p.colors) || !Array.isArray(p.versions) || !p.versions.length || p.versions.length > 500 || p.colors.length !== 4 || !p.colors.every((c: any) => /^#[0-9a-f]{6}$/i.test(c))) throw no
+  if (!Array.isArray(p.colors) || !Array.isArray(p.versions) || !p.versions.length || p.versions.length > 1000 || p.colors.length !== 4 || !p.colors.every((c: any) => /^#[0-9a-f]{6}$/i.test(c))) throw no
   return {
     stitcher: 1, name: text(p.name), colors: p.colors,
     versions: p.versions.map((v: any): Version => {

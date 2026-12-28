@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Design } from './engine/design.ts'
 import { freeName, fromJSON, toJSON } from './engine/project.ts'
+import { adoptProfiles, onProfiles, profiles, read } from './profiles.ts'
 import { adopt, filaments, onChange, readLoaded } from './store.ts'
 
 /** One saved design. design is the project file as text. */
@@ -30,12 +31,12 @@ async function connect() {
     const mine = db.collection(`data/users/${id}`) // private to this person, even from the owner of the page
     mine.onSnapshot((s: any) => {
       const theirs = readLoaded(s.docs.find((x: any) => x.id === LOADED)?.data().text)
-      adopt(theirs)
+      adopt(theirs); const offers = read(s.docs.find((x: any) => x.id === OFFERS)?.data().text); adoptProfiles(offers)
       online = s.docs.map((x: any) => ({ ...x.data(), id: x.id })).filter(good)
       if (s.metadata.fromCache) return tell()
       clearTimeout(slow)
       const first = !shelf; shelf = mine; tell('account')
-      if (first) { moveUp(); sent = theirs.at; send() }
+      if (first) { moveUp(); sent = theirs.at; send(); sentOffers = offers.at; sendOffers() }
     }, off)
   } catch { off() }
 }
@@ -49,6 +50,12 @@ const LOADED = 'filaments'
 let sent = 0, timer = 0
 function send() { const l = filaments(); if (shelf && l.at > sent) { sent = l.at; shelf.doc(LOADED).set({ text: JSON.stringify(l) }).catch(() => { sent = 0 }) } }
 onChange(() => { clearTimeout(timer); timer = window.setTimeout(send, 800) })
+
+/** So do the package profiles. */
+const OFFERS = 'profiles'
+let sentOffers = 0
+function sendOffers() { const l = profiles(); if (shelf && l.at > sentOffers) { sentOffers = l.at; shelf.doc(OFFERS).set({ text: JSON.stringify(l) }).catch(() => { sentOffers = 0 }) } }
+onProfiles(sendOffers)
 
 const FULL = 'Your library is full. Remove a design you no longer need, then try again.'
 /** Keeps a copy and gives back the name it got, which no other design in the library has. */

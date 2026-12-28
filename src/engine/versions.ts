@@ -6,12 +6,10 @@ import { crown } from './lamp.ts'
 import { join, makePart } from './path.ts'
 import { line } from './printers.ts'
 import { pieces } from './trophy.ts'
+import type { Variant } from './variants.ts'
 
 /** What goes into a design package for Nexify Stitcher. */
 
-/** Nozzles that every printer in the Stitcher can take, and layer heights that suit them. */
-export const LAYERS: [tip: number, lh: number[]][] = [[0.4, [0.2, 0.25, 0.3]], [0.6, [0.3, 0.4, 0.45]], [0.8, [0.4, 0.5, 0.6]]]
-export const SIZES = [0.75, 1, 1.25, 1.5]
 /** A piece made to fit something real keeps its size. */
 export const fixed = (d: Design) => d.glass.on || !!d.candle || !!d.lamp
 export const allowed = (d: Design): Material[] => d.candle?.flame ? FLAME_SAFE : ['PLA', 'PETG', 'TPU']
@@ -39,15 +37,16 @@ export function partsOf(d: Design): [string, Design][] {
     ...(d.glass.on ? [['Container', liner(d)]] as [string, Design][] : []), ...(ring ? [['Seat ring', ring]] as [string, Design][] : []), ...(d.lamp ? [['Crown', crown(d, d.lamp)]] as [string, Design][] : [])]
 }
 
-export interface Wish { layers: [tip: number, lh: number][]; sizes: number[]; materials: Material[] }
 export type Order = Omit<Version, 'steady' | 'floor' | 'block'> & { design: Design }
-export const orders = (d: Design, w: Wish): Order[] => w.sizes.flatMap(k => w.layers.flatMap(([tip, lh]) => {
+/** The files these variants need. Materials share one, since the toolpath is the same. */
+export const orders = (d: Design, list: Omit<Variant, 'key'>[]): Order[] => list.flatMap(({ k, tall, tip, lh }, i) => {
+  const same = list.filter(v => v.tall === tall && v.tip === tip && v.lh === lh); if (same[0] !== list[i]) return []
   const whole = resized(d, k), made = layered(whole, tip, lh)
   return partsOf(made).map(([part, x]) => ({
-    design: x, part, tall: Math.round(whole.shape.height), wide: Math.round(whole.shape.width), tip: x.print.tip, lh: x.print.lh, lw: x.print.lw, materials: w.materials, speed: x.print.speed, extra: x.stitch.extra, apart: x.shape.necks > 1 || x.shape.legs > 1,
-    file: `${part} ${Math.round(whole.shape.height)}mm ${tip} nozzle ${lh} layer.nexify`.toLowerCase().replaceAll(' ', '-'),
+    design: x, part, tall, wide: Math.round(whole.shape.width), tip: x.print.tip, lh: x.print.lh, lw: x.print.lw, materials: same.map(v => v.material), speed: x.print.speed, extra: x.stitch.extra, apart: x.shape.necks > 1 || x.shape.legs > 1,
+    file: `${part} ${tall}mm ${tip} nozzle ${lh} layer.nexify`.toLowerCase().replaceAll(' ', '-'),
   }))
-}))
+})
 
 /** Makes one version. The path is drawn for a printer that changes colour by itself, with its purge tower, which the Stitcher leaves out for the others. Throws where the design cannot be printed at all. */
 export function build({ design: d }: Order): { bytes: Uint8Array; steady: number; floor: number; block: number } {

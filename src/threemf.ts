@@ -1,3 +1,4 @@
+import { plain } from './engine/materials.ts'
 import { strToU8, zipSync } from 'fflate'
 import type { Job } from './engine/gcode.ts'
 import { md5 } from './md5.ts'
@@ -8,7 +9,7 @@ export function threemf({ name, printer: pr, tip, spools: all }: Pick<Job, 'name
   const head = '<?xml version="1.0" encoding="UTF-8"?>\n'
   const spools = stats.grams.map((g, i) => ({ g, ...all[i] })).sort((a, b) => a.at - b.at)
   const filaments = spools.map(({ g, at, type, color, density }) => g > 0
-    ? `    <filament id="${at + 1}" tray_info_idx="${{ PLA: 'GFL99', PETG: 'GFG99', TPU: 'GFU99' }[type]}" type="${type}" color="${color}" used_m="${(g / density / 2.4053).toFixed(2)}" used_g="${g.toFixed(2)}"/>\n` : '').join('')
+    ? `    <filament id="${at + 1}" tray_info_idx="${{ PLA: 'GFL99', Silk: 'GFL99', PETG: 'GFG99', TPU: 'GFU99' }[type]}" type="${plain(type)}" color="${color}" used_m="${(g / density / 2.4053).toFixed(2)}" used_g="${g.toFixed(2)}"/>\n` : '').join('')
   const files = {
     '[Content_Types].xml': head + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n <Default Extension="png" ContentType="image/png"/>\n <Default Extension="gcode" ContentType="text/x.gcode"/>\n</Types>\n',
     '_rels/.rels': head + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n <Relationship Target="/Metadata/plate_1.png" Id="rel-2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>\n</Relationships>\n',

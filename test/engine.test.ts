@@ -1,5 +1,6 @@
 import { cooled } from '../src/engine/bead.ts'
 import { test } from 'node:test'
+import { LOOK_GROUPS, openLook } from '../src/ui/looks.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { MOTIONS, MOTION_GROUPS, RISES, PUFFS, PUFF_GROUPS, SHAPES, SHAPE_GROUPS, type Design, type PatternType, type PrinterId, type Shape, PATTERNS, STITCHES, defaultDesign, presetShape } from '../src/engine/design.ts'
@@ -29,14 +30,8 @@ const machine = (id: PrinterId) => {
   const f = (k: string) => readFileSync(new URL(`../src/machines/${id}.${k}.gcode`, import.meta.url), 'utf8')
   return { start: f('start'), change: f('change'), end: f('end') }
 }
-/** The place in a ring where its overlap ends, and so the ring closes. -1 if it never does. */
-const meets = (pos: Float32Array, a: number, b: number) => {
-  for (let i = a; i < b - (b - a) / 2; i++) {
-    const [x, y, X, Y] = [pos[3 * i], pos[3 * i + 1], pos[3 * i + 3], pos[3 * i + 4]], l = (X - x) ** 2 + (Y - y) ** 2, f = Math.max(0, Math.min(1, ((pos[3 * b] - x) * (X - x) + (pos[3 * b + 1] - y) * (Y - y)) / (l || 1)))
-    if (Math.hypot(x + (X - x) * f - pos[3 * b], y + (Y - y) * f - pos[3 * b + 1]) < 2e-3) return i
-  }
-  return -1
-}
+/** The place in a ring where it closes: its start, if it ends a hair before it. -1 if it never does. */
+const meets = (pos: Float32Array, a: number, b: number) => { const gap = Math.hypot(pos[3 * a] - pos[3 * b], pos[3 * a + 1] - pos[3 * b + 1]); return gap > 0.01 && gap < 0.2 ? a : -1 }
 const small = (f: (d: Design) => void = () => {}) => { const d = defaultDesign(); d.shape.height = 40; f(d); return d }
 
 test('template: conditions, indexes and unknown names', () => {
@@ -151,6 +146,27 @@ test('every printer keeps its normal speed: it belongs to the machine, and small
   assert.equal(fromJSON({ ...toJSON(d), print: { ...d.print, machines: { 'u1.speed': 60 } } }).print.speed, 60)
   assert.equal(cooled(75, 1000), 75); assert.equal(cooled(75, 480), 60); assert.equal(cooled(75, 100), 45); assert.equal(cooled(20, 100), 20)
   assert.ok(makePath(d).stats.speed > 70)
+})
+test('colour rings start and end as full, level lines, and the nozzle never rests on the wall', () => {
+  const nordic = LOOK_GROUPS.flatMap(g => g.items).find(l => l.label === 'Nordic')!, d = openLook(nordic, defaultDesign()); d.shape.height = 60; d.print.printer = 'u1'
+  const path = makePath(d), { pos, meta, flow, layerStart, stats } = path
+  for (let j = 6; j < stats.layers; j++) for (let i = layerStart[j]; i < layerStart[j + 1]; i++) {
+    if (meta[4 * i + 1] === 65535) continue
+    if (j > 6 && meta[4 * i + 2] !== TRAVEL) assert.ok(flow[i] > 0.7, `hungry line in layer ${j}: ${flow[i]}`)
+    if (j > 6) assert.ok(Math.abs(pos[3 * i + 2] - path.layerTop[j]) < 1e-3, `layer ${j} dips`)
+  }
+  const g = makeGcode(d, path, machine('u1')).split(';LAYER:20\n')[1].split(';LAYER:60\n')[0].split('\n'); let long = 0, loaded = true, x = 0, y = 0
+  g.forEach((l, i) => {
+    if (/^G1 E-[2-9]/.test(l)) { long++; assert.match(g[i - 1], /^G1 Z/) } // lifted before the long pull
+    const m = /^G1 X([\d.]+) Y([\d.]+)/.exec(l), e = Number(/ E(-?[\d.]+)/.exec(l)?.[1] ?? 0)
+    if (e < 0) loaded = false; else if (e > 0) { assert.ok(m ? loaded : true, 'prints without reloading'); loaded = true }
+    if (m) { if (!e && Math.hypot(+m[1] - x, +m[2] - y) > 2) assert.ok(!loaded, `drools on the way: ${l}`); x = +m[1]; y = +m[2] }
+  })
+  assert.ok(long > 35, `${long}`)
+})
+test('silk PLA prints hotter and slower, and printers know it as PLA', () => {
+  const d = small(d => { Object.assign(d.print, setup(d.print, 'u1', 'Silk')) }), g = makeGcode(d, makePath(d), machine('u1'))
+  assert.match(g, /filament_type = PLA;PLA;PLA;PLA/); assert.match(g, /M109 S230/); assert.ok(pace(d) * beadArea(d.print.lw, d.print.lh) <= 10 + 1e-6); assert.equal(fromJSON(toJSON(d)).print.material, 'Silk')
 })
 test('thick lines: the plastic asked for never passes the flow limit', () => {
   for (const [tip, wide, flow] of [[0.4, 2, 12], [0.8, 2, 15], [1.2, 3, 8]]) {
@@ -287,12 +303,12 @@ test('no design has a seam: nothing about the wall gives away where a ring start
     ['necks', d => { d.shape.necks = 3; d.pattern.type = 'honeycomb' }], ['loops', d => { d.color.mode = 'solid'; d.print.loops = 3 }],
   ]
   for (const [name, f] of looks) {
-    const d = small(d => { d.print.tower = false; f(d) }), { pos, meta, layerStart, stats } = makePath(d), hidden = new Set(makePart(d).under), lh = d.print.lh, starts: number[] = []
+    const d = small(d => { d.print.tower = false; f(d) }), { pos, meta, layerStart, stats } = makePath(d), lh = d.print.lh, starts: number[] = []
     for (let j = 12; j < stats.layers - 4; j++) for (let i = layerStart[j]; i < layerStart[j + 1]; i++) {
       const fresh = i === layerStart[j] || meta[4 * i - 2] === TRAVEL
       if (fresh) starts.push(Math.round(Math.atan2(pos[3 * i + 1], pos[3 * i]) * 20))
       if (stats.spiral) { // one unbroken climb, no step where a turn ends
-        if (meta[4 * i + 2] === TRAVEL || hidden.has(i)) continue
+        if (meta[4 * i + 2] === TRAVEL) continue
         const rise = pos[3 * i + 5] - pos[3 * i + 2]
         assert.ok(rise > -1e-4 && rise < lh * 0.2, `${name}: climbs ${rise} mm at once`)
         if (fresh && d.print.loops === 1) assert.ok(Math.hypot(pos[3 * i] - pos[3 * i - 3], pos[3 * i + 1] - pos[3 * i - 2]) < Math.PI * d.shape.width * 1.5 / d.stitch.count, `${name}: jumps sideways`)

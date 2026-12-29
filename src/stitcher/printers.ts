@@ -5,13 +5,13 @@ import data from './machines.json' with { type: 'json' }
 
 export type StitchPrinter = Printer & { id: string; group: string; tested: boolean; tips: number[]; /** Strip at the front where the printer draws its own lines, mm. */ front: number; /** For one nozzle size. */ fitted: (tip: number) => { printer: Printer; code: Machine } }
 type Heat = Partial<Record<Material, [number, number, number]>>
-const A1: Heat = { PLA: [220, 65, 12], PETG: [255, 80, 8], TPU: [228, 40, 3] }, P1: Heat = { PLA: [220, 55, 12], PETG: [255, 70, 12], TPU: [228, 40, 3] }, N4: Heat = { PLA: [210, 60, 15], PETG: [240, 70, 9], TPU: [228, 40, 3] }
+const A1: Heat = { PLA: [220, 65, 12], PETG: [255, 80, 8], Silk: [230, 65, 7.5], TPU: [228, 40, 3] }, P1: Heat = { PLA: [220, 55, 12], PETG: [255, 70, 12], Silk: [230, 55, 7.5], TPU: [228, 40, 3] }, N4: Heat = { PLA: [210, 60, 15], PETG: [240, 70, 9], Silk: [230, 60, 7.5], TPU: [228, 40, 3] }
 
 const bambu = (heat: Heat, flush: number, front: number) => ({ group: 'Bambu Lab', multi: true, changeSeconds: 95, flavor: 'bambu' as const, flush, speed: 200, travel: 500, towerBrim: 6, bedType: 'Textured PEI Plate', accel: 3000, heat, front })
 const neptune = { group: 'Elegoo', multi: false, changeSeconds: 180, flavor: 'klipper' as const, flush: 0, speed: 120, travel: 300, towerBrim: 0, bedType: 'High Temp Plate', accel: 2000, heat: N4, front: 4 }
 const LIST: [keyof typeof data.machines, string, boolean, Omit<typeof neptune, 'flavor' | 'heat'> & { flavor: Printer['flavor']; heat: Heat }][] = [
   ['a1', 'Bambu A1', true, bambu(A1, 92, 4)], ['a1m', 'Bambu A1 mini', false, bambu(A1, 92, 4)], ['p1s', 'Bambu P1S', true, bambu(P1, 107, 14)], ['p1p', 'Bambu P1P', false, bambu(P1, 107, 14)], ['x1c', 'Bambu X1 Carbon', false, bambu(P1, 107, 14)],
-  ['u1', 'Snapmaker U1', true, { group: 'Snapmaker', multi: true, changeSeconds: 10, flavor: 'klipper', flush: 0, speed: 200, travel: 500, towerBrim: 6, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 65, 12], PETG: [245, 75, 9], TPU: [228, 40, 3] }, front: 5 }],
+  ['u1', 'Snapmaker U1', true, { group: 'Snapmaker', multi: true, changeSeconds: 10, flavor: 'klipper', flush: 0, speed: 200, travel: 500, towerBrim: 6, bedType: 'Textured PEI Plate', accel: 3000, heat: { PLA: [220, 65, 12], PETG: [245, 75, 9], Silk: [230, 65, 10], TPU: [228, 40, 3] }, front: 5 }],
   ['n4', 'Elegoo Neptune 4', false, neptune], ['n4pro', 'Elegoo Neptune 4 Pro', false, neptune], ['n4plus', 'Elegoo Neptune 4 Plus', false, neptune], ['n4m', 'Elegoo Neptune 4 Max', true, neptune],
 ]
 /** The owner's four printers and close relatives. Sizes, limits and code come from OrcaSlicer (see machines.json and NOTICE.md), heat from the owner's own sliced files where there are any. */
@@ -22,4 +22,4 @@ export const PRINTERS: StitchPrinter[] = LIST.map(([id, name, tested, rest]) => 
 })
 
 /** Safe heat for each filament: lowest, highest. The bed too. */
-export const HEAT: Record<Material, { nozzle: [number, number]; bed: [number, number] }> = { PLA: { nozzle: [190, 240], bed: [40, 70] }, PETG: { nozzle: [220, 270], bed: [60, 90] }, TPU: { nozzle: [200, 250], bed: [25, 60] } }
+export const HEAT: Record<Material, { nozzle: [number, number]; bed: [number, number] }> = { PLA: { nozzle: [190, 240], bed: [40, 70] }, Silk: { nozzle: [210, 245], bed: [40, 70] }, PETG: { nozzle: [220, 270], bed: [60, 90] }, TPU: { nozzle: [200, 250], bed: [25, 60] } }

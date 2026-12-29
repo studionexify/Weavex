@@ -53,7 +53,7 @@ export const STUDIOS: Record<string, { label: string; light: keyof typeof LIGHTS
   night: { label: 'Night lamp', light: 'lit', backdrop: '#24242a', table: 'sweep', paper: 'spot' },
 }
 export const freshLook = (material = 'PLA') => ({
-  finish: (material === 'PETG' ? 'clear' : 'basic') as keyof typeof FINISHES, light: 'studio' as keyof typeof LIGHTS, table: 'sweep' as keyof typeof TABLES, frame: 'square' as keyof typeof FRAMES,
+  finish: (material === 'PETG' ? 'clear' : material === 'Silk' ? 'silk' : 'basic') as keyof typeof FINISHES, light: 'studio' as keyof typeof LIGHTS, table: 'sweep' as keyof typeof TABLES, frame: 'square' as keyof typeof FRAMES,
   size: 2160 as keyof typeof SIZES, backdrop: '#f4f3f1', flaws: 0.5, bright: 1, turn: 0, blur: 0.2, shadow: true,
   studio: 'white', paper: 'sweep' as keyof typeof PAPERS, quality: 'standard' as keyof typeof QUALITY, shots: SHOTS.map(s => ({ ...s })), at: 0,
 })

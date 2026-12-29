@@ -1,3 +1,4 @@
+import { KINDS } from './materials.ts'
 import { type Version, encode } from '../stitcher/pack.ts'
 import { seat } from './candle.ts'
 import { type Design, type Material, FLAME_SAFE } from './design.ts'
@@ -12,7 +13,7 @@ import type { Variant } from './variants.ts'
 
 /** A piece made to fit something real keeps its size. */
 export const fixed = (d: Design) => d.glass.on || !!d.candle || !!d.lamp
-export const allowed = (d: Design): Material[] => d.candle?.flame ? FLAME_SAFE : ['PLA', 'PETG', 'TPU']
+export const allowed = (d: Design): Material[] => d.candle?.flame ? FLAME_SAFE : KINDS
 
 /** The same design k times as big: more stitches, each as big as before. */
 export function resized(d: Design, k: number): Design {

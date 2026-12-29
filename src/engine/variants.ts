@@ -1,3 +1,4 @@
+import { KINDS } from './materials.ts'
 import { clamp } from './clamp.ts'
 import type { Design, Material } from './design.ts'
 import { allowed, fixed } from './versions.ts'
@@ -36,6 +37,6 @@ export function readProfiles(x: any): Profile[] {
   const nums = (v: any, [low, high]: readonly [number, number]) => sorted((Array.isArray(v) ? v : []).filter((n: any) => Number.isFinite(n)).map((n: number) => two(clamp(n, low, high)))).slice(0, 40)
   return (Array.isArray(x) ? x : []).filter(p => typeof p?.name === 'string' && p.name.trim() && p.offer).slice(0, 100).map(({ name, offer: o }): Profile => {
     const unit = o.unit === '%' ? '%' : 'mm'
-    return { name: name.trim().slice(0, 40), offer: { tips: nums(o.tips, [0.1, 1.2]), lhs: nums(o.lhs, LIMITS.lh), sizes: nums(o.sizes, LIMITS[unit]), unit, materials: (['PLA', 'PETG', 'TPU'] as Material[]).filter(m => Array.isArray(o.materials) && o.materials.includes(m)), off: (Array.isArray(o.off) ? o.off : []).filter((k: any) => typeof k === 'string').slice(0, 2000) } }
+    return { name: name.trim().slice(0, 40), offer: { tips: nums(o.tips, [0.1, 1.2]), lhs: nums(o.lhs, LIMITS.lh), sizes: nums(o.sizes, LIMITS[unit]), unit, materials: KINDS.filter(m => Array.isArray(o.materials) && o.materials.includes(m)), off: (Array.isArray(o.off) ? o.off : []).filter((k: any) => typeof k === 'string').slice(0, 2000) } }
   })
 }

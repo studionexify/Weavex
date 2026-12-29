@@ -1,3 +1,4 @@
+import { KINDS } from '../engine/materials.ts'
 import { deflateSync, inflateSync, strFromU8, unzipSync } from 'fflate'
 import type { Material } from '../engine/design.ts'
 import type { Printed } from '../engine/gcode.ts'
@@ -76,7 +77,7 @@ export function readPack(zip: Uint8Array): Pack {
     stitcher: 1, name: text(p.name), colors: p.colors,
     versions: p.versions.map((v: any): Version => {
       if (typeof v?.file !== 'string' || !Array.isArray(v.materials)) throw no
-      const materials = (['PLA', 'PETG', 'TPU'] as Material[]).filter(m => v.materials.includes(m)); if (!materials.length) throw no
+      const materials = KINDS.filter(m => v.materials.includes(m)); if (!materials.length) throw no
       return { file: v.file, part: text(v.part), tall: num(v.tall, 1, 1000), wide: num(v.wide, 1, 1000), tip: num(v.tip, 0.1, 2), lh: num(v.lh, 0.03, 1.6), lw: num(v.lw, 0.1, 4), materials, extra: num(v.extra, 0, 5), steady: num(v.steady, 0.1, 1e12), apart: v.apart === true, floor: num(v.floor, 0, 20000), block: num(v.block, 1, 20000) }
     }),
   }

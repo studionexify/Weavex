@@ -13,7 +13,7 @@ export type BunchForm = 'groups' | 'weave' | 'ripple' | 'whirl' | 'scallop' | 'f
 export type FromType = 'round' | 'heart' | 'drop' | 'leaf' | 'cross' | 'cloud' | 'gear' | 'bean' | 'house'
 export type ColorMode = 'solid' | 'stripes' | 'duet' | 'blend' | 'mosaic' | 'sunset'
 export type PrinterId = 'u1' | 'a1' | 'p1s' | 'n4m'
-export type Material = 'PLA' | 'PETG' | 'TPU'
+export type Material = 'PLA' | 'Silk' | 'PETG' | 'TPU'
 
 export interface Picture { w: number; h: number; data: Uint8Array }
 /** One element on the wall, or a set of the same: where the middle is, mm tall and out (below 0 goes in), stretch across, degrees turned, then how it repeats. */

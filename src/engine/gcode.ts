@@ -1,6 +1,7 @@
 import type { Toolpath } from './path.ts'
 import type { Printer, spool } from './printers.ts'
 import { type Vars, render } from './template.ts'
+import { plain } from './materials.ts'
 import { TRAVEL, beadArea, cooled, flushed } from './bead.ts'
 
 export interface Machine { start: string; change: string; end: string; /** Runs at every layer. */ layer?: string }
@@ -37,7 +38,7 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
   const hi = [Math.min(pr.origin[0] + pr.bed[0] - 3, x1 + cx + 5), Math.min(pr.origin[1] + pr.bed[1] - 3, y1 + cy + 5)]
   const vars: Vars = {
     current: start.at, initial_extruder: start.at, initial_no_support_extruder: start.at, initial_tool: start.at,
-    filament_type: placed.map(s => s.type), nozzle_temperature: placed.map(s => s.nozzle), nozzle_temperature_initial_layer: placed.map(s => s.nozzle),
+    filament_type: placed.map(s => plain(s.type)), nozzle_temperature: placed.map(s => s.nozzle), nozzle_temperature_initial_layer: placed.map(s => s.nozzle),
     bed_temperature: placed.map(s => s.bed), bed_temperature_initial_layer: placed.map(s => s.bed), bed_temperature_initial_layer_single: start.bed,
     nozzle_temperature_range_high: placed.map(hot), flush_temperatures: placed.map(hot), flush_volumetric_speeds: placed.map(s => Math.min(s.flow, s.maxFlow)),
     outer_wall_volumetric_speed: speed * area, nozzle_diameter: tip, curr_bed_type: pr.bedType, chamber_cooling_mode: used.some(s => s.tg <= 50) ? 2 : 1,
@@ -72,7 +73,7 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
   const config = (more: string[] = []) => {
     say('; CONFIG_BLOCK_START')
     say(`; filament_colour = ${placed.map(s => s.color).join(';')}`)
-    say(`; filament_type = ${placed.map(s => s.type).join(';')}`)
+    say(`; filament_type = ${placed.map(s => plain(s.type)).join(';')}`)
     say(`; printer_model = ${pr.flavor === 'bambu' ? pr.name.replace('Bambu', 'Bambu Lab') : pr.name}`)
     say(`; layer_height = ${lh}`)
     more.forEach(say)
@@ -89,11 +90,14 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
   const held = [0, 0, 0, 0] // filament pulled back in each toolhead
   const feed = (mmps: number) => { const f = Math.round(mmps * 60); if (f === F) return ''; F = f; return ` F${f}` }
   const pull = (mm: number) => { if (retracted < mm) { say(`G1 E-${(mm - retracted).toFixed(2)}${feed(30)}`); retracted = mm } }
-  /** Lets go of the wall as a slicer does: back over the line just printed while the filament is pulled in, so whatever still oozes stays on the piece and no hair is drawn across the gap. */
+  /** Lets go of the wall as a slicer does: along the line just printed while the filament is pulled in, so whatever still oozes stays on the piece and no hair is drawn across the gap. */
   const wipe = (i: number, mm: number) => {
-    const more = pr.retract - retracted; let left = WIPE; const back: number[][] = []
-    for (let q = i; left > 1e-3 && !Number.isNaN(X) && q > 0 && meta[4 * q - 2] !== TRAVEL; q--) {
-      const ax = pos[3 * q], ay = pos[3 * q + 1], az = pos[3 * q + 2], dx = pos[3 * q - 3] - ax, dy = pos[3 * q - 2] - ay, dz = pos[3 * q - 1] - az, l = Math.hypot(dx, dy); if (l < 1e-4) continue
+    const more = pr.retract - retracted; let left = WIPE, start = i; const back: number[][] = []
+    while (start > 0 && meta[4 * start - 2] !== TRAVEL) start--
+    // a closed ring wipes on over its own start, which smooths the seam, and any other line goes back the way it came
+    const on = i - start > 8 && Math.hypot(pos[3 * i] - pos[3 * start], pos[3 * i + 1] - pos[3 * start + 1]) < lw ? 1 : -1
+    for (let q = on > 0 ? start : i; left > 1e-3 && !Number.isNaN(X) && (on > 0 ? q < i : q > start); q += on) {
+      const n = q + on, ax = pos[3 * q], ay = pos[3 * q + 1], az = pos[3 * q + 2], dx = pos[3 * n] - ax, dy = pos[3 * n + 1] - ay, dz = pos[3 * n + 2] - az, l = Math.hypot(dx, dy); if (l < 1e-4) continue
       const k = Math.min(1, left / l); back.push([ax + dx * k + cx, ay + dy * k + cy, az + dz * k, l * k]); left -= l * k
     }
     const gone = WIPE - left
@@ -103,7 +107,8 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
   // between necks or legs (apart) every move from wall to wall crosses open air
   const go = (i: number, x: number, y: number, z: number, wall: boolean) => {
     // rise above everything printed so far, cross, then come down
-    const near = Math.hypot(x - X, y - Y) < (wall && !apart ? 6 : 1.2) && Math.abs(z - Z) < (wall ? 1 : 0.5)
+    // the tower may stand close by, but the way over to the piece is open air too
+    const near = !(i && meta[4 * i - 3] === 65535 && meta[4 * i + 1] !== 65535) && Math.hypot(x - X, y - Y) < (wall && !apart ? 6 : 1.2) && Math.abs(z - Z) < (wall ? 1 : 0.5)
     if (!near) {
       if (i) wipe(i - 1, pr.retract)
       const up = Math.min(pr.bed[2], Math.max(top, z) + 0.4)
@@ -126,7 +131,9 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
     else if (heads) say(`SET_PRINT_STATS_INFO TOTAL_LAYER=${stats.layers} CURRENT_LAYER=${j + 1}`)
     if (layerSlot[j] !== slot) {
       const next = layerSlot[j]
-      wipe(layerStart[j] - 1, pr.toolRetract); held[slot] = retracted
+      wipe(layerStart[j] - 1, pr.retract)
+      say(`G1 Z${Math.min(pr.bed[2], top + 1).toFixed(3)}${feed(15)}`); pull(pr.toolRetract) // the long pull takes a moment, so clear of the wall or it leaves a dot
+      held[slot] = retracted
       Object.assign(vars, flush(slot, next), { previous_extruder: spools[slot].at, next_extruder: spools[next].at, current: spools[next].at, old_filament_temp: spools[slot].nozzle, new_filament_temp: spools[next].nozzle, max_layer_z: top, layer_z: path.layerTop[j], layer_num: j, toolchange_count: ++swaps })
       say(render(tpl.change, vars)); say('G90'); say('M83'); say('G92 E0')
       if (heads) { retracted = held[next] } else retracted = pr.toolRetract
@@ -170,13 +177,13 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
     say(`; estimated printing time (normal mode) = ${clock}`)
     config(Object.entries({
       filament_density: each(s => s.density), filament_diameter: four(1.75), filament_flow_ratio: four(1), filament_is_support: four(0), filament_colour_mode: four(0), filament_multi_colors: placed.map(s => s.color).join(';'),
-      filament_max_volumetric_speed: each(s => Math.min(s.flow, s.maxFlow)), filament_retract_length_toolchange: four(pr.toolRetract), filament_settings_id: placed.map(s => `"Generic ${s.type}"`).join(';'), filament_vendor: four('Generic').join(';'), filament_volume_type: 'standard',
+      filament_max_volumetric_speed: each(s => Math.min(s.flow, s.maxFlow)), filament_retract_length_toolchange: four(pr.toolRetract), filament_settings_id: placed.map(s => `"Generic ${plain(s.type)}"`).join(';'), filament_vendor: four('Generic').join(';'), filament_volume_type: 'standard',
       line_width: lw, nozzle_diameter: four(tip), nozzle_temperature: each(s => s.nozzle), chamber_temperature: four(0), outer_wall_speed: speed.toFixed(1), outer_wall_acceleration: pr.accel, print_sequence: 'by layer', printer_settings_id: `${pr.name} (${tip} nozzle)`, process_flow_support: 'standard,high_flow',
       first_layer_bed_temperature: start.bed, first_layer_temperature: start.nozzle, first_layer_height: path.layerTop[0].toFixed(3),
     }).map(([k, v]) => `; ${k} = ${v}`))
   }
   function fan(j: number) {
     say(`M106 S${Math.round(spools[slot].fan * (j >= 2 ? 1 : 0.5))}`)
-    if (pr.flavor === 'klipper' && (spools[slot].type === 'PLA' || used.length > 1)) say(`M106 P2 S${spools[slot].type === 'PLA' ? 178 : 0}`) // the side fan, as the slicers set it
+    if (pr.flavor === 'klipper' && (plain(spools[slot].type) === 'PLA' || used.length > 1)) say(`M106 P2 S${plain(spools[slot].type) === 'PLA' ? 178 : 0}`) // the side fan, as the slicers set it
   }
 }

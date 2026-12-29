@@ -222,7 +222,7 @@ export const logoSpot = ({ shape, print }: Pick<Design, 'shape' | 'print'>) => p
 /** Everything about a path that is known before its lines are added up. */
 type Facts = Pick<Stats, 'changes' | 'flush' | 'spiral' | 'box' | 'reach' | 'top' | 'thinnest' | 'lean' | 'needs' | 'logo' | 'widen'> &
   { tower: boolean; slots: number; L: number; floor: number; block: number; minPitch: number; lift: number; steady: number; where: number; eased: number | null; glass: { width: number; at: number } | null }
-export interface Part { /** Points where a line lies under another end of itself, not worth drawing. */ under: number[]; from: number; to: number; pos: Float32Array; meta: Uint16Array; flow: Float32Array; layerStart: Uint32Array; layerTop: Float32Array; layerSlot: Uint8Array; skip: number; sums: Sums; /** Its first and last point. */ ends: Pick<Toolpath, 'pos' | 'meta' | 'flow'>; facts: Facts }
+export interface Part { from: number; to: number; pos: Float32Array; meta: Uint16Array; flow: Float32Array; layerStart: Uint32Array; layerTop: Float32Array; layerSlot: Uint8Array; skip: number; sums: Sums; /** Its first and last point. */ ends: Pick<Toolpath, 'pos' | 'meta' | 'flow'>; facts: Facts }
 
 export const makePath = (d: Design): Toolpath => join(d, [makePart(d)])
 
@@ -299,8 +299,9 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
     if (j + 1 < L && cuts(j + 1)) more[j] = 1 + Math.floor(hash(j, 3, 7) * (P.loops > 1 && slots[j + 1] === slots[j] && !(tower && j < last) ? Math.max(1, 4 / ((TAU * profile(S, layers.at(t))) / N)) : 0.06 * N))
     begin[j + 1] = begin[j] + more[j] / N + shifts[j] + lean(row, mid(j), fine) - lean(row, t, fine)
   }
-  // Rings close in a groove, where one stitch ends and the next begins, in another groove on every layer: the start fades in low, and the end fades out over it.
-  const LAP = 4, hidden: number[] = []
+  // Rings close in a groove, where one stitch ends and the next begins, in another groove on every layer. Both ends are full lines that meet edge to edge, this many mm apart, as in the owner's sliced files.
+  // Ends that thin out over each other do not print: the nozzle squeezes out a blob where it lands low, and the thin stretch after it stays hungry.
+  const GAP = 0.15 * P.tip
   // a line pushed out beyond this from one layer to the next has nothing under it
   const hold = 0.65 * lw, slowly = (size: number) => clamp(size / (0.4 * lw), 5, (L - floor) / 3)
   // where stitches stand in straight columns, each one may only grow and shrink as fast as the layer below can carry it
@@ -366,8 +367,6 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       }
       /** How far the wall turns inwards between two places, in radians. */
       const bend = (s0: number, s1: number) => { const a = corner(s0), b = corner(s1); return Math.atan2(nx[b] * ny[a] - nx[a] * ny[b], nx[a] * nx[b] + ny[a] * ny[b]) }
-      /** Plastic and height at q turns into a ring that overlaps its start by `over` turns. */
-      const fade = (q: number, over: number) => (q < over ? Math.max(0.1, q / over) : q > 1 ? Math.max(0.03, 1 - (q - 1) / over) : 1), dip = (q: number, over: number) => high * (up.any ? 0.3 : 0.85) * clamp(1 - q / over, 0, 1)
       const on = j % every === 0, second = turns && !on, other = turns ? second : row % 2 === 1, extra = other ? T.moire : 0
       const fork = forkIn(row), fine = cordsAt(T, (T.count + extra) / loops.length), N = fine / fork.fewer, pitch = girth / N
       const cols = loops.length > 1 ? T.count : fine, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine
@@ -378,10 +377,10 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       /** Place around, before combing, after y stitches of this ring. */
       const place0 = (y: number) => spiral ? from0 + y / N + (slip < 0 ? y / steps : smooth(slip, slip + ease, y)) * shifts[j] + lerp(0, leaning, y / steps) : shift + (first + y) / N
       const time = (y: number) => spiral ? lerp(under, t, y / steps) : t, comb = (raw: number, t0 = t) => raw + combed(raw, t0)
-      const r0 = comb(place0(0), under), over = spiral ? LAP / girth : pitch > 2 * LAP ? LAP / girth : Math.ceil(LAP / pitch) / N, base0 = skip > 1 ? z1 - high : z0
+      const r0 = comb(place0(0), under), last = 1 - GAP / girth, base0 = skip > 1 ? z1 - high : z0
       const ring = (off: number, z: number, flow: number) => {
-        const n = Math.max(120, m), tail = j ? LAP / girth : 0
-        for (let i = 0; i <= Math.ceil(n * (1 + tail)); i++) { const q = i / n, s = q + hash(j, 3, 7 + k), [x, y] = at(s, off, 0); p.add(x, y, tail ? z - dip(q, tail) : z, placeAround(k, s, loops.length), V, slot, 0, tail ? flow * fade(q, tail) : flow) }
+        const n = Math.max(120, m)
+        for (let i = 0; i <= n; i++) { const s = Math.min(i / n, last) + hash(j, 3, 7 + k), [x, y] = at(s, off, 0); p.add(x, y, z, placeAround(k, s, loops.length), V, slot, 0, flow) }
         p.travel()
       }
       /** A plain ring further in. Corners too tight for it fold over themselves, so those points are left out. */
@@ -399,9 +398,9 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         }
         if (keep.length < 30) return
         const all = keep.length / 3, turn = spiral ? comb(place0(steps)) - r0 : 1
-        for (let c = 0; c <= Math.round(all * (spiral ? turn : 1 + over)); c++) {
-          const i = 3 * (c % all), q = c / all / turn, [h, more] = level(keep[i + 2], uncomb(keep[i + 2]), spiral ? Math.min(1, q) : 1)
-          p.add(keep[i], keep[i + 1], (spiral ? base0 + high * Math.min(1, q) : z1 - dip(q, over)) + h, placeAround(k, keep[i + 2], loops.length), V, slot, 0, more * (spiral ? 1 : fade(q, over)))
+        for (let c = 0; c <= Math.round(all * turn); c++) {
+          const i = 3 * (c % all), b = 3 * ((c + all - 1) % all), f = !spiral && c === all ? clamp(1 - GAP / (Math.hypot(keep[i] - keep[b], keep[i + 1] - keep[b + 1]) || 1), 0, 1) : 1, q = c / all / turn, [h, more] = level(keep[i + 2], uncomb(keep[i + 2]), spiral ? Math.min(1, q) : 1)
+          p.add(lerp(keep[b], keep[i], f), lerp(keep[b + 1], keep[i + 1], f), (spiral ? base0 + high * Math.min(1, q) : z1) + h, placeAround(k, keep[i + 2], loops.length), V, slot, 0, more)
         }
         p.travel()
       }
@@ -429,7 +428,6 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       for (let i = P.loops - 1; i >= 1; i--) inner(i * lw * 0.92)
       // narrow at the split, so the pattern runs straight on from the body, then wider
       const apart = Math.min(S.necks > 1 ? Math.abs(here - S.neckAt) * S.height : Infinity, S.legs > 1 ? Math.abs(here - S.legAt) * S.height : Infinity), meltWide = 0.22 * clamp(apart / 25, 0.03, 1)
-      const last = 1 + over
       // where stitches stand so close that their lines would overlap, the lines get thinner, or the plastic piles up
       const crowded = type !== 'line' && pitch < (loopy ? 6 : 4 * legs) * lw, slimmer: number[] = []
       // a loop shorter than a few lines has no room for a hole, so it opens up as it grows
@@ -496,17 +494,15 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         const path = shape === unit ? whole : straight ? bare : follow(shape)
         for (const [x, y] of path) {
           const q = (c + x) / (spiral ? steps : N), raw = place0(c + x), s = comb(raw, time(c + x)), w = second && !both && !merged ? push : push * y
-          const edge = !spiral && (q < over || q > 1)
           rise = spiral ? q : 1
           const off = second && !both && !merged ? Math.min(w * most, ledge) : w * most, [px, py] = at(s, off, off * slant)
-          const [h, more] = level(s, raw, rise), z = (spiral ? base0 + high * q : edge ? z1 - dip(q, over) : z1) + h
+          const [h, more] = level(s, raw, rise), z = (spiral ? base0 + high * q : z1) + h
           // a spiral thins out bit by bit on its way round
           if (spiral) p.scale = plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, q))
-          p.add(px, py, z, placeAround(k, s, loops.length), V, seen, w * deep, Math.max(0.03, (spiral && wall === 0 ? q : 1) * (1 + T.extra * w) * more * share * (edge ? fade(q, over) : 1)))
+          p.add(px, py, z, placeAround(k, s, loops.length), V, seen, w * deep, Math.max(0.03, (spiral && wall === 0 ? q : 1) * (1 + T.extra * w) * more * share))
           if (spiral) continue
           const n = p.n - 1
-          if (q > 0 && q <= over + 1e-6) hidden.push(n - 1)
-          // the ring closes exactly on its own start, even in the middle of a wide stitch
+          // the ring closes right on its own start
           if (q >= last - 1e-6) {
             const f = clamp((last - prior) / (q - prior || 1), 0, 1)
             for (let i = 0; i < 3; i++) p.pos[3 * n + i] = lerp(p.pos[3 * n - 3 + i], p.pos[3 * n + i], f)
@@ -516,12 +512,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
           prior = q
         }
       }
-      if (spiral && j + 1 < L && cuts(j + 1)) { // the line runs on a little, low and ever thinner, and the next one starts on top of that
-        rise = 1
-        const end = comb(place0(steps))
-        for (let i = 0; i <= 4; i++) { const s = end + (over * i) / 4, [x, y] = at(s, 0, 0); if (i) hidden.push(p.n - 1); p.add(x, y, base0 + high * (i ? 0.5 : 1) + level(s, uncomb(s))[0], placeAround(0, s, 1), V, slot, 0, Math.max(0.03, 0.5 - i / 8)) }
-        p.travel() // here, not on the next layer: that may be in another share
-      }
+      if (spiral && j + 1 < L && cuts(j + 1)) p.travel() // the next turn starts right here, not on the next layer: that may be in another share
       if (!spiral) p.travel()
       else if (j === L - 1) {
         // last turn of a spiral: go round once more, thinning out, to leave a level rim
@@ -537,7 +528,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
 
   const pos = p.pos.slice(0, 3 * p.n), meta = p.meta.slice(0, 4 * p.n), flow = p.flow.slice(0, p.n), { most, steady } = climbs[0].rise
   return {
-    under: hidden, from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
+    from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
     ends: { pos: Float32Array.of(...pos.slice(0, 3), ...pos.slice(-3)), meta: Uint16Array.of(...meta.slice(0, 4), ...meta.slice(-4)), flow: Float32Array.of(...flow.slice(0, 1), ...flow.slice(-1)) },
     facts: {
       changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, floor, block, minPitch, lift: most, steady: steady(1), logo: logo.fits && !d.shape.win?.flip && !S.open ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),
@@ -630,7 +621,7 @@ function judge(d: Design, m: Facts, { seconds, drawn, slow, aside, primed, grams
   if (m.changes && !printer.multi && m.changes > 12) stop(`${m.changes} colour changes by hand is too many for the ${printer.name}. Use one colour or a few wide stripes.`, true)
   else if (m.changes && !printer.multi) care(`The ${printer.name} will pause ${m.changes === 1 ? 'once' : `${m.changes} times`} for you to swap the filament.`)
   if (m.slots > printer.slots && printer.multi) stop(`The ${printer.name} holds ${printer.slots} colours.`, true)
-  if (types.has('PLA') && types.has('PETG')) care('PLA and PETG hardly stick to each other, so the piece can split where they meet. Use one type for all colours.')
+  if ((types.has('PLA') || types.has('Silk')) && types.has('PETG')) care('PLA and PETG hardly stick to each other, so the piece can split where they meet. Use one type for all colours.')
   if (types.has('TPU') && printer.flavor === 'bambu' && m.changes) care('Ordinary TPU is too soft for the AMS to feed. Use one made for the AMS.')
   if (m.changes > 40 && printer.changeSeconds > 60) care(`${m.changes} colour changes add about ${Math.round((m.changes * printer.changeSeconds) / 3600)} hours here. The Snapmaker U1 is much faster at this.`)
   if (!m.logo && !S.win?.flip && !S.open) stop(`The foot is too small for the Nexify logo, which is at least ${LOGO_MIN} mm wide. Make the piece about ${Math.ceil(S.width * m.widen * 1.03)} mm wide.`)
@@ -701,7 +692,7 @@ function solidPart(d: Design, share: number, shares: number): Part {
   p.travel()
   const pos = p.pos.slice(0, 3 * p.n), meta = p.meta.slice(0, 4 * p.n), flow = p.flow.slice(0, p.n)
   return {
-    under: [], from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip: 1, sums: tally(d, pos, meta, flow),
+    from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip: 1, sums: tally(d, pos, meta, flow),
     ends: { pos: Float32Array.of(...pos.slice(0, 3), ...pos.slice(-3)), meta: Uint16Array.of(...meta.slice(0, 4), ...meta.slice(-4)), flow: Float32Array.of(...flow.slice(0, 1), ...flow.slice(-1)) },
     facts: {
       changes: 0, flush: 0, tower: false, slots: 1, spiral: false, box, reach: Math.max(-box[0], -box[1], box[2], box[3]), top: H, L, floor: L, block: 1, minPitch: Infinity, lift: 0, steady: 1e9,

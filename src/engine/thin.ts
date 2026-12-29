@@ -1,5 +1,5 @@
 import type { Design } from './design.ts'
-import { type Part, type Toolpath, TRAVEL, stats } from './path.ts'
+import { type Part, type Toolpath, stats } from './path.ts'
 
 /** A path to look at, never to print: points that no eye could miss are left out. */
 export type Shown = Omit<Toolpath, 'flow'> & { floor: number; block: number }
@@ -33,8 +33,7 @@ export function slim(P: Float32Array, M: Uint16Array, n: number, starts: Uint32A
   while (j <= to) layerStart[j++] = k
   return { pos: pos.slice(0, 3 * k), meta: meta.slice(0, 4 * k), layerStart, count: k }
 }
-export function thin({ pos, meta: M, flow, under, ...part }: Part, tol: number): Piece {
-  const meta = M.slice(); for (const i of under) meta[4 * i + 2] = TRAVEL
+export function thin({ pos, meta, flow, ...part }: Part, tol: number): Piece {
   const { count: _, ...lines } = slim(pos, meta, flow.length, part.layerStart, part.from, part.to, tol, i => Math.abs(meta[4 * i] - meta[4 * i - 4]) > 32767)
   return { ...part, ...lines }
 }

@@ -4,7 +4,7 @@ import { type Shown, slim } from './thin.ts'
 
 export type Lines = Pick<Shown, 'pos' | 'meta' | 'layerStart' | 'count'>
 /** How far a loop of soft plastic hangs before it is hard. PLA sets fastest. */
-const SOFT: Record<Material, number> = { PLA: 1, PETG: 1.3, TPU: 1.5 }
+const SOFT: Record<Material, number> = { PLA: 1, Silk: 1, PETG: 1.3, TPU: 1.5 }
 /** Where a stitch comes back to the wall the nozzle presses it onto the layer below, and the wall itself always rests on something. */
 const HELD = 0.22 * 65535
 /** Width and height of the bead at a point, as shares of the usual, in one number. */

@@ -18,10 +18,9 @@ import { commit, patch, inFilaments, load, spoolsOf, useLoaded } from '../store.
 import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
 import { Choice, Gallery, Icon, Layers, More, moved, Pages, Pick, MotionArt, PartArt, PuffArt, ShapeArt, Slider, StitchArt, Tabs, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
 import { LOOK_GROUPS, about, openLook, strong } from './looks.ts'
-import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
+import { FILL, pieces, room } from '../engine/trophy.ts'
 import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
 import { HOLDERS, type HolderId, MOUNTS, lampFit } from '../engine/lamp.ts'
-import { saveDxf } from '../export.ts'
 import { extremePiece, testPiece } from '../engine/testpiece.ts'
 import { ShapeGraph } from './graph.tsx'
 import { useLink } from '../link.ts'
@@ -82,7 +81,7 @@ export const onShape = (d: Design, id: string): Design => {
 /** The glass or candle a candle holder form is made for first. */
 export const insertFor = (preset: string): Insert => (preset === 'candlestick' ? 'taper' : ['tealight', 'cluster'].includes(preset) ? 'tealight' : ['storm', 'hurricane', 'sleeve'].includes(preset) ? 'pillar' : 'votive')
 
-export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown' | 'test' | 'extreme'
+export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown' | 'test' | 'extreme' | 'plaque'
 type Save = (kind: 'gcode' | '3mf', part?: SavePart) => void
 const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
 function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | null; busy: boolean; onSave: Save }) {
@@ -175,7 +174,7 @@ function TrophyPart({ part, d, busy, onSave }: { part: 'plaque' | 'top'; d: Desi
       <Slider label="Plaque position, up" value={t.at} min={0.05} max={0.9} step={0.01} unit="%" scale={100} onChange={at => set({ at }, 'a')} />
       <Slider label="Plaque position, around" value={t.turn} min={-180} max={180} step={1} unit="°" home={0} onChange={turn => set({ turn }, 't')} />
       <Choice label="Plaque face" value={t.flat ? 'flat' : 'curve'} options={[{ id: 'flat', label: 'Flat' }, { id: 'curve', label: 'Follows the curve' }]} onPick={v => set({ flat: v === 'flat' })} />
-      <button className="soft" onClick={() => saveDxf(d, plaqueDxf(t))}><Icon name="save" />Save plaque drawing (DXF)</button>
+      <button className="soft" disabled={busy} onClick={() => onSave('gcode', 'plaque')}><Icon name="save" />Save plaque drawing (DXF)</button>
     </>}
   </>
   return <>

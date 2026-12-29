@@ -1,7 +1,7 @@
 // The wall engine that is being proven on test prints: one connected line for each layer, with every stop hidden on the loop inside. Only designs marked `trial` use it.
 // shortcut: a second copy of makePart, until a test print comes out the best. Then it takes the place of the one in path.ts, and this file goes.
 import { type Design, clamp, hash, lerp, smooth, takesTurns } from './design.ts'
-import { outlines, placeAround, plain, profile } from './shape.ts'
+import { outlines, placeAround, plain } from './shape.ts'
 import { plan } from './support.ts'
 import { hugged, isRaised, outness } from './relief.ts'
 import { mended, patternAt } from './pattern.ts'
@@ -124,16 +124,70 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
   const forkIn = (row: number) => forkAt(T, Math.min(1, ((row + 0.5) * tall) / L))
   // Where a spiral has to stop: at a new colour, to print the tower, and for a third loop. A second loop needs no stop: the line folds inwards, goes round the other way and folds out again.
   const stops = (j: number) => P.loops > 2 || slots[j] !== slots[j - 1] || (!!tower && j <= last)
-  // it runs on for a few stitches before a stop or a fold, so they never line up
   const cuts = (j: number) => P.loops > 1 || stops(j)
+  /** How well place s hides a join, 0..1: best is the groove between two stitches that reach out, or else the side of a raised form. */
+  const hides = (j: number, s: number, N: number, k = 0, of = 1) => {
+    const t = mid(j), row = Math.floor(j / tall), band = bandAt(j), cols = of > 1 ? T.count : N
+    const stitch = (s: number) => {
+      const u = placeAround(k, frac(s), of), v = patternAt(pattern, u, t, Math.floor(u * cols + 1e-6), row, cols, rows, aspect)
+      return (turns && j % every ? 1 - v : v) * bunchAt(T, u, t) * (T.tie ? 1 - T.tie * (0.5 - 0.5 * waveAt(T, u, t)) : 1) * plain(S, frac(s) * TAU, t)
+    }
+    const v = !tinted && (band?.type ?? T.type) !== 'line' && T.out * (band?.size ?? 1) > 0 ? Math.min(stitch(s - 0.5 / N), stitch(s + 0.5 / N)) : 0
+    return puffs && single ? Math.max(v, Math.min(0.9, 4 * Math.abs(outness(S, frac(s) * TAU + 0.06, t) - outness(S, frac(s) * TAU - 0.06, t)))) : v
+  }
+  const seats = new Map<string, number>()
+  /** Where the stitches of a layer hide the join of a ring best, in turns, or -1 on a plain layer. The same whichever share asks. */
+  const ownSeat = (j: number, k: number, of: number) => {
+    const key = `${j} ${k} ${of}`; let seat = seats.get(key)
+    if (seat === undefined) {
+      const row = Math.floor(j / tall), second = turns && j % every !== 0, other = turns ? second : row % 2 === 1, fine = cordsAt(T, (T.count + (other ? T.moire : 0)) / of), N = fine / forkIn(row).fewer
+      const shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, mid(j)) + (other ? 1 : -1) * T.cross * mid(j)) / fine
+      const all = Array.from({ length: N }, (_, c) => hides(j, shift + c / N, N, k, of)), best = Math.max(...all), good = all.flatMap((v, c) => v >= 0.9 * best ? [c] : [])
+      seats.set(key, seat = best < 0.2 ? -1 : frac(shift + good[Math.floor(hash(j, 3, 7 + k) * good.length)] / N))
+    }
+    return seat
+  }
+  /** A plain layer takes the place of the nearest one with stitches, so its join runs straight on from the design. */
+  const seatAt = (j: number, k: number, of: number) => {
+    for (let i = 0; i < L; i++) for (const n of [j + i, j - i]) if (n >= floor && n < L) { const s = ownSeat(n, k, of); if (s >= 0) return s }
+    return -1
+  }
   /** Each turn of a spiral: where it starts, how many stitches more than one turn it takes, and how far its columns must shift to stand right for its row. */
   const begin = new Float64Array(L + 1), more = new Uint16Array(L), shifts = new Float64Array(L)
-  if (spiral) for (let j = floor; j < L; j++) {
-    const row = Math.floor(j / tall), fine = cordsAt(T, T.count), N = fine / forkIn(row).fewer, t = mid(j - 1), off = frac(row * T.drift) / N + lean(row, t, fine)
-    if (j === floor) begin[j] = off
-    const d = (off - begin[j]) * N; shifts[j] = (d - (tall > 1 ? Math.floor(d + 1e-3) : Math.ceil(d - 0.5))) / N
-    if (j + 1 < L && cuts(j + 1)) more[j] = 1 + Math.floor(hash(j, 3, 7) * (P.loops > 1 && slots[j + 1] === slots[j] && !(tower && j < last) ? Math.max(1, 4 / ((TAU * profile(S, layers.at(t))) / N)) : 0.06 * N))
-    begin[j + 1] = begin[j] + more[j] / N + shifts[j] + lean(row, mid(j), fine) - lean(row, t, fine)
+  const columns = (j: number) => cordsAt(T, T.count) / forkIn(Math.floor(j / tall)).fewer
+  /** Whether a layer has no stitch at all. Its columns need not stand right, so there the join of a spiral goes straight up. */
+  const bare = Uint8Array.from({ length: spiral && skip === 1 && P.loops + changes > 1 ? L : 0 }, (_, j) => {
+    const t = mid(j), row = Math.floor(j / tall), band = bandAt(j), N = columns(j)
+    if (j < floor || tinted) return 0
+    if (T.out * (band?.size ?? 1) === 0) return 1
+    for (let c = 0; c < 4 * N; c++) if (patternAt(pattern, c / 4 / N, t, Math.floor(c / 4), row, N, rows, aspect) > 0) return 0
+    return 1
+  })
+  const wind = (start: number, move: (j: number) => number) => {
+    for (let j = floor; j < L; j++) {
+      const row = Math.floor(j / tall), fine = cordsAt(T, T.count), N = columns(j), t = mid(j - 1), off = frac(row * T.drift) / N + lean(row, t, fine)
+      if (j === floor) begin[j] = off + start / N
+      const d = (off - begin[j]) * N; shifts[j] = bare[j] ? 0 : (d - (tall > 1 ? Math.floor(d + 1e-3) : Math.ceil(d - 0.5))) / N
+      more[j] = j + 1 < L && cuts(j + 1) ? move(j) : 0
+      begin[j + 1] = begin[j] + more[j] / N + shifts[j] + lean(row, mid(j), fine) - lean(row, t, fine)
+    }
+  }
+  if (spiral) {
+    wind(0, () => 0)
+    if (skip === 1 && P.loops + changes > 1) {
+      // A turn may only run on by a few stitches, or it gets thin. So look at the whole wall from the rim down, and find the way round it that meets the most stitches.
+      const straight = begin.slice(), way: Uint8Array[] = []; let next = new Float64Array(0)
+      for (let j = L - 1; j >= floor; j--) {
+        const N = columns(j), most = j + 1 < L && cuts(j + 1) ? Math.max(1, Math.round(0.06 * N)) : 0, now = new Float64Array(N), step = way[j] = new Uint8Array(N), M = next.length
+        for (let c = 0; c < N; c++) {
+          const hidden = cuts(j) ? hides(j, straight[j] + c / N, N) : 0, cost = hidden > 0.3 ? 0.01 : 0.3; let best = -Infinity // on a plain wall a join that wanders shows more than one that goes straight up
+          for (let m = 0; m <= most; m++) { const v = (M ? next[Math.round(((c + m) * M) / N) % M] : 0) - cost * m; if (v > best) { best = v; step[c] = m } }
+          now[c] = best + hidden
+        }
+        next = now
+      }
+      wind(next.indexOf(Math.max(...next)), j => { const N = columns(j); return way[j][((Math.round((begin[j] - straight[j]) * N) % N) + N) % N] })
+    }
   }
   // Rings close in a groove, where one stitch ends and the next begins, in another groove on every layer. Both ends are full lines that meet edge to edge, this many mm apart, as in the owner's sliced files.
   // Ends that thin out over each other do not print: the nozzle squeezes out a blob where it lands low, and the thin stretch after it stays hungry.
@@ -215,7 +269,9 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
       const on = j % every === 0, second = turns && !on, other = turns ? second : row % 2 === 1, extra = other ? T.moire : 0
       const fork = forkIn(row), fine = cordsAt(T, (T.count + extra) / loops.length), N = fine / fork.fewer, pitch = girth / N
       const cols = loops.length > 1 ? T.count : fine, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine
-      const first = Math.floor(hash(j, 3, 7 + k) * N), steps = N + more[j], lap = spiral ? N / steps : 1, from0 = begin[j], base = spiral ? Math.round((from0 + shifts[j] - frac(row * T.drift) / N - lean(row, under, fine)) * N) : first
+      const seat = spiral || skip > 1 ? -1 : seatAt(j, k, loops.length), c0 = frac(seat - shift) * N
+      // a plain layer has no columns to keep to, so its join stands exactly in line with the others
+      const first = seat < 0 ? Math.floor(hash(j, 3, 7 + k) * N) : ownSeat(j, k, loops.length) < 0 ? c0 : Math.round(c0) % N, steps = N + more[j], lap = spiral ? N / steps : 1, from0 = begin[j], base = spiral ? Math.round((from0 + shifts[j] - frac(row * T.drift) / N - lean(row, under, fine)) * N) : first
       const leaning = spiral ? lean(row, t, fine) - lean(row, under, fine) : 0
       // Rows a single layer high shift bit by bit all the way round. Taller ones do it over a few stitches, each a little wider so that none stands out, somewhere else in every row.
       const ease = Math.min(12, steps / 3), slip = tall > 1 && shifts[j] * N > 0.01 ? hash(row, 5, 11) * (steps - ease) : -1
@@ -236,7 +292,7 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
       /** The last line laid turns into one leg of the fold. */
       const leg = () => { p.flow[p.n - 1] *= LEG }
       const ring = (off: number, z: number, flow: number) => {
-        const n = Math.max(120, m), from = hash(j, 3, 7 + k), hide = off === 0 && loopsIn(o, 1), end = hide ? 1 : last
+        const seat = spiral ? begin[floor] : seatAt(floor, k, loops.length), n = Math.max(120, m), from = off || seat < 0 ? hash(j, 3, 7 + k) : seat, hide = off === 0 && loopsIn(o, 1), end = hide ? 1 : last
         if (hide) loop(1, from + fold, from + fold, z, 1, LEG)
         for (let i = 0; i <= n; i++) { const s = Math.min(i / n, end) + from, [x, y] = at(s, off, 0); p.add(x, y, z, placeAround(k, s, loops.length), V, slot, 0, flow) }
         if (hide) { leg(); loop(1, from - fold, from - fold - tail, z, 1, 0.05) } // the floor fills this place, so the nozzle only runs dry here
@@ -311,7 +367,7 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
       const lower = !straightUp && !turns && !tinted && type !== 'line' && skip === 1 && row * tall > floor ? row * tall - 1 : 0, below = lower ? (bandAt(lower)?.size ?? 1) / (band?.size || 1) : 0
       let prior = 0 // how far round the last point was
       stitching: for (let c = 0; c < (spiral ? steps : N * last + 1); c++) {
-        const col = (((base + c) % N) + N) % N, t0 = time(c + 0.5), look = straightUp ? t : t0, raw = place0(c + 0.5), centred = comb(raw, t0), su = frac(centred)
+        const col = Math.floor(((base + c) % N) + N) % N, t0 = time(c + 0.5), look = straightUp ? t : t0, raw = place0(c + 0.5), centred = comb(raw, t0), su = frac(centred)
         const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(pattern, u, look, Math.floor(u * cols + 1e-6), row, cols, rows, aspect)
         // a neck holds a slice of the pattern, so its two ends melt together on the hidden side, between the necks
         const melt = loops.length > 1 ? clamp((su - 0.5) / meltWide + 1, 0, 1) * Number(su < 0.5) : 0

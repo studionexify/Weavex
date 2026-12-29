@@ -857,3 +857,20 @@ test('the extremes print reaches out 2 to 10 mm, in under half an hour, and only
   }
   const one = LOOK_GROUPS[0].items[0]; assert.equal(openLook(one, testPiece(small())).trial, undefined); assert.equal(defaultDesign().trial, undefined)
 })
+
+test('joins sit between stitches where a layer has any, and in one line on the plain wall next to them', () => {
+  for (const loops of [1, 2]) for (const mode of ['solid', 'stripes'] as const) {
+    const d = small(d => { d.trial = true; d.shape = { ...presetShape('cylinder'), height: 40, width: 60 }; Object.assign(d.stitch, { type: 'bead', out: 1.6, tall: 2, every: 1, drift: 0.5, count: 40 }); d.color.mode = mode; if (mode === 'stripes') d.color.stripes = [{ slot: 0, h: 1 }, { slot: 1, h: 1 }]; Object.assign(d.print, { printer: 'u1', loops })
+      const w = 40, h = 40; d.pattern = { ...d.pattern, type: 'image', image: { w, h, data: Uint8Array.from({ length: w * h }, (_, i) => i % w > 8 && i % w < 20 && Math.floor(i / w) > 12 && Math.floor(i / w) < 28 ? 0 : 255) } } }), p = makePath(d), far = (i: number) => Math.hypot(p.pos[3 * i], p.pos[3 * i + 1]) - 30
+    if (loops === 1 && mode === 'solid') continue // no join at all
+    let dressed = 0, hidden = 0; const plain: number[] = []
+    for (let j = 20; j < p.stats.layers - 6; j++) {
+      const from = p.layerStart[j], to = p.layerStart[j + 1], turn = (i: number) => (Math.atan2(p.pos[3 * i + 1], p.pos[3 * i]) / (2 * Math.PI) + 1) % 1; let seam = -1; const out: number[] = []
+      for (let i = from; i < to; i++) { if (far(i) > 5 || p.meta[4 * i + 1] === 65535) continue; if (far(i) > 0.6) out.push(turn(i)); if (seam < 0 && far(i) > -0.1 && (loops === 1 || (i > from && far(i - 1) < -0.2))) seam = turn(i) }
+      if (seam < 0) continue
+      if (out.length > 20) { dressed++; if (Math.min(...out.map(u => Math.abs(u - seam))) < 0.03) hidden++ } else if (!out.length) plain.push(seam)
+    }
+    assert.ok(dressed > 20 && hidden > 0.85 * dressed, `${loops} ${mode} ${hidden} of ${dressed}`)
+    assert.ok(new Set(plain.map(u => Math.round(u * 20))).size <= 5, `${loops} ${mode} ${plain.map(u => u.toFixed(2))}`)
+  }
+})

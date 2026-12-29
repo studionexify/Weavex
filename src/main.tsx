@@ -16,7 +16,7 @@ import Engine from './engine/worker.ts?worker&inline'
 import type { Version } from './stitcher/pack.ts'
 import { type Order, orders } from './engine/versions.ts'
 import type { Variant } from './engine/variants.ts'
-import { boxed, save3mf, saveGcode, savePack, savePicture, saveProject, saveZip } from './export.ts'
+import { rename, saveFiles, savePack, savePicture, saveProject, to3mf } from './export.ts'
 import { keepDesign } from './library.ts'
 import { sendPrint } from './link.ts'
 import { machine } from './machines/index.ts'
@@ -213,19 +213,19 @@ function App() {
   }, [painting, brush.tool, brush.size])
 
   const attempt = async (f: () => Promise<unknown>, done: (x: any) => string) => { try { const x = await f(); if (x !== false) say(done(x)) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
-  /** A trophy whose top prints by itself saves as two files unless one part is asked for. */
+  /** A trophy whose top prints by itself saves as two files in one zip unless one part is asked for. */
   const save = async (kind: 'gcode' | '3mf', part?: SavePart) => {
     setBusy(true)
     await attempt(async () => {
       const now = dyed(current(), spoolsOf(current().print.printer)), two = pieces(now)
-      const designs = part === 'container' ? [liner(now)] : part === 'seat' ? [seat(now, now.candle!)!] : part === 'crown' ? [crown(now, now.lamp!)] : part === 'test' ? [testPiece(now)] : part === 'extreme' ? [extremePiece(now)] : part ? [two![part]] : two ? [two.body, two.top] : [now], files: string[] = []
+      if (part === 'plaque') return saveFiles('', { [`${fileName(now)}-plaque.dxf`]: plaqueDxf(now.shape.trophy!) })
+      const designs = part === 'container' ? [liner(now)] : part === 'seat' ? [seat(now, now.candle!)!] : part === 'crown' ? [crown(now, now.lamp!)] : part === 'test' ? [testPiece(now)] : part === 'extreme' ? [extremePiece(now)] : part ? [two![part]] : two ? [two.body, two.top] : [now], files: Record<string, string | Uint8Array> = {}
       for (const design of designs) {
-        const a = await gcode(design), f = kind === '3mf' ? await save3mf(design, a.text, a.stats, await view.current!.photo()) : await saveGcode(design, a.text)
-        if (f === false) return false
-        files.push(f)
+        const a = await gcode(design)
+        files[`${fileName(design)}.gcode${kind === '3mf' ? '.3mf' : ''}`] = kind === '3mf' ? to3mf(design, a.text, a.stats, await view.current!.photo()) : a.text
       }
-      return files.join(' and ')
-    }, file => `Saved as ${file}.${boxed && kind === 'gcode' ? ' Unzip it to get the .gcode file.' : ''}`)
+      return saveFiles(fileName(now), files)
+    }, file => `Saved as ${file}.${rename(file)}`)
     setBusy(false)
   }
   /** Sends the piece to its printer. Of two parts, only the first is started. */
@@ -238,7 +238,7 @@ function App() {
     }, two => two ? print ? 'Both parts are sent. The body prints first.' : 'Both parts are sent.' : 'The print is on its way.')
     setBusy(false)
   }
-  /** Every design in the library as G-code in one zip, a trophy's body and top as two files. */
+  /** Every design in the library as G-code in one zip if there are several, a trophy's body and top as two files. */
   const batch = async (items: Design[]) => {
     setBusy(true)
     await attempt(async () => {
@@ -248,8 +248,8 @@ function App() {
         for (const design of two ? [two.body, two.top] : [now]) files[`${fileName(design)}.gcode`] = (await gcode(design)).text
         if (now.shape.trophy?.plaque) files[`${fileName(now)}-plaque.dxf`] = plaqueDxf(now.shape.trophy)
       }
-      return saveZip(`weavex-batch-${new Date().toISOString().slice(0, 10)}-${Object.keys(files).length}`, files)
-    }, file => `Saved ${items.length} designs as ${file}.`)
+      return saveFiles(`weavex-batch-${new Date().toISOString().slice(0, 10)}-${Object.keys(files).length}`, files)
+    }, file => `Saved ${items.length === 1 ? 'the design' : `${items.length} designs`} as ${file}.${rename(file)}`)
     setBusy(false)
   }
   /** The design in every version that is asked for, in one zip for Nexify Stitcher. */

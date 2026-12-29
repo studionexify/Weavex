@@ -71,3 +71,7 @@ Every design belongs to a section (vases, planters, bowls, trophies, lamps, cand
 ## Speed and recognition
 
 Speed belongs to the machine: each printer starts from the outer wall speed of the owner's sliced files. It drops only where it must: under the flow limit (just the fat stretches), where the third layer spans the logo, where the nozzle could not rise and fall in time, and on small rings that need time to cool, never below 45 mm/s for that. Klipper files name a slicer in the first lines and end with the facts of the print, because the Snapmaker U1 refuses files whose slicer it does not know (`metadata.py` in Snapmaker's u1-moonraker).
+
+## Seams
+
+Colour rings close edge to edge with a gap of 15% of the nozzle, at full height and full plastic, like the owner's sliced files. Do not bring back overlapping ends that fade out: on a real U1 print they left blobs, slits and bumps. The nozzle pulls back between the tower and the piece, lifts before a tool change's long pull, and wipes on over the seam. One-line pieces never pull back inside the wall, which leaves pits: short hops cross above it at travel speed.

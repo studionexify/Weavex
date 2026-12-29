@@ -164,6 +164,15 @@ test('colour rings start and end as full, level lines, and the nozzle never rest
   })
   assert.ok(long > 35, `${long}`)
 })
+test('one-line pieces with loops inside cross the wall above it, not through it', () => {
+  const d = small(d => { d.print.printer = 'n4m'; d.print.loops = 2; d.color.mode = 'solid'; d.stitch.count = 40 }); let x = 0, y = 0, z = 0, loaded = true, hops = 0
+  for (const l of makeGcode(d, makePath(d), machine('n4m')).split(';LAYER:8\n')[1].split('\n')) {
+    const m = /^G1 X([\d.]+) Y([\d.]+)/.exec(l), e = Number(/^G1.* E(-?[\d.]+)/.exec(l)?.[1] ?? 0); if (e) loaded = e > 0
+    if (m) { if (!e && Math.hypot(+m[1] - x, +m[2] - y) > 1.2) { hops++; assert.ok(!loaded || Number(/ Z([\d.]+)/.exec(l)?.[1] ?? z) > z - 1e-3, l) } x = +m[1]; y = +m[2] }
+    z = Number(/^G1.* Z([\d.]+)/.exec(l)?.[1] ?? z)
+  }
+  assert.ok(hops > 50, `${hops}`)
+})
 test('silk PLA prints hotter and slower, and printers know it as PLA', () => {
   const d = small(d => { Object.assign(d.print, setup(d.print, 'u1', 'Silk')) }), g = makeGcode(d, makePath(d), machine('u1'))
   assert.match(g, /filament_type = PLA;PLA;PLA;PLA/); assert.match(g, /M109 S230/); assert.ok(pace(d) * beadArea(d.print.lw, d.print.lh) <= 10 + 1e-6); assert.equal(fromJSON(toJSON(d)).print.material, 'Silk')

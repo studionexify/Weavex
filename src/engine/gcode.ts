@@ -115,7 +115,12 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
       say(`G1 Z${up.toFixed(3)}${feed(15)}`)
       say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)}${feed(pr.travel)}`)
       say(`G1 Z${z.toFixed(3)}${feed(15)}`)
-    } else say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)} Z${z.toFixed(3)}${feed(60)}`)
+    } else {
+      // a pull back here would leave a pit in the wall, so be quick, and stay above the line just printed until the new one starts
+      const far = Math.hypot(x - X, y - Y) > 1.2
+      say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)} Z${(far ? Math.max(z, Z) : z).toFixed(3)}${feed(far ? pr.travel : 60)}`)
+      if (far && Z > z) say(`G1 Z${z.toFixed(3)}${feed(15)}`)
+    }
     if (retracted) { say(`G1 E${retracted.toFixed(2)}${feed(30)}`); retracted = 0 }
     X = x; Y = y; Z = z
   }

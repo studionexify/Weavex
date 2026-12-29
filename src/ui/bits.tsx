@@ -41,11 +41,11 @@ export function Pages({ lead, edge, end, children }: { /** Stands before the pag
 export const Back = ({ children, onClick }: { children: ReactNode; onClick: () => void }) => <button className="back" onClick={onClick}><Icon name="down" />{children}</button>
 
 /** A big library in named groups, a page at a time. The arrows lead on into the next group, the search looks through all of them, and Adjust opens the settings of the one in use. */
-export function Gallery<T extends string>({ label, groups, value, options, onPick, words, find = false, big = false, adjust, foot, sections, every = groups }: {
+export function Gallery<T extends string>({ label, groups, value, options, onPick, words, find = false, big = false, dense = false, adjust, foot, sections, every = groups }: {
   label: string; groups: readonly { label: string; items: readonly T[] }[]; value: T | null
   options: (id: T) => { label: string; art?: ReactNode }; onPick: (v: T) => void
   /** More words that should find this one, besides its name and its group. */ words?: (id: T) => string
-  /** The search box always shows, where there is room. */ find?: boolean; /** Two large pictures in a row. */ big?: boolean
+  /** The search box always shows, where there is room. */ find?: boolean; /** Two large pictures in a row. */ big?: boolean; /** Many small pictures in a row. */ dense?: boolean
   /** Settings of the one in use. */ adjust?: (close: () => void) => ReactNode; /** Beside the Adjust button. */ foot?: ReactNode
   /** Kinds of piece, each with its own groups. */ sections?: { value: string; options: readonly { id: string; label: string }[]; onPick: (id: any) => void }; /** Searched, when that is more than the groups on offer. */ every?: readonly { label: string; items: readonly T[] }[]
 }) {
@@ -62,7 +62,7 @@ export function Gallery<T extends string>({ label, groups, value, options, onPic
     {ask !== null && <button aria-label="Clear search" onClick={shut}><Icon name="close" /></button>}</div>
   if (tune && adjust) return <Pages key="tune" lead={<Back onClick={() => setTune(false)}>{label}</Back>}>{adjust(() => setTune(false))}</Pages>
   return (
-    <div className={`gallery ${big ? 'big' : ''} ${full ? 'full' : ''}`}>
+    <div className={`gallery ${big ? 'big' : ''} ${dense ? 'dense' : ''} ${full ? 'full' : ''}`}>
       {always && field}
       <Pages key={`${hits ? `found ${ask}` : list ? 'groups' : full ? here : at} ${full} ${section}`} end={end && !hits && !list} edge={hits || list || full || groups.length < 2 ? undefined : flip} lead={<>
         {ask !== null && !always ? field : <>{lists ? <button className="group" aria-expanded={list} title="Groups" onClick={() => { setList(!list); setAsk(null) }}><span>{section && !hits && <small>{section}</small>}{hits ? `${hits.length} found` : full ? `All ${size} ${label.toLowerCase()}` : groups[at]?.label ?? label}</span><Icon name="down" /></button> : <b className="group">{hits ? `${hits.length} found` : `${size} ${label.toLowerCase()}`}</b>}

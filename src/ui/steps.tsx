@@ -210,10 +210,13 @@ const sectionsOf = (d: Design) => ({ value: d.section, options: SECTIONS, onPick
 
 /** Step 1: something finished to start from. */
 export function DesignStep({ d, say, onKeep, busy, onBatch }: { d: Design; say: (s: string) => void; onKeep: () => void; busy: boolean; onBatch: (all: Design[]) => void }) {
-  useLoaded(); const tint = tintOf(d), mine = useLibrary(), [own, setOwn] = useState(false), groups = useMemo(() => LOOKS(d.section), [d.section])
+  useLoaded(); const tint = tintOf(d), mine = useLibrary(), [own, setOwn] = useState(false), kind = SECTIONS.find(x => x.id === d.section)!.label
+  // every design of this kind on show at once, and the groups only to narrow it down
+  const groups = useMemo(() => { const g = LOOKS(d.section); return [{ label: `All ${kind.toLowerCase()}`, items: g.flatMap(x => x.items) }, ...g] }, [d.section, kind])
   return <>
-    <Tabs label="Which designs" value={own ? 'mine' : 'ready'} onPick={v => setOwn(v === 'mine')} options={[{ id: 'ready', icon: 'design', label: `Ready (${groups.reduce((n, g) => n + g.items.length, 0)})` }, { id: 'mine', icon: 'heart', label: `Mine (${mine.items.length})` }]} />
-    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery find big label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} sections={sectionsOf(d)} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
+    <Tabs label="Which designs" value={own ? 'mine' : 'ready'} onPick={v => setOwn(v === 'mine')} options={[{ id: 'ready', icon: 'design', label: `Ready (${groups[0].items.length})` }, { id: 'mine', icon: 'heart', label: `Mine (${mine.items.length})` }]} />
+    {!own && <div className="kinds" role="group" aria-label="What you are making">{SECTIONS.map(x => <button key={x.id} aria-pressed={x.id === d.section} onClick={() => commit({ ...d, section: x.id })}>{x.label}</button>)}</div>}
+    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery find dense label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
   </>
 }
 const FROM: { id: FromType; label: string }[] = [{ id: 'round', label: 'Round' }, { id: 'heart', label: 'Heart' }, { id: 'drop', label: 'Drop' }, { id: 'leaf', label: 'Leaf' }, { id: 'cross', label: 'Cross' }, { id: 'cloud', label: 'Cloud' }, { id: 'gear', label: 'Gear' }, { id: 'bean', label: 'Bean' }, { id: 'house', label: 'House' }]

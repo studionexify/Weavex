@@ -12,7 +12,7 @@ export class BedView {
   private gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
   private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(28, 1, 5, 8000); private orbit: OrbitControls
   private mat: THREE.ShaderMaterial; private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
-  private quick = new Strand(); private still = new Strand(); private bed = new THREE.Group(); private shade: THREE.Mesh
+  private quick = new Strand(); private still = new Strand(); private bed = new THREE.Group()
   private plate = new THREE.MeshBasicMaterial(); private rim = new THREE.MeshBasicMaterial(); private fine = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.35 }); private bold = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.8 }); private off = new THREE.MeshBasicMaterial({ color: 0xc8321f, transparent: true, opacity: 0.35 })
   private path?: Shown; private size = [220, 220]; private lh = 0.3; private mid = [0, 0]; private shift = [0, 0]; private upto = 1
   private dirty = true; private calm = false; private moved = 0; private frame = 0; private goal: THREE.Vector3 | null = null; private ro: ResizeObserver
@@ -30,12 +30,9 @@ export class BedView {
     this.orbit.addEventListener('change', () => { this.dirty = true; this.moved = performance.now() }); this.orbit.addEventListener('start', () => { this.goal = null })
     this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide, uniforms: {
       size: { value: new THREE.Vector2(0.6, 0.3) }, stand: { value: new THREE.Vector2() }, pick: { value: false }, px: { value: 800 }, tower: { value: true }, extra: { value: 0 }, colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, focus: { value: new THREE.Vector2(0, 1) }, focusOn: { value: false },
-      paint: { value: null }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 }, key: { value: new THREE.Vector3(-0.5, -0.62, 0.6).normalize() } } })
+      paint: { value: null }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 } } })
     this.mesh = new THREE.Mesh(this.quick.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false
-    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!, r = g.createRadialGradient(64, 64, 20, 64, 64, 64)
-    r.addColorStop(0, 'rgba(40,10,25,.5)'); r.addColorStop(0.55, 'rgba(40,10,25,.2)'); r.addColorStop(1, 'rgba(40,10,25,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128)
-    this.shade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); this.shade.visible = false
-    this.scene.add(this.bed, this.shade, this.mesh); this.drag(el)
+    this.scene.add(this.bed, this.mesh); this.drag(el)
     this.ro = new ResizeObserver(() => { const w = host.clientWidth || 1, h = host.clientHeight || 1; this.gl.setSize(w, h, false); this.mat.uniforms.px.value = el.height; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true }); this.ro.observe(host)
     this.loop()
   }
@@ -88,12 +85,12 @@ export class BedView {
     // floor and block keep rows of two colours together when some are left out of a quick view
     this.path = { pos, meta, count: s.path.flow.length, layerStart, layerTop, layerSlot, skip: 1, floor: Math.min(v.floor, layerTop.length), block: v.block, stats: { layers: layerTop.length } } as unknown as Shown
     this.lh = v.lh; this.mat.uniforms.size.value.x = v.lw; this.mat.uniforms.extra.value = v.extra; this.mid = [(s.box[0] + s.box[2]) / 2, (s.box[1] + s.box[3]) / 2]; this.height = s.top; this.reach = s.reach
-    this.shade.visible = true; this.shade.scale.setScalar(s.reach * 1.35); this.place(this.shift); if (first) this.view('home'); this.moved = performance.now(); this.dirty = true
+    this.place(this.shift); if (first) this.view('home'); this.moved = performance.now(); this.dirty = true
   }
   private height = 0; private reach = 0
   place(shift: number[]) {
     this.shift = shift; const x = shift[0] - this.mid[0], y = shift[1] - this.mid[1]
-    this.mat.uniforms.stand.value.set(x, y); this.shade.position.set(x, y, -0.2); this.dirty = true
+    this.mat.uniforms.stand.value.set(x, y); this.dirty = true
   }
   show(f: number) { this.upto = f; this.moved = performance.now(); this.dirty = true }
   view(which: 'home' | 'top' | 'side' | 'piece') {

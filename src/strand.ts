@@ -10,7 +10,7 @@ export const vert = /* glsl */ `
 uniform vec2 size; uniform vec2 stand; // stand: how far the piece is moved over the bed
  uniform bool tower; uniform float extra; uniform float px;
 in vec3 before; in vec3 a; in vec3 b; in vec3 after; in vec4 ma; in vec4 mb;
-out float vx; out vec3 vN; out vec3 vE; out vec2 vUV; flat out int slot; out float push; flat out int piece; flat out float rise; out vec3 world;
+out float vx; out float face; out vec2 vUV; flat out int slot; out float push; flat out int piece; flat out float rise; out vec3 world;
 void main() {
   slot = int(ma.z + .5);
   if (slot > 3 || (!tower && ma.y > 65534.5)) { gl_Position = vec4(2., 2., 2., 1.); return; }
@@ -27,8 +27,8 @@ void main() {
   float wide = r * 2. * projectionMatrix[1][1] * px * .5 / -(viewMatrix * vec4(p + vec3(stand, 0.), 1.)).z;
   p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) / dot(way, dir) + (bent ? vec3(0.) : dir * (position.y * 2. - 1.) * size.y * .35);
   // a long line keeps its own shade up to a sharp turn, or the turn would smear along it
-  vec3 lie = bent ? normalize(mix(way, dir, smoothstep(1., 3., len) * smoothstep(.02, .08, 1. - dot(other / ol, dir)))) : dir, across = cross(lie, view);
-  world = p; vx = position.x; vE = length(across) > 1e-4 ? normalize(across) : e; vN = normalize(view - lie * dot(view, lie));
+  vec3 lie = bent ? normalize(mix(way, dir, smoothstep(1., 3., len) * smoothstep(.02, .08, 1. - dot(other / ol, dir)))) : dir;
+  world = p; vx = position.x; face = length(cross(lie, view)); // 1 where the line is seen from its side, 0 where it runs straight at the viewer
   float du = mb.x - ma.x;
   vUV = vec2(ma.x + (abs(du) > 32767. ? 0. : du * position.y), ma.y) / 65534.;
   piece = ma.y > 65534.5 ? 0 : 1;
@@ -38,8 +38,8 @@ void main() {
 export const frag = /* glsl */ `
 precision highp float;
 uniform vec3 colors[4]; uniform vec2 focus; uniform bool focusOn; uniform bool pick; uniform sampler2D paint; uniform bool painting;
-uniform float hollowAt; uniform vec3 key; uniform vec4 duo; // two-tone: stitch colour, background colour, 1 if both stitch, 2 if they stand side by side, 3 if they cross
-in float vx; in vec3 vN; in vec3 vE; in vec2 vUV; flat in int slot; in float push; flat in int piece; flat in float rise; in vec3 world;
+uniform float hollowAt; uniform vec4 duo; // two-tone: stitch colour, background colour, 1 if both stitch, 2 if they stand side by side, 3 if they cross
+in float vx; in float face; in vec2 vUV; flat in int slot; in float push; flat in int piece; flat in float rise; in vec3 world;
 out vec4 color;
 void main() {
   if (pick) {
@@ -49,7 +49,6 @@ void main() {
   }
   float far = smoothstep(.3, .75, fwidth(vx)); // lines thinner than a pixel or two shade as one surface
   float x = clamp(vx, -1., 1.) * (1. - far), up = sqrt(1. - x * x);
-  vec3 n = normalize(vE * x + vN * up);
   vec3 c = colors[slot];
   // two colours in lines too thin to see would shimmer into rings, so from afar they blend by how far they come out
   if (duo.z > 2.5) c = mix(c, mix(colors[int(slot == int(duo.x) ? duo.y : duo.x)], c, smoothstep(.1, .7, push)), far); // crossing cords: whichever is further out
@@ -58,12 +57,10 @@ void main() {
     float s = slot == int(duo.x) ? push : 1. - push * (duo.z > .5 ? 1. : 2.);
     c = mix(c, mix(colors[int(duo.y)], colors[int(duo.x)], mix(duo.z > .5 ? .06 : .16, .95, clamp(s, 0., 1.))), far);
   }
-  bool under = cameraPosition.z < 0.; // seen from below, the light moves below too, and the logo's hollow lies in shade
-  float d = max(dot(n, under ? vec3(key.xy, -key.z) : key), 0.), sky = .5 + .5 * (under ? -n.z : n.z);
+  bool under = cameraPosition.z < 0.; // seen from below, the logo's hollow is darker, so it can be read
   float hollow = mix(mix(.42, 1., up), .86, far) * mix(mix(.66, 1.08, push), .95, duo.w * far);
-  vec3 lit = c * (d * vec3(1.25, 1.17, 1.05) + mix(vec3(.3, .22, .24), vec3(.5, .5, .56), sky)) * hollow;
-  float spec = pow(max(dot(n, normalize(key + vN)), 0.), 40.) * .13;
-  lit += spec;
+  // no light source: only what turns away from the viewer is darker, so every side looks the same
+  vec3 lit = (c + .015) * mix(.25, 1.34, up * face * face) * hollow; // the bit added keeps lines apart in black filament
   if (under && piece == 1 && world.z > hollowAt) lit *= .42;
   if (focusOn && (piece == 0 || vUV.y < focus.x || vUV.y > focus.y)) lit = mix(lit, vec3(.62, .5, .48), .78);
   if (painting && piece == 1) {

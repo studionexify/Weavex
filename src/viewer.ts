@@ -20,7 +20,7 @@ export class Viewer {
   private orbit: OrbitControls
   private mat: THREE.ShaderMaterial
   private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
-  private table: THREE.Mesh; private shade: THREE.Mesh; private bed: THREE.LineSegments
+  private table: THREE.Mesh; private bed: THREE.LineSegments
   private pickTarget = new THREE.WebGLRenderTarget(1, 1)
   private paintTex = new THREE.DataTexture(new Uint8Array(PAINT * PAINT), PAINT, PAINT, THREE.RedFormat)
   private glass = new THREE.Group()
@@ -59,23 +59,17 @@ export class Viewer {
       uniforms: {
         size: { value: new THREE.Vector2(0.6, 0.3) }, pick: { value: false }, px: { value: 800 }, tower: { value: false }, extra: { value: 0 },
         colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, focus: { value: new THREE.Vector2(0, 1) }, focusOn: { value: false },
-        paint: { value: this.paintTex }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 }, key: { value: new THREE.Vector3(-0.5, -0.62, 0.6).normalize() },
+        paint: { value: this.paintTex }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 },
       },
     })
     this.mesh = new THREE.Mesh(this.quick.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.scene.add(this.mesh)
     this.table = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96).rotateX(Math.PI / 2), [
       new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()])
-    const g = document.createElement('canvas'); g.width = g.height = 128
-    const c = g.getContext('2d')!, r = c.createRadialGradient(64, 64, 20, 64, 64, 64)
-    r.addColorStop(0, 'rgba(70,20,30,.55)'); r.addColorStop(0.55, 'rgba(70,20,30,.22)'); r.addColorStop(1, 'rgba(70,20,30,0)')
-    c.fillStyle = r; c.fillRect(0, 0, 128, 128)
-    this.shade = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(g), transparent: true, depthWrite: false }))
-    this.shade.position.z = -0.3
     this.bed = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8c4a4e, transparent: true, opacity: 0.4 }))
     this.bed.position.z = -0.1; this.bed.visible = false
     const pane = new THREE.MeshBasicMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), edge = new THREE.MeshBasicMaterial({ color: 0xf4ffff, transparent: true, opacity: 0.75 })
     this.glass.add(new THREE.Mesh(new THREE.BufferGeometry(), pane), new THREE.Mesh(new THREE.BufferGeometry(), edge), new THREE.Mesh(new THREE.BufferGeometry(), edge)); this.glass.visible = false
-    this.marks.visible = false; this.scene.add(this.table, this.shade, this.bed, this.glass, this.marks)
+    this.marks.visible = false; this.scene.add(this.table, this.bed, this.glass, this.marks)
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host)
     this.resize(); this.loop()
   }
@@ -143,7 +137,7 @@ export class Viewer {
       if (!was) this.stage()
       this.studio.set(look)
     } else if (was) { this.studio!.rest(); this.real = null; this.cam.fov = 28; this.cam.updateProjectionMatrix() }
-    if (was !== this.frameShape) { this.orbit.enableDamping = !look && !this.steady; /* no gliding on after the angle is kept */ this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = this.shade.visible = true; this.resize(); if (look) this.aim(look.shots[look.at]); else this.view('home') }
+    if (was !== this.frameShape) { this.orbit.enableDamping = !look && !this.steady; /* no gliding on after the angle is kept */ this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = true; this.resize(); if (look) this.aim(look.shots[look.at]); else this.view('home') }
     this.dirty = true
   }
   /** Hands the piece to the studio: lighter for setting the scene, whole for the picture. */
@@ -212,7 +206,6 @@ export class Viewer {
     this.mat.uniforms.duo.value.set(color.a, color.b, color.mode === 'duet' && pattern.type === 'all' && (stitch.cross || stitch.moire) ? 3 : stitch.sides ? 2 : stitch.both || stitch.type === 'line' ? 1 : 0, color.mode === 'duet' ? 1 : 0)
     this.stage(); const r = path.stats.reach
     this.table.scale.set(r * 1.35 + 14, r * 1.35 + 14, 7); this.table.position.z = -4
-    this.shade.scale.setScalar(r * 1.5)
     const first = !this.height
     if (first || Math.abs(path.stats.top - this.height) > this.height * 0.12 || Math.abs(r - this.radius) > this.radius * 0.3) {
       this.height = path.stats.top; this.radius = r; if (this.frameShape) this.aim(this.studio!.look.shots[this.studio!.look.at]); else this.view(first ? 'home' : 'keep')
@@ -252,7 +245,7 @@ export class Viewer {
   }
   view(which: 'home' | 'side' | 'top' | 'under' | 'close' | 'keep') {
     // from below the table would be in the way
-    if (which !== 'keep') { const under = which === 'under'; this.table.visible = this.shade.visible = !under; this.orbit.maxPolarAngle = Math.PI * (under ? 1 : this.frameShape ? 0.497 : 0.56) }
+    if (which !== 'keep') { const under = which === 'under'; this.table.visible = !under; this.orbit.maxPolarAngle = Math.PI * (under ? 1 : this.frameShape ? 0.497 : 0.56) }
     const t = this.orbit.target.set(0, 0, which === 'under' ? 0 : this.height * 0.42)
     const fit = Math.max(which === 'under' ? 0 : this.height * 0.78, this.radius * 1.5 / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * (which === 'close' ? 0.3 : this.frameShape ? 0.96 : 1.12)
     const dir = { home: [0.38, -0.86, 0.36], side: [0, -1, 0.02], close: [0.3, -0.9, 0.3], top: [0, -0.02, 1], under: [0, 0.12, -1], keep: this.cam.position.clone().sub(t).toArray() }[which]
@@ -312,7 +305,7 @@ export class Viewer {
     const r = this.gl.domElement.getBoundingClientRect()
     if (!this.path) return null
     this.use(this.quick, STEPS[step][0])
-    const others = [this.table, this.shade, this.bed, this.glass, this.marks], was = others.map(o => o.visible)
+    const others = [this.table, this.bed, this.glass, this.marks], was = others.map(o => o.visible)
     others.forEach(o => { o.visible = false })
     this.cam.setViewOffset(r.width, r.height, clientX - r.left, clientY - r.top, 1, 1)
     this.mat.uniforms.pick.value = true

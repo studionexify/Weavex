@@ -113,7 +113,7 @@ vec3 shaken(vec3 p) { float z = p.z / size.y; vec3 q = vec3(p.xy * .05, z * .93)
 // the plastic comes out a little unevenly, and now and then leaves a small blob
 float swell(vec3 p) { vec3 q = vec3(p.xy, p.z / size.y); return 1. + flaws * (.13 * wave(q * vec3(.3, .3, 1.)) + .5 * smoothstep(.7, .95, wave(q * vec3(.55, .55, 1.) + 11.))); }
 void main() {
-  slot = int(ma.z + .5); vec3 A = M(a), B = M(b); float len = distance(A, B);
+  int tone = int(ma.z + .5); slot = tone & 255; vec3 A = M(a), B = M(b); float len = distance(A, B);
   if (ma.y > 65534.5) { gl_Position = vec4(2., 2., 2., 1.); return; }
   if (slot > 3) { gl_Position = vec4(2., 2., 2., 1.); return; } // the nozzle wipes and pulls back before it moves without printing, so no hairs
   vec3 dir = len > 1e-5 ? (B - A) / len : vec3(1., 0., 0.); mid = mix(A, B, position.y);
@@ -126,6 +126,7 @@ void main() {
 #ifndef SHADE
   wide *= swell(mid); mid = shaken(mid); // too small to change a shadow
 #endif
+  float less = mix(float(tone >> 8), float(int(mb.z + .5) >> 8), position.y) / 200.; mid.z += .5 * size.y * less; fat *= step(less, .94) * vec2(1., 1. - less); // a line thinner than its layer
   half_ = size * .5 * vec2(wide, 1.3) * fat; // each layer melts a little into the last
   vec3 view = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - mid);
   // the line as the camera sees it: a stretch that runs towards the camera is short on screen, so it grows into the round end of the bead instead of vanishing

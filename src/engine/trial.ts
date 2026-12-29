@@ -76,7 +76,7 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
   const lc = Math.cos(logo.angle), ls = Math.sin(logo.angle)
   for (const o of mark) for (let i = 0; i < o.length; i += 2) { const x = o[i], y = o[i + 1]; o[i] = logo.x + x * lc - y * ls; o[i + 1] = logo.y + x * ls + y * lc }
   const slots = layerSlots(d, layers)
-  const p = new Points(), layerStart = new Uint32Array(L + 1)
+  const p = new Points(), layerStart = new Uint32Array(L + 1), low = new Map<number, number>() // points where the line is thinner than its layer: how much of the height is missing
   const turns = takesTurns(d.color.mode), every = turns ? 2 : Math.max(1, T.every)
   const tall = every * Math.max(1, T.tall), rows = Math.max(1, Math.round(L / tall))
   const bandAt = (j: number) => { const v = mid(j); let hit = null; for (const b of d.bands) if (v >= b.from && v <= b.to) hit = b; return hit }
@@ -146,11 +146,6 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
     }
     return seat
   }
-  /** A plain layer takes the place of the nearest one with stitches, so its join runs straight on from the design. */
-  const seatAt = (j: number, k: number, of: number) => {
-    for (let i = 0; i < L; i++) for (const n of [j + i, j - i]) if (n >= floor && n < L) { const s = ownSeat(n, k, of); if (s >= 0) return s }
-    return -1
-  }
   /** Each turn of a spiral: where it starts, how many stitches more than one turn it takes, and how far its columns must shift to stand right for its row. */
   const begin = new Float64Array(L + 1), more = new Uint16Array(L), shifts = new Float64Array(L)
   if (spiral) for (let j = floor; j < L; j++) {
@@ -165,15 +160,57 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
   const GAP = 0.15 * P.tip
   // With a loop inside, the wall starts and stops on that loop, TAIL mm away from the fold, so the outside never shows a join. The two legs of the fold stand FOLD mm to each side of it, and need this share of a full line.
   const TAIL = 2.5, FOLD = 0.5 * lw, LEG = 0.55, step = 0.92 * lw
-  // On a plain wall nothing hides a fold, so there the outer line is closed by a scarf: it begins as a wedge that rises over this many mm, and ends thinning out over that wedge.
-  // It is laid before the loop inside, or the low nozzle would plough through that. The nozzle lands on the loop's line, TAIL before the wedge, so it is flowing when it gets to the outside.
-  const SCARF = 12, LOW = 0.1
+  // Wherever this many mm of plain wall are free, the outer line is closed by a scarf instead: it begins as a wedge that rises over that length, and ends thinning out over that wedge.
+  // It is laid before the loop inside, or the low nozzle would plough through that. The loop inside starts where the outer line ended and goes round once.
+  // From there the next layer runs straight on: up by LOW of a layer, at least TAIL further along on the loop's line, thin, to the next free place, and out to its own wedge. So the wall is one line without a stop, and its scarfs climb around the piece.
+  const SCARF = [12, 7], LOW = 0.1, REACHES = 55
   /** How many loops have room inside an outline. */
   const loopsIn = (o: Float32Array, most: number) => {
     const m = o.length / 2; let cx = 0, cy = 0, room = Infinity
     for (let i = 0; i < m; i++) { cx += o[2 * i] / m; cy += o[2 * i + 1] / m }
     for (let i = 0; i < m; i++) room = Math.min(room, Math.hypot(o[2 * i] - cx, o[2 * i + 1] - cy))
     return clamp(Math.floor((room - 1.5 * lw) / step), 0, most)
+  }
+  type Scarf = { /** Where it starts, and how long it is, in turns. */ at: number; long: number; /** How far before it the nozzle lands, or comes from the layer below. */ lead: number; /** Whether the line of the layer below runs on into it. */ runs: boolean }
+  const scarfs = new Map<number, (Scarf | null)[]>([[0, []]])
+  /** The scarf of ring k in layer j, or null where stitches leave no room for one. Each follows from the one below, so every share finds the same. */
+  const scarfOf = (j: number, k: number): Scarf | null => {
+    for (let i = scarfs.size; i <= j; i++) {
+      const t = mid(i), loops = outlines(S, layers.at(t)), flat = puffs ? outlines(smoothWall, layers.at(t), 360) : loops, row = Math.floor(i / tall), second = turns && i % every !== 0, other = turns ? second : row % 2 === 1
+      const fine = cordsAt(T, (T.count + (other ? T.moire : 0)) / loops.length), N = fine / forkIn(row).fewer, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine
+      scarfs.set(i, loops.map((o, k) => {
+        if (!loopsIn(o, i < floor ? 1 : P.loops - 1)) return null
+        const e = flat[k], m = e.length / 2, len = [0]; for (let c = 0; c < m; c++) len.push(len[c] + Math.hypot(e[(2 * c + 2) % (2 * m)] - e[2 * c], e[(2 * c + 3) % (2 * m)] - e[2 * c + 1]))
+        const girth = len[m], angle = (s: number) => { let c = 0; const g = frac(s) * girth; while (len[c + 1] < g) c++; return ((c + (g - len[c]) / (len[c + 1] - len[c] || 1)) / m) * TAU }
+        const busy = i < floor ? [] : Array.from({ length: N }, (_, c) => stitched(i, shift + (c + 0.5) / N, N, k, loops.length) > 0), any = busy.includes(true)
+        const under = scarfs.get(i - 1)![k], tail = Math.min(TAIL / girth, 0.2), end = under ? under.at + under.long : hash(1, 9, 3 + k)
+        // it starts where a stitch does, or on a plain layer where the line has a point: so points stand above each other, and stitches and ridges stay in line
+        const grid = N * (any ? 1 : 2 * Math.max(1, Math.ceil((0.5 * girth) / N / (climbs[loops.length > 1 ? 1 : 0].rise.any ? STRIDE / 2 : STRIDE) - 0.01))), step = 1 / grid
+        const begin = shift + Math.ceil((end + tail - shift) * grid - 1e-6) / grid
+        let best: Scarf | null = null, least = Infinity; const free: number[] = []
+        const goes = !!under && loops.length === 1 && scarfs.get(i - 1)!.length === 1 && i > floor && P.loops === 2 && !bent && slots[i] === slots[i - 1] && !(tower && i <= last)
+        // a short scarf close by is better than a long one that the line cannot run on to
+        for (const [mm, far] of [[SCARF[0], REACHES], [SCARF[1], REACHES], [SCARF[0], girth], [SCARF[1], girth]]) {
+          const long = Math.min(mm, 0.15 * girth) / girth
+          for (let s = begin; (s - begin) * girth < Math.min(far, girth); s += step) {
+            let bad = 0
+            if (any) for (let c = Math.round((s - shift) * N); c < (s + long - shift) * N - 1e-6; c++) if (busy[((c % N) + N) % N]) bad = Infinity
+            if (puffs) for (let q = 0; q <= 6 && bad <= least; q++) bad += Math.max(0, outness(S, angle(s + (long * q) / 6), t) - 0.02)
+            if (!bad) free.push(s)
+            if (bad < least) { least = bad; best = { at: frac(s), long, lead: s - end, runs: false } }
+          }
+          if (free.length) break
+        }
+        if (best) {
+          // the very next place if that is free, so the scarfs climb evenly, or else any free place in reach, so they never stand in a column
+          if (free.length && !(goes && (free[0] - begin) * girth < 6)) { const s = free[Math.floor(hash(i, 9, 3 + k) * free.length)]; best.at = frac(s); best.lead = s - end }
+          best.runs = goes && best.lead * girth < REACHES + 9
+          if (!best.runs) best.lead = tail
+        }
+        return best
+      }))
+    }
+    return scarfs.get(j)![k] ?? null
   }
   // a line pushed out beyond this from one layer to the next has nothing under it
   const hold = 0.65 * lw, slowly = (size: number) => clamp(size / (long ? lw : 0.4 * lw), 5, (L - floor) / 3)
@@ -243,20 +280,8 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
       const on = j % every === 0, second = turns && !on, other = turns ? second : row % 2 === 1, extra = other ? T.moire : 0
       const fork = forkIn(row), fine = cordsAt(T, (T.count + extra) / loops.length), N = fine / fork.fewer, pitch = girth / N
       const cols = loops.length > 1 ? T.count : fine, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine
-      const slope = Math.min(SCARF, 0.15 * girth) / girth
-      /** Where a scarf fits best on a plain layer: on smooth wall, near the closest stitches but a little further along on each layer. Or -1 if there is no room between stitches. */
-      const scarfAt = () => {
-        if (!j || !loopsIn(o, j < floor ? 1 : P.loops - 1)) return -1
-        const near = seatAt(Math.max(j, floor), k, loops.length), from = (near < 0 ? 0 : near) + (hash(j, 9, 3 + k) - 0.5) * 3 * slope, wide = Math.ceil(slope * N); let best = Infinity, seat = -1
-        for (let c = 0; c < N; c++) {
-          const s = shift + c / N; let bad = Math.abs(frac(s - from + 0.5) - 0.5)
-          for (let i = 0; i <= wide && bad < best; i++) { const x = s + (i + 0.5) / N; if (j >= floor && stitched(j, x, N, k, loops.length) > 0) bad = Infinity; else if (puffs) bad += outness(S, angle(s + i / N), t) }
-          if (bad < best) { best = bad; seat = frac(s) }
-        }
-        return seat
-      }
-      const own = spiral || skip > 1 ? -1 : ownSeat(j, k, loops.length), hang = !spiral && skip === 1 && own < 0 ? scarfAt() : -1
-      const seat = hang >= 0 ? hang : own, first = seat >= 0 ? Math.round(frac(seat - shift) * N) % N : Math.floor(hash(j, 3, 7 + k) * N), steps = N + more[j], lap = spiral ? N / steps : 1, from0 = begin[j], base = spiral ? Math.round((from0 + shifts[j] - frac(row * T.drift) / N - lean(row, under, fine)) * N) : first
+      const joint = spiral || skip > 1 || !j ? null : scarfOf(j, k), slope = joint?.long ?? 0, hang = joint?.at ?? -1, own = spiral || skip > 1 || joint ? -1 : ownSeat(j, k, loops.length)
+      const seat = joint ? hang : own, at1 = frac(seat - shift) * N, first = seat >= 0 ? (Math.abs(at1 - Math.round(at1)) < 1e-4 ? Math.round(at1) : at1) % N : Math.floor(hash(j, 3, 7 + k) * N), steps = N + more[j], lap = spiral ? N / steps : 1, from0 = begin[j], base = spiral ? Math.round((from0 + shifts[j] - frac(row * T.drift) / N - lean(row, under, fine)) * N) : first
       const leaning = spiral ? lean(row, t, fine) - lean(row, under, fine) : 0
       // Rows a single layer high shift bit by bit all the way round. Taller ones do it over a few stitches, each a little wider so that none stands out, somewhere else in every row.
       const ease = Math.min(12, steps / 3), slip = tall > 1 && shifts[j] * N > 0.01 ? hash(row, 5, 11) * (steps - ease) : -1
@@ -276,19 +301,20 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
       }
       /** The last line laid turns into one leg of the fold. */
       const leg = () => { p.flow[p.n - 1] *= LEG }
-      /** Lands on the inside loop and gets the plastic flowing, up to where the scarf starts. */
-      const lead = (s: number, z: number) => { loop(1, s - tail, s, z, 1); p.flow[p.n - 1] *= 0.3 }
+      /** Comes to the start of the scarf on the line of the inside loop, as low and thin as the scarf starts, so the loop fits over it later. */
+      const lead = (s: number, z: number) => { const n = p.n; loop(1, s - joint!.lead, s, z - (1 - LOW) * high, 1, LOW); for (let i = n; i < p.n; i++) low.set(i, 1 - LOW) }
       /** How much lower the nozzle is, and how full the line, at q turns into a ring closed by a scarf. */
-      const wedge = (q: number) => q < scarf ? [(1 - LOW) * high * (1 - q / scarf), Math.max(0.05, LOW + (1 - LOW) * (q / scarf))] : [0, q > 1 ? Math.max(0.03, (1 - LOW) * (1 - (q - 1) / scarf)) : 1]
+      const wedge = (q: number) => q < scarf ? [(1 - LOW) * high * (1 - q / scarf), Math.max(0.05, LOW + (1 - LOW) * (q / scarf))] : [0, q > 1 - 1e-6 ? Math.max(0.03, (1 - LOW) * (1 - (q - 1) / scarf)) : 1]
       const ring = (off: number, z: number, flow: number) => {
         const hide = off === 0 && loopsIn(o, 1), sloped = hide && scarf > 0, end = sloped ? last : hide ? 1 : 1 - GAP / girth, n = Math.max(120, m), from = sloped ? hang : hash(j, 3, 7 + k)
         if (sloped) lead(from, z); else if (hide) loop(1, from + fold, from + fold, z, 1, LEG)
-        for (let i = 0; i <= n * end + 1; i++) { const q = Math.min(i / n, end), s = q + from, [x, y] = at(s, off, 0), [low, full] = sloped ? wedge(q) : [0, 1]; p.add(x, y, z - low, placeAround(k, s, loops.length), V, slot, 0, flow * full); if (q === end) break }
+        for (let i = 0; i <= n * end + 1; i++) { const q = Math.min(i / n, end), s = q + from, [x, y] = at(s, off, 0), [drop, full] = sloped ? wedge(q) : [0, 1]; if (full < 1) low.set(p.n, 1 - full); p.add(x, y, z - drop, placeAround(k, s, loops.length), V, slot, 0, flow * full); if (q === end) break }
         if (sloped) loop(1, from + scarf, from + scarf - tail, z, 1, 0.05) // the floor fills this place, so the nozzle only runs dry here
         else if (hide) { leg(); loop(1, from - fold, from - fold - tail, z, 1, 0.05) }
         p.travel()
       }
-      if (!spiral || j <= floor || stops(j)) p.travel()
+      let on1 = false // whether the next layer runs on from this one
+      if (spiral ? j <= floor || stops(j) : !joint?.runs) p.travel()
       if (j === 0) for (let i = P.brim; i >= 1; i--) ring(i * lw, z1, 1)
       if (j < floor) {
         ring(0, z1, 1)
@@ -356,7 +382,7 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
       const lower = !straightUp && !turns && !tinted && type !== 'line' && skip === 1 && row * tall > floor ? row * tall - 1 : 0, below = lower ? (bandAt(lower)?.size ?? 1) / (band?.size || 1) : 0
       let prior = 0 // how far round the last point was
       stitching: for (let c = 0; c < (spiral ? steps : N * last + 1); c++) {
-        const col = (((base + c) % N) + N) % N, t0 = time(c + 0.5), look = straightUp ? t : t0, raw = place0(c + 0.5), centred = comb(raw, t0), su = frac(centred)
+        const col = Math.floor((((base + c) % N) + N) % N), t0 = time(c + 0.5), look = straightUp ? t : t0, raw = place0(c + 0.5), centred = comb(raw, t0), su = frac(centred)
         const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(pattern, u, look, Math.floor(u * cols + 1e-6), row, cols, rows, aspect)
         // a neck holds a slice of the pattern, so its two ends melt together on the hidden side, between the necks
         const melt = loops.length > 1 ? clamp((su - 0.5) / meltWide + 1, 0, 1) * Number(su < 0.5) : 0
@@ -389,12 +415,13 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
         for (const [x, y] of path) {
           const q = (c + x) / (spiral ? steps : N), raw = place0(c + x), s = comb(raw, time(c + x)), w = second && !both && !merged ? push : push * y
           rise = spiral ? q : 1
-          const [low, full] = scarf ? wedge(q) : [0, 1]
+          const [drop, full] = scarf ? wedge(q) : [0, 1]
           const off = second && !both && !merged ? Math.min(w * most, ledge) : w * most, [px, py] = at(s, off, off * slant)
-          const [h, more] = level(s, raw, rise), z = (spiral ? base0 + high * q : z1) + h - low * more
+          const [h, more] = level(s, raw, rise), z = (spiral ? base0 + high * q : z1) + h - drop * more
           // a spiral thins out bit by bit on its way round
           // a turn that runs on past a full round climbs less on each round, so it needs less plastic
           if (spiral) p.scale = lap * plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, q))
+          if (full < 1) low.set(p.n, 1 - full)
           p.add(px, py, z, placeAround(k, s, loops.length), V, seen, Math.max(0, w) * deep, Math.max(0.03, (spiral && wall === 0 ? q : 1) * (1 + T.extra * Math.max(0, w)) * more * share * full))
           if (spiral) continue
           const n = p.n - 1
@@ -410,10 +437,12 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
       }
       rise = 1
       if (scarf) {
-        // back to where the scarf starts and on round, in two thin lines at first, so the plastic keeps flowing
-        loop(1, r0 + scarf, r0, z1, 1, 0.25); loop(1, r0, r0 + scarf, z1, 1, 0.75); loop(1, r0 + scarf, r0 + 1 - tail - GAP / girth, z1, 1)
+        on1 = j < L - 1 && !!scarfOf(j + 1, 0)?.runs
+        const full = r0 + scarf + 1 - (on1 ? 0 : GAP / girth), over = Math.max(r0 + scarf, r0 + 1 - joint!.lead)
+        // the step inside is made without plastic
+        p.flow[p.n - 1] = 0.03; low.set(p.n - 1, 1); low.set(p.n, 1); loop(1, r0 + scarf, r0 + scarf, z1, 1, 0.03); loop(1, r0 + scarf, over, z1, 1); loop(1, over, r0 + 1, z1, 1, 1 - LOW); loop(1, r0 + 1, full, z1, 1) // less where the thin line already lies
       } else if (inside) { leg(); loop(1, r0 - fold, r0 - fold - tail + GAP / girth, z1, 1) }
-      if (!spiral || (j < L - 1 && stops(j + 1))) p.travel()
+      if (spiral ? j < L - 1 && stops(j + 1) : !on1) p.travel()
       if (spiral && j === L - 1) {
         // last turn of a spiral: go round once more, thinning out, to leave a level rim
         for (let i = 0, end = comb(place0(steps)); i <= 120; i++) { const s = end + i / 120, [x, y] = at(s, 0, 0); p.add(x, y, H + level(s, uncomb(s))[0], s, V, slot, 0, Math.max(0.05, 1 - i / 120)) }
@@ -427,7 +456,7 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
 
   const pos = p.pos.slice(0, 3 * p.n), meta = p.meta.slice(0, 4 * p.n), flow = p.flow.slice(0, p.n), { most, steady } = climbs[0].rise
   return {
-    from, to, pos, meta, flow, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
+    from, to, pos, meta, flow, low, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
     ends: { pos: Float32Array.of(...pos.slice(0, 3), ...pos.slice(-3)), meta: Uint16Array.of(...meta.slice(0, 4), ...meta.slice(-4)), flow: Float32Array.of(...flow.slice(0, 1), ...flow.slice(-1)) },
     facts: {
       changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, floor, block, minPitch, lift: most, steady: steady(1), logo: logo.fits && !d.shape.win?.flip && !S.open ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),

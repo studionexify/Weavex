@@ -224,7 +224,7 @@ export const logoSpot = ({ shape, print }: Pick<Design, 'shape' | 'print'>) => p
 /** Everything about a path that is known before its lines are added up. */
 type Facts = Pick<Stats, 'changes' | 'flush' | 'spiral' | 'box' | 'reach' | 'top' | 'thinnest' | 'lean' | 'needs' | 'logo' | 'widen'> &
   { tower: boolean; slots: number; L: number; floor: number; block: number; minPitch: number; lift: number; steady: number; where: number; eased: number | null; glass: { width: number; at: number } | null }
-export interface Part { from: number; to: number; pos: Float32Array; meta: Uint16Array; flow: Float32Array; layerStart: Uint32Array; layerTop: Float32Array; layerSlot: Uint8Array; skip: number; sums: Sums; /** Its first and last point. */ ends: Pick<Toolpath, 'pos' | 'meta' | 'flow'>; facts: Facts }
+export interface Part { from: number; to: number; pos: Float32Array; meta: Uint16Array; flow: Float32Array; /** Points where the line is thinner than its layer: how much of the height is missing. */ low?: Map<number, number>; layerStart: Uint32Array; layerTop: Float32Array; layerSlot: Uint8Array; skip: number; sums: Sums; /** Its first and last point. */ ends: Pick<Toolpath, 'pos' | 'meta' | 'flow'>; facts: Facts }
 
 export const makePath = (d: Design): Toolpath => join(d, [makePart(d)])
 

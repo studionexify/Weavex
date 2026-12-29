@@ -173,8 +173,9 @@ test('with a loop inside, no ring starts or stops on the outside of the wall, in
     for (let i = from; i < p.layerStart[p.stats.layers - 8]; i++) { while (p.layerStart[j + 1] <= i) j++; if (p.meta[4 * i + 2] === TRAVEL) { if (p.meta[4 * i + 1] !== 65535) all.push({ j, a: at(from), b: at(i) }); from = i + 1 } }
     return { all, p }
   }
+  assert.equal(runs(d => { d.stitch.out = 0 }).all.length, 0) // on a plain wall in one colour each layer runs on into the next: one line without a stop
   for (const change of [() => {}, (d: Design) => { d.color.mode = 'stripes'; d.color.stripes = [{ slot: 0, h: 3 }, { slot: 1, h: 1 }] }, (d: Design) => { d.color.mode = 'duet' }]) {
-    const { all, p } = runs(change); assert.equal(new Set(all.map(r => r.j)).size, all.length); assert.ok(all.length > p.stats.layers - 20) // one line for each layer
+    const { all, p } = runs(change); assert.equal(new Set(all.map(r => r.j)).size, all.length); if (p.stats.changes) assert.ok(all.length > p.stats.layers - 20) // one line for each layer
     for (const { j, a, b } of all) assert.ok(a < 29.6 && b < 29.6, `layer ${j} starts at ${a} and stops at ${b}`)
   }
 })
@@ -873,10 +874,23 @@ test('no join shows: a plain layer closes with a scarf that is full all the way 
       if (!plain || p.stats.changes && p.layerSlot[j] !== p.layerSlot[j - 1]) continue
       // over a stretch as long as a nozzle hole and a half, the outer line is as full as anywhere else
       const each = (2 * Math.PI * wall) / A, sums = Array.from(full, (_, a) => { let t = 0; for (let k = 0; k < 6; k++) t += full[(a + k) % A]; return t / 6 / each }), mid = [...sums].sort((a, b) => a - b)[A / 2]
-      scarfs++; assert.ok(Math.min(...sums) > 0.85 * mid && Math.max(...sums) < 1.2 * mid, `${d.name} ${id} layer ${j}: ${Math.min(...sums) / mid} to ${Math.max(...sums) / mid}`)
+      scarfs++; assert.ok(Math.min(...sums) > 0.94 * mid && Math.max(...sums) < 1.06 * mid, `${d.name} ${id} layer ${j}: ${Math.min(...sums) / mid} to ${Math.max(...sums) / mid}`)
     }
     assert.ok(scarfs > 15, `${scarfs}`)
   }
+})
+test('the extremes print hardly ever stops, its scarfs never stand in a column, and it is drawn as thin as it prints', () => {
+  const d = extremePiece(small(d => { d.print.printer = 'u1' })), part = makePart(d), p = join(d, [part]), s = gather(d, [thin(makePart(d), 0.05)]), L = p.stats.layers, starts: number[] = []; let stops = 0
+  for (let j = 6; j < L; j++) {
+    if (p.meta[4 * p.layerStart[j] - 2] === TRAVEL) stops++
+    let i = p.layerStart[j]; while (Math.hypot(p.pos[3 * i], p.pos[3 * i + 1]) < 20.6) i++
+    if (part.low!.has(i)) starts[j] = Math.atan2(p.pos[3 * i + 1], p.pos[3 * i]) * 21
+  }
+  assert.ok(stops < 0.3 * L, `${stops} stops in ${L} layers`)
+  const plain = starts.filter((_, j) => p.layerTop[j] > 30); assert.ok(plain.length > 40)
+  for (const a of plain) { const same = plain.filter(b => Math.abs(a - b) < 1).length; assert.ok(same < 0.2 * plain.length, `${same} of ${plain.length} scarfs start at one place`) }
+  const tones = new Set(Array.from(s.meta.filter((_, i) => i % 4 === 2), v => v === TRAVEL ? 0 : v >> 8)); assert.ok(tones.size > 10 && Math.max(...tones) <= 200)
+  assert.ok(p.meta.every((v, i) => i % 4 !== 2 || v < 4 || v === TRAVEL)) // the print itself only knows colours
 })
 test('a long stitch stands on the one below and holds on to the wall with a foot', () => {
   const p = makePath(extremePiece(small(d => { d.print.printer = 'u1' }))), at = (i: number) => [p.pos[3 * i], p.pos[3 * i + 1]]; let far = 0, before: number[] = []

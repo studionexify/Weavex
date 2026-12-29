@@ -12,7 +12,7 @@ uniform vec2 size; uniform vec2 stand; // stand: how far the piece is moved over
 in vec3 before; in vec3 a; in vec3 b; in vec3 after; in vec4 ma; in vec4 mb;
 out float vx; out float face; out vec2 vUV; flat out int slot; out float push; flat out int piece; flat out float rise; out vec3 world;
 void main() {
-  slot = int(ma.z + .5);
+  int tone = int(ma.z + .5); slot = tone & 255;
   if (slot > 3 || (!tower && ma.y > 65534.5)) { gl_Position = vec4(2., 2., 2., 1.); return; }
   vec3 A = a, B = b; vec3 dir = B - A; float len = length(dir);
   dir = len > 1e-5 ? dir / len : vec3(1., 0., 0.);
@@ -22,10 +22,12 @@ void main() {
   vec3 other = position.y < .5 ? a - before : after - b; float ol = length(other); bool bent = ol > 1e-5 && ol < 9. && dot(other, dir) > .2 * ol;
   vec3 way = bent ? normalize(other / ol + dir) : dir;
   vec3 e = cross(way, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
-  float r = length(vec2(length(e.xy) * size.x * (1. + extra * mix(ma.w, mb.w, position.y) / 65535.), e.z * size.y)) * .5;
+  // a line thinner than its layer still has its top where the nozzle was
+  float less = mix(float(tone >> 8), float(int(mb.z + .5) >> 8), position.y) / 200.; p.z += .5 * size.y * less;
+  float r = length(vec2(length(e.xy) * size.x * (1. + extra * mix(ma.w, mb.w, position.y) / 65535.), e.z * size.y * (1. - less))) * .5 * step(less, .94);
   // lines only a few pixels wide overlap more, so no light slips between them
   float wide = r * 2. * projectionMatrix[1][1] * px * .5 / -(viewMatrix * vec4(p + vec3(stand, 0.), 1.)).z;
-  p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) / dot(way, dir) + (bent ? vec3(0.) : dir * (position.y * 2. - 1.) * size.y * .35);
+  p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) / dot(way, dir) + (bent ? vec3(0.) : dir * (position.y * 2. - 1.) * size.y * .35 * (1. - less));
   // a long line keeps its own shade up to a sharp turn, or the turn would smear along it
   vec3 lie = bent ? normalize(mix(way, dir, smoothstep(1., 3., len) * smoothstep(.02, .08, 1. - dot(other / ol, dir)))) : dir;
   world = p; vx = position.x; face = length(cross(lie, view)); // 1 where the line is seen from its side, 0 where it runs straight at the viewer

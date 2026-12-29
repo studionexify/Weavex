@@ -1,4 +1,4 @@
-import { type ReactNode, createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type Design, type Pattern, type PatternType, type PuffType, type Shape, type StitchType, MOTIONS, PATTERNS, PUFFS, clamp, defaultDesign, presetShape } from '../engine/design.ts'
 import { PARTS, type PartKind } from '../engine/parts.ts'
 import { type Steady, bunchAt, forkAt, swayAt } from '../engine/motion.ts'
@@ -41,14 +41,15 @@ export function Pages({ lead, edge, end, children }: { /** Stands before the pag
 export const Back = ({ children, onClick }: { children: ReactNode; onClick: () => void }) => <button className="back" onClick={onClick}><Icon name="down" />{children}</button>
 
 /** A big library in named groups, a page at a time. The arrows lead on into the next group, the search looks through all of them, and Adjust opens the settings of the one in use. */
-export function Gallery<T extends string>({ label, groups, value, options, onPick, words, find = false, big = false, dense = false, adjust, foot, sections, every = groups }: {
+export function Gallery<T extends string>({ label, groups: given, value, options, onPick, words, find = false, big = false, dense = false, all, adjust, foot, sections, every = given }: {
   label: string; groups: readonly { label: string; items: readonly T[] }[]; value: T | null
   options: (id: T) => { label: string; art?: ReactNode }; onPick: (v: T) => void
   /** More words that should find this one, besides its name and its group. */ words?: (id: T) => string
-  /** The search box always shows, where there is room. */ find?: boolean; /** Two large pictures in a row. */ big?: boolean; /** Many small pictures in a row. */ dense?: boolean
+  /** The search box always shows, where there is room. */ find?: boolean; /** Two large pictures in a row. */ big?: boolean; /** Many small pictures in a row, and all of them on show before any group. */ dense?: boolean; /** Name of that first group of all. */ all?: string
   /** Settings of the one in use. */ adjust?: (close: () => void) => ReactNode; /** Beside the Adjust button. */ foot?: ReactNode
   /** Kinds of piece, each with its own groups. */ sections?: { value: string; options: readonly { id: string; label: string }[]; onPick: (id: any) => void }; /** Searched, when that is more than the groups on offer. */ every?: readonly { label: string; items: readonly T[] }[]
 }) {
+  const groups = useMemo(() => dense && given.length > 1 ? [{ label: all ?? `All ${label.toLowerCase()}`, items: given.flatMap(g => g.items) }, ...given] : given, [given, dense, all, label])
   const mine = groups.findIndex(g => value !== null && g.items.includes(value)), [open, setOpen] = useState(Math.max(0, mine)), [ask, setAsk] = useState<string | null>(null), [list, setList] = useState(false), [end, setEnd] = useState(false), [full, setFull] = useState(false), [here, setHere] = useState<T | null>(null), [tune, setTune] = useState(false)
   // the groups on offer change when another section is picked
   const at = open < groups.length ? open : Math.max(0, mine), section = sections?.options.find(x => x.id === sections.value)?.label, lists = !!sections || groups.length > 1

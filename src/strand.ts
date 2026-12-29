@@ -11,6 +11,9 @@ uniform vec2 size; uniform vec2 stand; // stand: how far the piece is moved over
  uniform bool tower; uniform float extra; uniform float px;
 in vec3 before; in vec3 a; in vec3 b; in vec3 after; in vec4 ma; in vec4 mb;
 out float vx; out float face; out vec2 vUV; flat out int slot; out float push; flat out int piece; flat out float rise; out vec3 world;
+#ifdef ROUND
+out float bulge;
+#endif
 void main() {
   int tone = int(ma.z + .5); slot = tone & 255;
   if (slot > 3 || (!tower && ma.y > 65534.5)) { gl_Position = vec4(2., 2., 2., 1.); return; }
@@ -19,31 +22,46 @@ void main() {
   vec3 p = mix(A, B, position.y);
   vec3 view = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - p - vec3(stand, 0.));
   // where the line runs on, both parts turn halfway towards each other, so they meet without a gap or a crease
-  vec3 other = position.y < .5 ? a - before : after - b; float ol = length(other); bool bent = ol > 1e-5 && ol < 9. && dot(other, dir) > .2 * ol;
-  vec3 way = bent ? normalize(other / ol + dir) : dir;
+  vec3 other = position.y < .5 ? a - before : after - b; float ol = length(other);
+  // by the corner as it shows from here: a flat corner seen from its side hardly bends, and the line must not swell there
+  vec3 flatDir = dir - view * dot(dir, view), flatOther = other - view * dot(other, view); float fd = length(flatDir), fo = length(flatOther);
+  bool bent = ol > 1e-5 && ol < 9. && fd > .02 && fo > .02 * ol && dot(flatDir, flatOther) > .2 * fd * fo;
+  vec3 way = bent ? normalize(flatOther / fo + flatDir / fd) : dir;
   vec3 e = cross(way, view); float l = length(e); e = l > 1e-4 ? e / l : vec3(0., 0., 1.);
   // a line thinner than its layer still has its top where the nozzle was
   float less = mix(float(tone >> 8), float(int(mb.z + .5) >> 8), position.y) / 200.; p.z += .5 * size.y * less;
   float r = length(vec2(length(e.xy) * size.x * (1. + extra * mix(ma.w, mb.w, position.y) / 65535.), e.z * size.y * (1. - less))) * .5 * step(less, .94);
   // lines only a few pixels wide overlap more, so no light slips between them
   float wide = r * 2. * projectionMatrix[1][1] * px * .5 / -(viewMatrix * vec4(p + vec3(stand, 0.), 1.)).z;
-  p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) / dot(way, dir) + (bent ? vec3(0.) : dir * (position.y * 2. - 1.) * size.y * .35 * (1. - less));
+  p += e * position.x * r * mix(1.6, 1.06, smoothstep(2., 6., wide)) / (bent ? dot(way, flatDir) / fd : 1.) + (bent ? vec3(0.) : dir * (position.y * 2. - 1.) * size.y * .35 * (1. - less));
   // a long line keeps its own shade up to a sharp turn, or the turn would smear along it
-  vec3 lie = bent ? normalize(mix(way, dir, smoothstep(1., 3., len) * smoothstep(.02, .08, 1. - dot(other / ol, dir)))) : dir;
+  float turn = 1. - dot(other, dir) / max(ol, 1e-5);
+  vec3 lie = bent && turn < 1.9 ? normalize(mix(normalize(other / ol + dir), dir, max(smoothstep(1., 3., len) * smoothstep(.02, .08, turn), smoothstep(.12, .25, turn)))) : dir;
   world = p; vx = position.x; face = length(cross(lie, view)); // 1 where the line is seen from its side, 0 where it runs straight at the viewer
   float du = mb.x - ma.x;
   vUV = vec2(ma.x + (abs(du) > 32767. ? 0. : du * position.y), ma.y) / 65534.;
   piece = ma.y > 65534.5 ? 0 : 1;
   push = mix(ma.w, mb.w, position.y) / 65535.; rise = mb.w - ma.w;
   gl_Position = projectionMatrix * viewMatrix * vec4(p + vec3(stand, 0.), 1.);
+#ifdef ROUND
+  vec3 v = view - dir * dot(view, dir); vec4 q = projectionMatrix * viewMatrix * vec4(p + vec3(stand, 0.) + view * .5 * length(vec2(length(v.xy) * size.x, v.z * size.y * (1. - less))), 1.);
+  bulge = .5 * (q.z / q.w - gl_Position.z / gl_Position.w);
+#endif
 }`
 export const frag = /* glsl */ `
 precision highp float;
 uniform vec3 colors[4]; uniform vec2 focus; uniform bool focusOn; uniform bool pick; uniform sampler2D paint; uniform bool painting;
 uniform float hollowAt; uniform vec4 duo; // two-tone: stitch colour, background colour, 1 if both stitch, 2 if they stand side by side, 3 if they cross
 in float vx; in float face; in vec2 vUV; flat in int slot; in float push; flat in int piece; flat in float rise; in vec3 world;
+#ifdef ROUND
+in float bulge;
+#endif
 out vec4 color;
 void main() {
+#ifdef ROUND
+  // flat strips cut through each other where lines lie side by side, which shows as ticks; round ones meet in the groove between them
+  gl_FragDepth = gl_FragCoord.z + bulge * sqrt(max(0., 1. - vx * vx));
+#endif
   if (pick) {
     if (piece == 0) discard;
     float u = floor(vUV.x * 65535.), v = floor(vUV.y * 65535.);
@@ -71,6 +89,9 @@ void main() {
   }
   color = vec4(pow(lit, vec3(1. / 2.2)), 1.);
 }`
+
+/** The same look with each line as deep as a round one, for a view at rest: it asks more of the graphics card than turning a piece allows. */
+export const roundOf = (m: THREE.ShaderMaterial) => { const r = m.clone(); r.uniforms = m.uniforms; r.defines = { ROUND: 1 }; return r }
 
 export const TOUCH = matchMedia('(pointer:coarse)').matches
 /** Lines drawn in a still picture: more would not fit in a phone's graphics memory. */

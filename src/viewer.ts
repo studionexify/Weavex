@@ -6,7 +6,7 @@ import { spots } from './engine/parts.ts'
 import { outlines, profile } from './engine/shape.ts'
 import { type Lines } from './engine/settle.ts'
 import { type Shown } from './engine/thin.ts'
-import { STILL, Strand, TOUCH, frag, vert } from './strand.ts'
+import { STILL, Strand, TOUCH, frag, roundOf, vert } from './strand.ts'
 import { FRAMES, type Look, type Shot, Studio } from './studio.ts'
 
 /** Lines drawn while things move, and pixels per screen pixel. Each step is lighter, and a device that stutters moves one down for good. */
@@ -19,7 +19,7 @@ export class Viewer {
   private cam = new THREE.PerspectiveCamera(28, 1, 5, 6000)
   private orbit: OrbitControls
   private mat: THREE.ShaderMaterial
-  private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  private round: THREE.ShaderMaterial; private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   private table: THREE.Mesh; private bed: THREE.LineSegments
   private pickTarget = new THREE.WebGLRenderTarget(1, 1)
   private paintTex = new THREE.DataTexture(new Uint8Array(PAINT * PAINT), PAINT, PAINT, THREE.RedFormat)
@@ -62,7 +62,7 @@ export class Viewer {
         paint: { value: this.paintTex }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 },
       },
     })
-    this.mesh = new THREE.Mesh(this.quick.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.scene.add(this.mesh)
+    this.round = roundOf(this.mat); this.mesh = new THREE.Mesh(this.quick.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.scene.add(this.mesh)
     this.table = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96).rotateX(Math.PI / 2), [
       new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()])
     this.bed = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x8c4a4e, transparent: true, opacity: 0.4 }))
@@ -110,6 +110,7 @@ export class Viewer {
         this.use(s, STILL, this.path, had ? s.low : low, had ? s.high : high)
       }
     }
+    this.mesh.material = calm ? this.round : this.mat
     this.gl.render(this.scene, this.cam)
   }
   /** The first and last layer that show, with a few to spare. */
@@ -325,6 +326,6 @@ export class Viewer {
     return new Uint8Array(await (await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('No picture'))), 'image/png'))).arrayBuffer())
   }
   get canvas() { return this.gl.domElement }
-  dispose() { cancelAnimationFrame(this.frame); this.studio?.dispose(); this.ro.disconnect(); this.orbit.dispose(); this.quick.geo.dispose(); this.still.geo.dispose(); this.mat.dispose(); this.gl.dispose()
+  dispose() { cancelAnimationFrame(this.frame); this.studio?.dispose(); this.ro.disconnect(); this.orbit.dispose(); this.quick.geo.dispose(); this.still.geo.dispose(); this.mat.dispose(); this.round.dispose(); this.gl.dispose()
     const el = this.gl.domElement; el.removeEventListener('webglcontextlost', this.lost); if (!this.gl.getContext().isContextLost()) this.gl.forceContextLoss(); el.remove() }
 }

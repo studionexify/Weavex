@@ -3,7 +3,7 @@ import { type Part, type Toolpath, stats } from './path.ts'
 
 /** A path to look at, never to print: points that no eye could miss are left out. */
 export type Shown = Omit<Toolpath, 'flow'> & { floor: number; block: number }
-export type Piece = Omit<Part, 'pos' | 'meta' | 'flow' | 'low' | 'under'> & { pos: Float32Array; meta: Uint16Array }
+export type Piece = Omit<Part, 'pos' | 'meta' | 'flow' | 'low' | 'seenAt' | 'under'> & { pos: Float32Array; meta: Uint16Array }
 
 /** Leaves out points that lie within `tol` mm of the line without them. Ends of layers, colours and travels stay, and points that `apart` tells from the last one kept. */
 export function slim(P: Float32Array, M: Uint16Array, n: number, starts: Uint32Array, from: number, to: number, tol: number, apart: (i: number, last: number) => boolean) {
@@ -33,9 +33,10 @@ export function slim(P: Float32Array, M: Uint16Array, n: number, starts: Uint32A
   while (j <= to) layerStart[j++] = k
   return { pos: pos.slice(0, 3 * k), meta: meta.slice(0, 4 * k), layerStart, count: k }
 }
-export function thin({ pos, meta: whole, flow, low, ...part }: Part, tol: number): Piece {
+export function thin({ pos: real, meta: whole, flow, low, seenAt, ...part }: Part, tol: number): Piece {
   // how thin a line is goes above its colour, in 200ths, so it is drawn as thin as it prints
   const meta = low?.size ? whole.slice() : whole; low?.forEach((v, i) => { if (meta[4 * i + 2] < 4) meta[4 * i + 2] += 256 * Math.round(v * 200) })
+  const pos = seenAt?.size ? real.slice() : real; seenAt?.forEach((at, i) => pos.set(at, 3 * i))
   const { count: _, ...lines } = slim(pos, meta, flow.length, part.layerStart, part.from, part.to, tol, i => Math.abs(meta[4 * i] - meta[4 * i - 4]) > 32767)
   return { ...part, ...lines }
 }

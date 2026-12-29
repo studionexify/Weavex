@@ -77,6 +77,7 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
   for (const o of mark) for (let i = 0; i < o.length; i += 2) { const x = o[i], y = o[i + 1]; o[i] = logo.x + x * lc - y * ls; o[i + 1] = logo.y + x * ls + y * lc }
   const slots = layerSlots(d, layers)
   const p = new Points(), layerStart = new Uint32Array(L + 1), low = new Map<number, number>() // points where the line is thinner than its layer: how much of the height is missing
+  const seenAt = new Map<number, [number, number]>()
   const turns = takesTurns(d.color.mode), every = turns ? 2 : Math.max(1, T.every)
   const tall = every * Math.max(1, T.tall), rows = Math.max(1, Math.round(L / tall))
   const bandAt = (j: number) => { const v = mid(j); let hit = null; for (const b of d.bands) if (v >= b.from && v <= b.to) hit = b; return hit }
@@ -381,7 +382,7 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
       const whole = follow(skip > 3 && unit.length > 7 ? unit.filter((_, i) => i % 2 === 0) : skip > 1 ? unit : rounded(unit, pitch, out, lw)), bare = follow([[0, 0], [0.5, 0]])
       const lower = !straightUp && !turns && !tinted && type !== 'line' && skip === 1 && row * tall > floor ? row * tall - 1 : 0, below = lower ? (bandAt(lower)?.size ?? 1) / (band?.size || 1) : 0
       let prior = 0 // how far round the last point was
-      stitching: for (let c = 0; c < (spiral ? steps : N * last + 1); c++) {
+      const stitchAt = (c: number) => {
         const col = Math.floor((((base + c) % N) + N) % N), t0 = time(c + 0.5), look = straightUp ? t : t0, raw = place0(c + 0.5), centred = comb(raw, t0), su = frac(centred)
         const place = placeAround(k, su, loops.length), print = (u: number) => patternAt(pattern, u, look, Math.floor(u * cols + 1e-6), row, cols, rows, aspect)
         // a neck holds a slice of the pattern, so its two ends melt together on the hidden side, between the necks
@@ -411,17 +412,34 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
         const share = push && crowded ? (slimmer[Math.round(push * most * 20)] ??= slimBy(shape, push * most)) : 1
         let path = shape === unit ? whole : straight ? bare : follow(shape)
         // Where a long strand only touches the wall at a point, the nozzle pulls it off again as it turns. So it runs along the wall for a bit, pressed into the loop inside.
-        if (long && !straight && far > FREE) { const e = Math.min(0.2, 0.7 / pitch), y0 = (-0.2 * lw) / far; path = [[0, y0], [e, y0], ...path.slice(1).map(([x, y]): [number, number] => [e + (1 - 2 * e) * x, y]), [1 - e, y0]] }
+        if (long && !straight && far > FREE) { const e = Math.min(0.2, 0.7 / pitch), y0 = inside ? (-0.2 * lw) / far : 0; path = [[0, y0], [e, y0], ...path.slice(1).map(([x, y]): [number, number] => [e + (1 - 2 * e) * x, y]), [1 - e, y0]] }
+        return { path, straight, far, most, push, share, seen, deep, both, merged, rests: bearing < reachOut }
+      }
+      const known = new Map<number, ReturnType<typeof stitchAt>>(), stitch = (c: number) => { let s = known.get(c); if (!s) known.set(c, s = stitchAt(c)); return s }
+      // With no loop inside, the wall would stand open behind the stitches. So where a patch of them starts, the line first goes along the wall to the end of the patch and back, in two narrower lines, and then stitches onto that.
+      const half = Math.max(lw / 2, 0.9 * P.tip), foot = 2 * half - 0.15 * lw, covers = (c: number) => { if (!spiral || skip > 1 || c >= steps) return false; const s = stitch(c); return !s.straight && s.far > 0.6 * lw }
+      const along = (from: number, to: number, off: number) => {
+        for (let i = 0, n = Math.max(1, Math.ceil((Math.abs(to - from) * pitch) / stride)); i <= n; i++) {
+          const x = lerp(from, to, i / n), q = clamp(x / steps, 0, 1), raw = place0(x), s = comb(raw, time(x)), [px, py] = at(s, off, 0), [h, more] = level(s, raw, q)
+          p.scale = lap * plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, q)); seenAt.set(p.n, at(s, 0, 0)); // the two melt into one wall, and are drawn as one line
+          p.add(px, py, base0 + high * q + h, placeAround(k, s, loops.length), V, slot, 0, Math.max(0.03, (more * half) / lw))
+        }
+      }
+      let covered = 0
+      stitching: for (let c = 0; c < (spiral ? steps : N * last + 1); c++) {
+        const { path, most: sole, push, share, seen, deep, both, merged, rests } = stitch(c)
+        if (c >= covered && covers(c)) { covered = c + 1; while (covers(covered)) covered++; along(c, covered + (0.3 * lw) / pitch, (half - lw) / 2); along(covered, c, (3 * half - lw) / 2) }
+        const step = c < covered ? foot : 0, most = step ? Math.max((long || rests ? 0.4 : 0.7) * sole, sole - step / push) : sole // where little lies below, the foot counts as part of the reach
         for (const [x, y] of path) {
           const q = (c + x) / (spiral ? steps : N), raw = place0(c + x), s = comb(raw, time(c + x)), w = second && !both && !merged ? push : push * y
           rise = spiral ? q : 1
           const [drop, full] = scarf ? wedge(q) : [0, 1]
-          const off = second && !both && !merged ? Math.min(w * most, ledge) : w * most, [px, py] = at(s, off, off * slant)
+          const off = second && !both && !merged ? Math.min(w * most, ledge) : step + w * most, [px, py] = at(s, off, (off - step) * slant)
           const [h, more] = level(s, raw, rise), z = (spiral ? base0 + high * q : z1) + h - drop * more
           // a spiral thins out bit by bit on its way round
           // a turn that runs on past a full round climbs less on each round, so it needs less plastic
           if (spiral) p.scale = lap * plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, q))
-          if (full < 1) low.set(p.n, 1 - full)
+          const thick = spiral && wall === 0 ? q : full; if (thick < 1) low.set(p.n, 1 - thick)
           p.add(px, py, z, placeAround(k, s, loops.length), V, seen, Math.max(0, w) * deep, Math.max(0.03, (spiral && wall === 0 ? q : 1) * (1 + T.extra * Math.max(0, w)) * more * share * full))
           if (spiral) continue
           const n = p.n - 1
@@ -456,7 +474,7 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
 
   const pos = p.pos.slice(0, 3 * p.n), meta = p.meta.slice(0, 4 * p.n), flow = p.flow.slice(0, p.n), { most, steady } = climbs[0].rise
   return {
-    from, to, pos, meta, flow, low, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
+    from, to, pos, meta, flow, low, seenAt, layerStart, layerTop: top, layerSlot: slots, skip, sums: tally(d, pos, meta, flow),
     ends: { pos: Float32Array.of(...pos.slice(0, 3), ...pos.slice(-3)), meta: Uint16Array.of(...meta.slice(0, 4), ...meta.slice(-4)), flow: Float32Array.of(...flow.slice(0, 1), ...flow.slice(-1)) },
     facts: {
       changes, flush, tower: !!tower, slots: new Set(slots).size, spiral, box, reach, top: H + most, L, floor, block, minPitch, lift: most, steady: steady(1), logo: logo.fits && !d.shape.win?.flip && !S.open ? logo.width : 0, widen: (LOGO_MIN / 2 + margin) / (logo.room / 2 + margin),

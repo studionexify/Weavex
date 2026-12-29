@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Printer } from '../engine/printers.ts'
 import type { Shown } from '../engine/thin.ts'
-import { STILL, Strand, TOUCH, frag, vert } from '../strand.ts'
+import { STILL, Strand, TOUCH, frag, roundOf, vert } from '../strand.ts'
 import type { Version } from './pack.ts'
 import type { Suited } from './stitch.ts'
 
@@ -11,7 +11,7 @@ const QUICK = TOUCH ? 100_000 : 300_000
 export class BedView {
   private gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
   private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(28, 1, 5, 8000); private orbit: OrbitControls
-  private mat: THREE.ShaderMaterial; private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  private mat: THREE.ShaderMaterial; private round: THREE.ShaderMaterial; private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   private quick = new Strand(); private still = new Strand(); private bed = new THREE.Group()
   private plate = new THREE.MeshBasicMaterial(); private rim = new THREE.MeshBasicMaterial(); private fine = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.35 }); private bold = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.8 }); private off = new THREE.MeshBasicMaterial({ color: 0xc8321f, transparent: true, opacity: 0.35 })
   private path?: Shown; private size = [220, 220]; private lh = 0.3; private mid = [0, 0]; private shift = [0, 0]; private upto = 1
@@ -31,7 +31,7 @@ export class BedView {
     this.mat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide, uniforms: {
       size: { value: new THREE.Vector2(0.6, 0.3) }, stand: { value: new THREE.Vector2() }, pick: { value: false }, px: { value: 800 }, tower: { value: true }, extra: { value: 0 }, colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, focus: { value: new THREE.Vector2(0, 1) }, focusOn: { value: false },
       paint: { value: null }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 } } })
-    this.mesh = new THREE.Mesh(this.quick.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false
+    this.round = roundOf(this.mat); this.mesh = new THREE.Mesh(this.quick.geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false
     this.scene.add(this.bed, this.mesh); this.drag(el)
     this.ro = new ResizeObserver(() => { const w = host.clientWidth || 1, h = host.clientHeight || 1; this.gl.setSize(w, h, false); this.mat.uniforms.px.value = el.height; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true }); this.ro.observe(host)
     this.loop()
@@ -50,6 +50,7 @@ export class BedView {
       s.load(this.path, s === this.still ? STILL : QUICK); s.upto(Math.max(1, Math.round(this.upto * this.path.layerTop.length)))
       this.mesh.geometry = s.geo; this.mesh.visible = true; this.mat.uniforms.size.value.y = this.lh * s.skip
     }
+    this.mesh.material = calm ? this.round : this.mat
     this.gl.render(this.scene, this.cam)
   }
   /** A finger or the left button moves the piece while this is on, and two fingers or the right button turn the view. */
@@ -108,5 +109,5 @@ export class BedView {
     this.cam.position.copy(was[0]); this.orbit.target.copy(was[1]); this.upto = was[2]; this.goal = was[3]; this.orbit.update(); this.dirty = true
     return new Uint8Array(await (await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('No picture'))), 'image/png'))).arrayBuffer())
   }
-  dispose() { cancelAnimationFrame(this.frame); this.ro.disconnect(); this.orbit.dispose(); this.quick.geo.dispose(); this.still.geo.dispose(); this.mat.dispose(); this.gl.dispose(); this.gl.domElement.remove() }
+  dispose() { cancelAnimationFrame(this.frame); this.ro.disconnect(); this.orbit.dispose(); this.quick.geo.dispose(); this.still.geo.dispose(); this.mat.dispose(); this.round.dispose(); this.gl.dispose(); this.gl.domElement.remove() }
 }

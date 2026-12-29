@@ -1,6 +1,6 @@
 import { type Band, type Design, defaultDesign, presetShape } from './design.ts'
 import { newPart } from './parts.ts'
-import { PRINTERS, line } from './printers.ts'
+import { line } from './printers.ts'
 
 /** Zones from the foot up, in mm, each with its own kind of work. A stitch size of 0 leaves a smooth wall. */
 export const ZONES: { to: number; type: Band['type']; size: number; shows: string }[] = [
@@ -8,26 +8,22 @@ export const ZONES: { to: number; type: Band['type']; size: number; shows: strin
   { to: 11, type: 'bead', size: 1, shows: 'beads that come and go' },
   { to: 16, type: 'loop', size: 1.3, shows: 'loops that reach out over nothing' },
   { to: 24.5, type: 'plain', size: 0, shows: 'leaning wall with raised gems' },
-  { to: 31, type: 'zigzag', size: 0.9, shows: 'sharp corners, and rings of a second colour' },
+  { to: 31, type: 'zigzag', size: 0.9, shows: 'sharp corners' },
   { to: 34, type: 'plain', size: 0, shows: 'neck and rim' },
 ]
 
 // shortcut: TPU takes about an hour, and a 0.2 nozzle three quarters of one
 /** One small piece with every kind of work the engines do, to print in under half an hour and photograph. It uses the printer, filaments and nozzle that are set. */
 export function testPiece(now: Design): Design {
-  const d = defaultDesign(), p = now.print, pr = PRINTERS[p.printer], tall = ZONES[ZONES.length - 1].to, shape = presetShape('cylinder'), thread = line(p.tip)
-  const a = now.color.a, b = now.color.b === a ? (a + 1) % 4 : now.color.b
-  const bands: Band[] = ZONES.map((z, i) => ({ id: i + 1, from: i ? ZONES[i - 1].to / tall : 0, to: z.to / tall, type: z.type, size: z.size, slot: null })), top = bands[4]
-  // colour changes cost seconds with a nozzle for each colour, and minutes with one for all, too long where the filament flows slowly
-  const slow = p.tip > 0.4 || p.flow < (pr.flush ? 11 : 10), rings = !pr.multi || (slow && pr.flush) ? 0 : pr.flush ? 1 : 4, step = pr.flush ? 0 : 2 * thread.lh
-  for (let i = 0; i < rings; i++) { const from = (26.5 + i * step) / tall; bands.push({ ...top, id: 10 + i, from, to: from + (pr.flush ? 2.4 : thread.lh * 0.98) / tall, slot: b }) }
+  const d = defaultDesign(), p = now.print, tall = ZONES[ZONES.length - 1].to, shape = presetShape('cylinder'), thread = line(p.tip)
+  const bands: Band[] = ZONES.map((z, i) => ({ id: i + 1, from: i ? ZONES[i - 1].to / tall : 0, to: z.to / tall, type: z.type, size: z.size, slot: null }))
   return {
     ...d, name: 'Weavex test', trial: true,
     shape: { ...shape, height: tall, width: 48, pts: [0.88, 0.86, 0.86, 0.9, 1, 0.9, 0.82], parts: [{ ...newPart('gem', 0.1, 20.5 / tall), around: 9, size: 9, out: 2.4 }] },
     stitch: { ...d.stitch, count: 35, out: 1.2, width: 0.8, tall: 2, every: 1, drift: 0.5, sway: 1, lift: 0.6, liftCount: 3 },
-    pattern: { ...d.pattern, type: 'checks', size: 5, fade: 0 }, color: { ...now.color, mode: 'solid', a, b }, bands,
-    // a second loop inside, to show that the wall hides its joins, unless that would take more than half an hour
-    print: { ...p, ...thread, loops: slow ? 1 : 2, floor: 5, // a fifth layer, as two do not close smoothly over the logo
+    pattern: { ...d.pattern, type: 'checks', size: 5, fade: 0 }, color: { ...now.color, mode: 'solid' }, bands,
+    // One line from the floor to the rim, twice as wide as the nozzle, or narrower where that would take more than half an hour. With a second loop the nozzle has to go in and out once a layer, and every one of those joins leaves a mark on both sides of the wall.
+    print: { ...p, ...thread, lw: Math.round(p.tip * Math.min(p.tip > 0.4 || p.flow < 11 ? 1.5 : 2, p.wide) * 100) / 100, loops: 1, floor: 5, // a fifth layer, as two do not close smoothly over the logo
       brim: 0, tower: true },
   }
 }

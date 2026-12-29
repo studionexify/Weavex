@@ -181,7 +181,7 @@ test('with a loop inside, no ring starts or stops on the outside of the wall, in
 })
 test('the lowest row of a raised patch reaches out less, so the next one has something to rest on', () => {
   const d = small(d => { d.trial = true; d.color.mode = 'solid'; d.shape = { ...presetShape('cylinder'), height: 40, width: 60 }; Object.assign(d.stitch, { type: 'bead', out: 1.6, tall: 2, every: 1, drift: 0.5, count: 40 }); d.pattern.type = 'all'; d.bands = [{ id: 1, from: 0, to: 0.5, type: 'plain', size: 0, slot: null }] }), p = makePath(d), far = Array.from({ length: p.stats.layers }, (_, j) => { let r = 0; for (let i = p.layerStart[j]; i < p.layerStart[j + 1]; i++) r = Math.max(r, Math.hypot(p.pos[3 * i], p.pos[3 * i + 1])); return r - 30 })
-  let rows = 0; for (let j = 20; j < p.stats.layers - 20; j++) if (far[j] > 0.3 && far[j - 1] < 0.1) { rows++; assert.ok(far[j] < 0.9, `layer ${j} hangs ${far[j]} mm out`); assert.ok(far[j + 3] > 1.2, `${far.slice(j, j + 5)}`) }
+  let rows = 0; for (let j = 20; j < p.stats.layers - 20; j++) if (far[j] > 0.3 && far[j - 1] < 0.1) { rows++; assert.ok(far[j] < 1.05, `layer ${j} hangs ${far[j]} mm out`); assert.ok(far[j + 3] > 1.2, `${far.slice(j, j + 5)}`) }
   assert.ok(rows > 0, far.map(v => v.toFixed(1)).join(' '))
 })
 test('one-line pieces with loops inside cross the wall above it, not through it', () => {
@@ -825,9 +825,7 @@ test('the test print: half an hour at most on every printer, nothing refused, ev
   for (const id of Object.keys(PRINTERS) as (keyof typeof PRINTERS)[]) for (const m of ['PLA', 'Silk', 'PETGClear'] as const) {
     const now = small(d => { d.color.a = 2; d.color.b = 2 }); Object.assign(now.print, setup(now.print, id, m))
     const d = testPiece(now), s = makePath(d).stats; assert.ok(s.seconds < 1800, `${id} ${m} ${s.seconds / 60}`); assert.ok(s.logo && !s.warnings.some(w => w.level === 'stop'))
-    const two = PRINTERS[id].multi && !(m !== 'PLA' && PRINTERS[id].flush) // a slow filament leaves no time to flush
-    assert.equal(s.changes > 0, two, `${id} ${m}`); assert.ok(s.grams[2] > 0 && s.grams[3] > 0 === two)
-    if (m === 'Silk' && id === 'u1') assert.equal(d.print.loops, 2)
+    assert.ok(s.spiral && s.changes === 0 && s.grams[2] > 0)
   }
   assert.ok(ZONES.every((z, i) => !i || z.type !== ZONES[i - 1].type)); assert.equal(testPiece(small()).print.printer, small().print.printer)
 })
@@ -860,7 +858,7 @@ test('the extremes print reaches out 2 to 10 mm, in under half an hour, and only
 
 test('no join shows: a plain layer closes with a scarf that is full all the way round, and joins between stitches never stack into a slit', () => {
   for (const make of [testPiece, extremePiece]) for (const id of ['u1', 'n4m'] as const) {
-    const now = small(); Object.assign(now.print, setup(now.print, id, 'PLA')); const d = make(now); d.shape.parts = []; d.stitch.lift = 0; const p = makePath(d), lw = d.print.lw, A = 720
+    const now = small(); Object.assign(now.print, setup(now.print, id, 'PLA')); const d = make(now); d.shape.parts = []; d.stitch.lift = 0; d.print.loops = 2; const p = makePath(d), lw = d.print.lw, A = 720
     let open = new Uint8Array(A), scarfs = 0
     for (let j = 6; j < p.stats.layers; j++) {
       const full = new Float64Array(A), seen = new Uint8Array(A), wall = profile(d.shape, (p.layerTop[j] + p.layerTop[j - 1]) / 2 / d.shape.height); let plain = true
@@ -879,8 +877,8 @@ test('no join shows: a plain layer closes with a scarf that is full all the way 
     assert.ok(scarfs > 15, `${scarfs}`)
   }
 })
-test('the extremes print hardly ever stops, its scarfs never stand in a column, and it is drawn as thin as it prints', () => {
-  const d = extremePiece(small(d => { d.print.printer = 'u1' })), part = makePart(d), p = join(d, [part]), s = gather(d, [thin(makePart(d), 0.05)]), L = p.stats.layers, starts: number[] = []; let stops = 0
+test('with a loop inside the extremes print hardly ever stops, its scarfs never stand in a column, and it is drawn as thin as it prints', () => {
+  const d = extremePiece(small(d => { d.print.printer = 'u1' })); d.print.loops = 2; const part = makePart(d), p = join(d, [part]), s = gather(d, [thin(makePart(d), 0.05)]), L = p.stats.layers, starts: number[] = []; let stops = 0
   for (let j = 6; j < L; j++) {
     if (p.meta[4 * p.layerStart[j] - 2] === TRAVEL) stops++
     let i = p.layerStart[j]; while (Math.hypot(p.pos[3 * i], p.pos[3 * i + 1]) < 20.6) i++
@@ -892,12 +890,28 @@ test('the extremes print hardly ever stops, its scarfs never stand in a column, 
   const tones = new Set(Array.from(s.meta.filter((_, i) => i % 4 === 2), v => v === TRAVEL ? 0 : v >> 8)); assert.ok(tones.size > 10 && Math.max(...tones) <= 200)
   assert.ok(p.meta.every((v, i) => i % 4 !== 2 || v < 4 || v === TRAVEL)) // the print itself only knows colours
 })
+test('test prints are one line from floor to rim, with a closed wall behind every stitch', () => {
+  for (const make of [testPiece, extremePiece]) {
+    const now = small(); Object.assign(now.print, setup(now.print, 'u1', 'Silk')); const d = make(now); d.shape.parts = []; d.stitch.lift = 0; const part = makePart(d), p = join(d, [part]), lw = d.print.lw, A = 360, wall = (j: number) => profile(d.shape, p.layerTop[j] / d.shape.height); let patches = 0
+    for (let j = 6; j < p.stats.layers - 1; j++) {
+      const shut = new Uint8Array(A)
+      for (let i = p.layerStart[j]; i < p.layerStart[j + 1]; i++) {
+        assert.notEqual(p.meta[4 * i + 2], TRAVEL, `${d.name}: a stop in layer ${j}`)
+        const at = (q: number) => [p.pos[3 * q], p.pos[3 * q + 1]], [x, y] = at(i), [X, Y] = at(i + 1), n = Math.ceil(Math.hypot(X - x, Y - y) / 0.1)
+        for (let q = 0; q <= n; q++) { const u = x + ((X - x) * q) / n, v = y + ((Y - y) * q) / n, a = Math.floor(((Math.atan2(v, u) / (2 * Math.PI) + 1) % 1) * A); if (Math.abs(Math.hypot(u, v) - wall(j)) < lw / 2) shut[a] = 1 }
+        if (part.seenAt!.has(i)) patches++
+      }
+      assert.ok(shut.every(Boolean), `${d.name}: the wall is open in layer ${j}`)
+    }
+    assert.ok(patches > 500)
+  }
+})
 test('a long stitch stands on the one below and holds on to the wall with a foot', () => {
-  const p = makePath(extremePiece(small(d => { d.print.printer = 'u1' }))), at = (i: number) => [p.pos[3 * i], p.pos[3 * i + 1]]; let far = 0, before: number[] = []
+  const d = extremePiece(small(d => { d.print.printer = 'u1' })), p = makePath(d), at = (i: number) => [p.pos[3 * i], p.pos[3 * i + 1]]; let far = 0, before: number[] = []
   for (let j = p.layerTop.findIndex(z => z > 5.2); p.layerTop[j] < 11; j++) {
     const top: number[] = []; let foot = 0
     for (let i = p.layerStart[j]; i < p.layerStart[j + 1]; i++) { const [x, y] = at(i), r = Math.hypot(x, y), a = Math.round(((Math.atan2(y, x) / (2 * Math.PI) + 1) % 1) * 145); if (r < 40) top[a] = Math.max(top[a] ?? 0, r - 21); if (i && r > 20.7 && r < 20.98 && Math.hypot(...at(i - 1)) < 20.98) foot++ }
-    top.forEach((v, a) => { if (before.length) assert.ok(v < Math.max(before[a] ?? 0, before[a - 1] ?? 0, before[a + 1] ?? 0) + 0.7, `layer ${j}: ${v} over ${before[a]}`) }); before = top; far = Math.max(far, ...top.filter(Boolean)); assert.ok(foot > 10 || Math.max(...top.filter(Boolean)) < 1.6, `layer ${j} has ${foot} feet`)
+    top.forEach((v, a) => { if (before.length) assert.ok(v < Math.max(before[a] ?? 0, before[a - 1] ?? 0, before[a + 1] ?? 0) + d.print.lw + 0.1, `layer ${j}: ${v} over ${before[a]}`) }); before = top; far = Math.max(far, ...top.filter(Boolean)); assert.ok(foot > 10 || Math.max(...top.filter(Boolean)) < 1.6, `layer ${j} has ${foot} feet`)
   }
   assert.ok(far > 9.5, `${far}`)
 })

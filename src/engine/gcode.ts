@@ -155,7 +155,7 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
       if (!inside(x, y, z)) throw new Error(`The path leaves the ${pr.name} bed. Make the piece smaller.`)
       if (jump) { go(i, x, y, z, meta[4 * i + 1] > 0 && meta[4 * i + 1] < 65535); owe = 0 } else {
         const l = Math.hypot(x - X, y - Y, z - Z)
-        owe += l * area * flow[i - 1] / FILAMENT
+        owe += l * area * flow[i - 1] * spools[slot].ratio / FILAMENT
         if (l < 0.02) { if (meta[4 * i + 2] === TRAVEL) jump = true; continue }
         say(`G1 X${x.toFixed(3)} Y${y.toFixed(3)}${z.toFixed(3) !== Z.toFixed(3) ? ` Z${z.toFixed(3)}` : ''} E${owe.toFixed(5)}${feed(Math.min(pace, Math.floor((2 * spools[slot].flow) / (area * flow[i - 1])) / 2))}`) // only the fat stretches go slower, in steps of 0.5 mm/s
         drawn[spools[slot].at] += owe; owe = 0; X = x; Y = y; Z = z
@@ -181,7 +181,7 @@ export function writeGcode({ name, printer: pr, tip, lw, lh, spools, apart, shif
     say(`; total layers count = ${stats.layers}`)
     say(`; estimated printing time (normal mode) = ${clock}`)
     config(Object.entries({
-      filament_density: each(s => s.density), filament_diameter: four(1.75), filament_flow_ratio: four(1), filament_is_support: four(0), filament_colour_mode: four(0), filament_multi_colors: placed.map(s => s.color).join(';'),
+      filament_density: each(s => s.density), filament_diameter: four(1.75), filament_flow_ratio: each(s => s.ratio), filament_is_support: four(0), filament_colour_mode: four(0), filament_multi_colors: placed.map(s => s.color).join(';'),
       filament_max_volumetric_speed: each(s => Math.min(s.flow, s.maxFlow)), filament_retract_length_toolchange: four(pr.toolRetract), filament_settings_id: placed.map(s => `"Generic ${plain(s.type)}"`).join(';'), filament_vendor: four('Generic').join(';'), filament_volume_type: 'standard',
       line_width: lw, nozzle_diameter: four(tip), nozzle_temperature: each(s => s.nozzle), chamber_temperature: four(0), outer_wall_speed: speed.toFixed(1), outer_wall_acceleration: pr.accel, print_sequence: 'by layer', printer_settings_id: `${pr.name} (${tip} nozzle)`, process_flow_support: 'standard,high_flow',
       first_layer_bed_temperature: start.bed, first_layer_temperature: start.nozzle, first_layer_height: path.layerTop[0].toFixed(3),

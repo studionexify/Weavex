@@ -72,6 +72,14 @@ Every design belongs to a section (vases, planters, bowls, trophies, lamps, cand
 
 Speed belongs to the machine: each printer starts from the outer wall speed of the owner's sliced files. It drops only where it must: under the flow limit (just the fat stretches), where the third layer spans the logo, where the nozzle could not rise and fall in time, and on small rings that need time to cool, never below 45 mm/s for that. Klipper files name a slicer in the first lines and end with the facts of the print, because the Snapmaker U1 refuses files whose slicer it does not know (`metadata.py` in Snapmaker's u1-moonraker).
 
+## Filaments and the test print
+
+`materials.ts` holds every filament type: heat, bed, flow, top speed, cooling, flow ratio and wear. Heat, speed and wear come from Numakers' product pages and slicer profiles (December 2026); where Numakers gives no flow limit, it is the slicers' number for that kind. Flow is held at 15 mm³/s. A printer's own numbers, in `printers.ts`, come first. Each colour can be another type: each prints at its own heat, and the slowest one sets the speed.
+
+`testpiece.ts` is the test print in Print → Save: a 48 mm wide piece with one kind of work in each zone (`ZONES`), under 30 minutes with a 0.4 nozzle on every printer except in TPU. Photos of it show which part of the engine to improve.
+
+A spiral with several loops runs past a full round before it stops. It climbs less on each round, so it gets less plastic (`lap` in `path.ts`).
+
 ## Seams
 
 Colour rings close edge to edge with a gap of 15% of the nozzle, at full height and full plastic, like the owner's sliced files. Do not bring back overlapping ends that fade out: on a real U1 print they left blobs, slits and bumps. The nozzle pulls back between the tower and the piece, lifts before a tool change's long pull, and wipes on over the seam. One-line pieces never pull back inside the wall, which leaves pits: short hops cross above it at travel speed.

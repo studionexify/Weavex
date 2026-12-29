@@ -9,7 +9,9 @@ import { relief } from '../src/engine/relief.ts'
 import { distance, outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
 import { beadArea, join, logoSpot, makePart, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
+import { ZONES, testPiece } from '../src/engine/testpiece.ts'
 import { makeGcode } from '../src/engine/job.ts'
+import { KINDS, MATERIALS, plain as plainName } from '../src/engine/materials.ts'
 import { PRINTERS, heat, dyed, inStep, line, match, places, setup, wear } from '../src/engine/printers.ts'
 import { fitGlass, liner, tube } from '../src/engine/glass.ts'
 import { steadied, swayAt } from '../src/engine/motion.ts'
@@ -786,4 +788,41 @@ test('raised parts in colour: the first colour comes out on them, the second on 
   }
   const [a, b] = [d.color.a, d.color.b]
   assert.ok(out[0][a] > 60000 && out[0][b] < 6000, `on it ${out[0]}`); assert.ok(out[1][b] > 60000 && out[1][a] < 6000, `beside it ${out[1]}`)
+})
+
+test('every filament: safe heat on every printer, its own top speed, saved by name', () => {
+  for (const m of KINDS) for (const id of Object.keys(PRINTERS) as (keyof typeof PRINTERS)[]) {
+    const h = heat(id, m), x = MATERIALS[m]; assert.ok(h.nozzle >= x.coolest && h.nozzle <= x.hottest && h.bed <= 90 && h.flow <= 15, `${m} on ${id}`)
+    assert.ok(['PLA', 'PETG', 'PETG-CF', 'TPU'].includes(plainName(m)))
+  }
+  assert.deepEqual([heat('p1s', 'Matte').bed, heat('u1', 'Rainbow').flow], [55, heat('u1', 'Silk').flow])
+  const d = small(d => { d.color.mode = 'duet'; d.print.lw = 0.4; d.print.lh = 0.1; Object.assign(d.print, setup(d.print, 'u1', 'PLA'), { lw: 0.4, lh: 0.1 }); d.print.types = [null, 'TriSilk', 'Glow', 'Wood'] })
+  const path = makePath(d), back = fromJSON(toJSON({ ...d, print: { ...d.print, machines: { 'u1.Glow.flow': 9, 'u1.Nothing.flow': 9 } } }))
+  assert.ok(path.stats.speed <= 100); assert.deepEqual(back.print.types, d.print.types); assert.deepEqual(back.print.machines, { 'u1.Glow.flow': 9 })
+  assert.match(makeGcode(d, path, machine('u1')), /filament_type = PLA;PLA;PLA;PLA/)
+  assert.ok(makePath({ ...d, print: { ...d.print, material: 'Stone', tip: 0.2 } }).stats.warnings.filter(w => /PLA Stone/.test(w.text)).length === 2)
+})
+
+test('the test print: half an hour at most on every printer, nothing refused, every zone different, in the filaments that are set', () => {
+  for (const id of Object.keys(PRINTERS) as (keyof typeof PRINTERS)[]) for (const m of ['PLA', 'Silk', 'PETGClear'] as const) {
+    const now = small(d => { d.color.a = 2; d.color.b = 2 }); Object.assign(now.print, setup(now.print, id, m))
+    const d = testPiece(now), s = makePath(d).stats; assert.ok(s.seconds < 1800, `${id} ${m} ${s.seconds / 60}`); assert.ok(s.logo && !s.warnings.some(w => w.level === 'stop'))
+    assert.equal(s.changes > 0, PRINTERS[id].multi); assert.ok(s.grams[2] > 0 && s.grams[3] > 0 === PRINTERS[id].multi)
+  }
+  assert.ok(ZONES.every((z, i) => !i || z.type !== ZONES[i - 1].type)); assert.equal(testPiece(small()).print.printer, small().print.printer)
+})
+
+test('a wall gets as much plastic as there is room for, also where its turns run past a full round', () => {
+  for (const loops of [1, 2, 3]) {
+    const d = small(d => { d.color.mode = 'solid'; d.stitch.type = 'plain'; d.pattern.type = 'all'; d.shape = { ...presetShape('cylinder'), height: 40, width: 60 }; Object.assign(d.print, { loops, tower: false }) }), p = makePath(d); let laid = 0, room = 0
+    for (let j = 20; j < 110; j++) {
+      const out = new Set<number>()
+      for (let i = p.layerStart[j]; i + 1 < p.layerStart[j + 1]; i++) {
+        const [x, y, , X, Y] = p.pos.subarray(3 * i); if (p.meta[4 * i + 2] !== TRAVEL) laid += Math.hypot(X - x, Y - y) * p.flow[i]
+        const r = Math.hypot(x, y); if (![...out].some(o => Math.abs(o - r) < 0.3)) out.add(r)
+      }
+      for (const r of out) room += 2 * Math.PI * r
+    }
+    assert.ok(Math.abs(laid / room - 1) < 0.012, `${loops} loops: ${laid / room}`)
+  }
 })

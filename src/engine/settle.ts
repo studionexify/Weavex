@@ -1,10 +1,10 @@
-import type { Material } from './design.ts'
+import { type Base, type Material, baseOf } from './materials.ts'
 import { TRAVEL } from './path.ts'
 import { type Shown, slim } from './thin.ts'
 
 export type Lines = Pick<Shown, 'pos' | 'meta' | 'layerStart' | 'count'>
 /** How far a loop of soft plastic hangs before it is hard. PLA sets fastest. */
-const SOFT: Record<Material, number> = { PLA: 1, Silk: 1, PETG: 1.3, TPU: 1.5 }
+const SOFT: Record<Base, number> = { PLA: 1, PETG: 1.3, TPU: 1.5 }
 /** Where a stitch comes back to the wall the nozzle presses it onto the layer below, and the wall itself always rests on something. */
 const HELD = 0.22 * 65535
 /** Width and height of the bead at a point, as shares of the usual, in one number. */
@@ -17,7 +17,7 @@ const pack = (wide: number, tall: number) => (Math.min(255, Math.round(wide * 64
  * - a loop with nothing under it hangs down, the more the longer it is, until it lands on what is there already.
  */
 export function settle(s: Shown, { lw, lh, material }: { lw: number; lh: number; material: Material }): Lines {
-  const { pos: P, meta: M, layerTop: top, layerStart: from } = s, L = top.length, step = lw * 0.35, hang = 0.09 * SOFT[material]
+  const { pos: P, meta: M, layerTop: top, layerStart: from } = s, L = top.length, step = lw * 0.35, hang = 0.09 * SOFT[baseOf(material)]
   // the height of the plastic so far, seen from above
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (let i = 0; i < s.count; i++) if (M[4 * i + 1] !== 65535) { const x = P[3 * i], y = P[3 * i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }

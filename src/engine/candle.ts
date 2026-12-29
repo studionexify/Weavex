@@ -1,5 +1,6 @@
 import { type Candle, type Design, type Glass, FLAME_GAP, FLAME_SAFE, INSERTS, clamp, defaultDesign } from './design.ts'
-import { PRINTERS } from './printers.ts'
+import { labelOf } from './materials.ts'
+import { PRINTERS, spool, usedBy } from './printers.ts'
 import { outlines } from './shape.ts'
 import { room, tube } from './glass.ts'
 import { plan } from './support.ts'
@@ -20,7 +21,7 @@ export function glassOf(d: Design, c: Candle): Glass {
 export type Verdict = { ok: boolean; say: string }
 /** Whether the piece holds its glass or candle safely, from the free width inside (mm) that the toolpath measured. */
 export function verdict(d: Design, c: Candle, free: number | null): Verdict {
-  if (c.flame && !FLAME_SAFE.includes(d.print.material)) return { ok: false, say: `A real flame needs PETG. ${d.print.material} softens near the heat.` }
+  const soft = c.flame && usedBy(d).map(i => spool(d.print, i).type).find(t => !FLAME_SAFE.includes(t)); if (soft) return { ok: false, say: `A real flame needs PETG. ${labelOf(soft)} softens near the heat.` }
   if (c.flame && !c.seat && c.insert !== 'taper') return { ok: false, say: 'A burning glass needs its seat ring, so it cannot slide against the weave.' }
   if (free === null) return { ok: true, say: 'Measuring the space inside…' }
   const w = c.width, f = Math.floor(free * 10) / 10

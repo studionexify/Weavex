@@ -1,5 +1,5 @@
-import type { Design, Material, Print, PrinterId } from './design.ts'
-import { MATERIALS } from './materials.ts'
+import type { Design, Print, PrinterId } from './design.ts'
+import { type Material, MATERIALS } from './materials.ts'
 
 export interface Printer {
   name: string; note: string
@@ -31,7 +31,13 @@ export interface Printer {
   /** Nozzle, bed and flow limit, from the owner's own sliced files. Others use MATERIALS. */
   heat: Partial<Record<Material, [number, number, number]>>
 }
-export const heat = (id: PrinterId, m: Material) => { const x = MATERIALS[m], [nozzle, bed, flow] = PRINTERS[id].heat[m] ?? [x.nozzle, x.bed, x.maxFlow]; return { nozzle, bed, flow } }
+export function heatOn(own: Printer['heat'], m: Material) {
+  const x: (typeof MATERIALS)[Material] & { as?: string } = MATERIALS[m]
+  // a closed printer keeps its bed cooler for every filament of that kind
+  const [nozzle, bed, flow] = own[m] ?? own[x.as as Material] ?? [x.nozzle, Math.min(x.bed, own[x.base]?.[1] ?? 99), x.maxFlow]
+  return { nozzle, bed, flow }
+}
+export const heat = (id: PrinterId, m: Material) => heatOn(PRINTERS[id].heat, m)
 /** Where colour i sits, which filament it is, and that filament's heat and flow. */
 export function spool(p: Print, i: number) {
   const own = PRINTERS[p.printer].multi, type = (own && p.types[i]) || p.material
@@ -75,7 +81,7 @@ export function wear(d: Design, loaded: Spool[]): Design {
   return types.every((t, i) => t === spool(d.print, i).type) ? d : { ...d, print: { ...d.print, ...fill(d.print, types, usedBy(d)) } }
 }
 /** The colours a design prints with. */
-function usedBy({ color: c, bands }: Design) {
+export function usedBy({ color: c, bands }: Design) {
   const striped = c.mode === 'stripes' || c.mode === 'mosaic'
   return [...new Set([...(c.mode === 'sunset' ? [0, 1, 2, 3] : c.mode === 'solid' ? [c.a] : c.mode === 'stripes' ? [] : c.mode === 'mosaic' ? [c.b] : [c.a, c.b]), ...(striped ? c.stripes.map(s => s.slot) : []), ...bands.flatMap(b => b.slot ?? [])])]
 }

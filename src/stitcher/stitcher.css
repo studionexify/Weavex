@@ -9,7 +9,7 @@
 .opt,.printer{display:grid;gap:6px}.cap{font-weight:600;font-size:14px;color:var(--quiet)}.printer>.cap{display:block}
 .opt .choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}.opt .choice button{padding:0 6px;min-height:44px;font-size:15px;white-space:nowrap}
 .printer select{min-height:50px;font-size:16px;font-weight:600}
-.paints{display:grid;gap:8px}.paints>div{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:center;padding:8px 10px;border-radius:14px;background:var(--press)}.paints b{line-height:1.2}.paints .dye::before{width:34px;height:34px;border-radius:10px}
+.paints{display:grid;gap:8px}.paints>div{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:center;padding:8px 10px;border-radius:14px;background:var(--press)}.paints b{line-height:1.2}.paints .pick~.pick{grid-column:1/-1}.paints .dye::before{width:34px;height:34px;border-radius:10px}
 .stitcher .soft[aria-pressed=true]{border-color:var(--hot);color:var(--hot);background:var(--press)}
 .stitcher .walk.out{display:grid;gap:10px;margin-top:0;padding-block:12px 14px}.out .main{width:100%;margin:0;background:var(--hot);color:var(--on-hot)}.out .main svg{transform:none;width:22px}
 .out dd i{display:none;font-style:normal}

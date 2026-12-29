@@ -1,13 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Material } from '../engine/design.ts'
+import { type Material, REELS, labelOf } from '../engine/materials.ts'
+import { heatOn } from '../engine/printers.ts'
 import { clamp } from '../engine/clamp.ts'
 import { boxed, save, saveText } from '../save.ts'
 import { Choice, Dye, Icon, Pick, Slider, Tabs, Title, Toggle } from '../ui/controls.tsx'
 import { BedView } from './bed.ts'
 import type { Pack, Version } from './pack.ts'
 import { HEAT, PRINTERS } from './printers.ts'
-import { type Suited, nameOf, plan, room } from './stitch.ts'
+import { type Suited, mixes, nameOf, plan, room, typeAt } from './stitch.ts'
 import type { Answer, Ask } from './worker.ts'
 import Engine from './worker.ts?worker&inline'
 import '../style.css'
@@ -16,7 +17,7 @@ import './stitcher.css'
 type Want<K> = K extends Ask['kind'] ? Omit<Extract<Ask, { kind: K }>, 'id'> : never
 const KEEP = 'nexify-stitcher-printer', remembered = () => { try { return localStorage.getItem(KEEP) } catch { return null } }
 const clock = (s: number) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min` }, uniq = <T,>(a: T[]) => [...new Set(a)]
-const heatOf = (id: string, m: Material) => { const h = PRINTERS.find(p => p.id === id)!.heat[m]!; return { nozzle: h[0], bed: h[1] } }
+const heatOf = (id: string, m: Material) => { const { nozzle, bed } = heatOn(PRINTERS.find(p => p.id === id)!.heat, m); return { nozzle, bed } }
 
 function useEngine() {
   const jobs = useRef(new Map<number, { ok: (a: any) => void; no: (e: Error) => void }>()), worker = useRef<Worker>(null)
@@ -34,7 +35,7 @@ function App() {
   const [pack, setPack] = useState<Pack | null>(null), [v, setV] = useState<Version | null>(null), [made, setMade] = useState<{ v: Version; now: Suited; full: number; colours: number[] } | null>(null)
   const [printerId, setPrinterId] = useState(() => PRINTERS.find(p => p.id === remembered())?.id ?? 'a1'), printer = PRINTERS.find(p => p.id === printerId)!
   const [material, setMaterial] = useState<Material>('PLA'), [heat, setHeat] = useState(() => heatOf(printerId, 'PLA'))
-  const [at, setAt] = useState([0, 1, 2, 3]), [loaded, setLoaded] = useState(['#ffffff', '#ffffff', '#ffffff', '#ffffff']), [one, setOne] = useState(false), [want, setWant] = useState<[number, number]>([0, 0])
+  const [at, setAt] = useState([0, 1, 2, 3]), [loaded, setLoaded] = useState(['#ffffff', '#ffffff', '#ffffff', '#ffffff']), [types, setTypes] = useState<(Material | null)[]>([null, null, null, null]), [one, setOne] = useState(false), [want, setWant] = useState<[number, number]>([0, 0])
   const [tab, setTab] = useState<'design' | 'colour' | 'set'>('design'), [moving, setMoving] = useState(false), [upto, setUpto] = useState(1), [busy, setBusy] = useState(''), [toast, say] = useState(''), [over, setOver] = useState(false), [life, setLife] = useState(0)
   const host = useRef<HTMLDivElement>(null), view = useRef<BedView>(null), file = useRef<HTMLInputElement>(null)
 
@@ -57,7 +58,7 @@ function App() {
   }, [v, places, printer.multi, ask])
 
   const fits = made && room(made.v, made.now, printer), shift = useMemo((): [number, number] => fits ? [clamp(want[0], fits[0], fits[1]), clamp(want[1], fits[2], fits[3])] : [0, 0], [want, fits?.[0], fits?.[2], fits?.[3], !fits])
-  const choice = { printer, material, ...heat, at: places, loaded, shift }, p = made && pack && made.v === v ? plan(pack, made.v, made.now, choice) : null
+  const choice = { printer, material, ...heat, at: places, loaded, types, shift }, p = made && pack && made.v === v ? plan(pack, made.v, made.now, choice) : null
   useEffect(() => { view.current?.setPrinter(printer) }, [printer, life])
   useEffect(() => { if (made) view.current?.setPath(made.now, made.v) }, [made, life])
   useEffect(() => { view.current?.setColors([0, 1, 2, 3].map(i => loaded[places[i]])) }, [loaded, places, life])
@@ -72,7 +73,7 @@ function App() {
     try {
       if (f.size > 300e6) throw new Error('This file is too big to be a design package.')
       const { pack } = await ask({ kind: 'open', zip: new Uint8Array(await f.arrayBuffer()) }), first = pack.versions.find(x => x.tip === 0.4) ?? pack.versions[0], m = first.materials.includes(material) ? material : first.materials[0]
-      setMade(null); setPack(pack); setV(first); setMaterial(m); setHeat(heatOf(printerId, m)); setLoaded(pack.colors); setAt([0, 1, 2, 3]); setOne(false); setWant([0, 0]); setUpto(1); setTab('design')
+      setMade(null); setPack(pack); setV(first); setMaterial(m); setHeat(heatOf(printerId, m)); setLoaded(pack.colors); setAt([0, 1, 2, 3]); setTypes([null, null, null, null]); setOne(false); setWant([0, 0]); setUpto(1); setTab('design')
     } catch (e) { say((e as Error).message) }
     setBusy('')
   }
@@ -82,10 +83,10 @@ function App() {
     function score(o: Version) { return keys.reduce((s, k, i) => s + (has(o, k) ? 2 ** (4 - i) : 0), 0) - Math.abs(o.lh / o.tip - v!.lh / v!.tip) }
     if (best) { setV(best); if (m) use(m); else if (!best.materials.includes(material)) use(best.materials[0]) }
   }
-  const use = (m: Material, id = printerId) => { setMaterial(m); setHeat(heatOf(id, m)) }
+  const use = (m: Material, id = printerId) => { setMaterial(m); setTypes([null, null, null, null]); setHeat(heatOf(id, m)) }
   const toPrinter = (id: string) => { setPrinterId(id); try { localStorage.setItem(KEEP, id) } catch { /* only a convenience */ } setHeat(heatOf(id, material)) }
   /** Puts a colour in another place. It takes its filament along, unless another colour is printing from there. */
-  const move = (i: number, to: number) => { const others = solo ? [] : colours.filter(k => k !== i); if (!others.some(k => at[k] === to)) setLoaded(loaded.map((c, k) => (k === to ? loaded[at[i]] : k === at[i] && !others.some(o => at[o] === k) ? loaded[to] : c))); setAt(at.map((a, k) => (k === i ? to : a === to && !others.includes(k) ? at[i] : a))) }
+  const move = (i: number, to: number) => { const others = solo ? [] : colours.filter(k => k !== i); if (!others.some(k => at[k] === to)) { const along = <T,>(a: T[]) => a.map((c, k) => (k === to ? a[at[i]] : k === at[i] && !others.some(o => at[o] === k) ? a[to] : c)); setLoaded(along(loaded)); setTypes(along(types)) } setAt(at.map((a, k) => (k === i ? to : a === to && !others.includes(k) ? at[i] : a))) }
   const out = async () => {
     setBusy('Stitching…')
     try {
@@ -115,12 +116,13 @@ function App() {
             <Row title="Nozzle"><Choice label="Nozzle" value={String(v.tip)} options={tips.map(t => ({ id: String(t), label: `${t} mm` }))} onPick={t => pick({ tip: +t })} /></Row>
             <Row title="Layer height"><Choice label="Layer height" value={String(v.lh)} options={heights.map(t => ({ id: String(t), label: `${t} mm` }))} onPick={t => pick({ tip: v.tip, lh: +t })} /></Row>
             <Row title="Size"><Choice label="Size" value={String(v.tall)} options={sizes.map(t => ({ id: String(t), label: `${t} × ${all.find(x => x.tall === t)!.wide} mm` }))} onPick={t => pick({ tall: +t })} /></Row>
-            <Row title="Material"><Choice label="Material" value={material} options={uniq(all.flatMap(x => x.materials)).map(id => ({ id, label: id }))} onPick={m => (v.materials.includes(m) ? use(m) : pick({}, m))} /></Row></>}
+            <Row title="Material"><Choice label="Material" value={material} options={REELS.filter(r => all.some(x => x.materials.includes(r.id)))} onPick={m => (v.materials.includes(m) ? use(m) : pick({}, m))} /></Row></>}
           {tab === 'colour' && <>
             {!forced && colours.length > 1 && <Toggle label="Print in one colour" on={one} onChange={setOne} />}
             <div className="paints">{(solo ? [first] : colours).map(i => { const spot = places[i], g = p?.grams[places.indexOf(spot)] ?? 0; return <div key={i} role="group" aria-label={`Colour ${i + 1}`}>
               <Dye label={`Colour ${i + 1}`} value={loaded[spot]} onChange={c => setLoaded(loaded.map((x, k) => (k === spot ? c : x)))} /><b>Colour {i + 1}<small>{g < 10 ? g.toFixed(1) : Math.round(g)} g</small></b>
-              {printer.multi && <Pick bare label={`Colour ${i + 1} prints from`} value={String(at[i])} options={[0, 1, 2, 3].map(k => ({ id: String(k), label: `${place} ${k + 1}` }))} onPick={k => move(i, +k)} />}</div> })}</div></>}
+              {printer.multi && <Pick bare label={`Colour ${i + 1} prints from`} value={String(at[i])} options={[0, 1, 2, 3].map(k => ({ id: String(k), label: `${place} ${k + 1}` }))} onPick={k => move(i, +k)} />}
+              {printer.multi && mixes(v, material).length > 1 && <Pick bare label={`Colour ${i + 1} filament`} value={typeAt(v, choice, spot)} options={mixes(v, material).map(id => ({ id, label: labelOf(id) }))} onPick={m => setTypes(types.map((x, k) => (k === spot ? m : x)))} />}</div> })}</div></>}
           {tab === 'set' && <>
             <Title icon="heat">Temperature</Title>
             <div className="sliders"><Slider label="Nozzle" value={heat.nozzle} min={limit.nozzle[0]} max={limit.nozzle[1]} unit=" °C" home={usual.nozzle} onChange={nozzle => setHeat({ ...heat, nozzle })} />
@@ -134,7 +136,7 @@ function App() {
           {p?.stops.length ? <ul className="notes">{p.stops.map(s => <li key={s} className="stop">{s}</li>)}</ul>
             : <dl>{p && <><div><dt>Time, roughly</dt><dd>{clock(p.path.stats.seconds)}</dd></div><div><dt>Filament</dt><dd>{Math.round(p.grams.reduce((a, b) => a + b))} g</dd></div><div><dt>Colour changes</dt><dd>{p.changes}<i>{p.changes === 1 ? ' change' : ' changes'}</i></dd></div></>}</dl>}
           <button className="main" disabled={!p || !!p.stops.length || !!busy} onClick={out}><Icon name="save" />{busy || 'Export G-code'}</button>
-          <small className="filename">{nameOf(pack, v, choice)}</small></div>
+          <small className="filename">{nameOf(pack, v, choice, made?.now.used ?? [])}</small></div>
       </aside>
       <div className="rail"><button onClick={() => view.current?.view('home')} aria-label="Whole bed" title="Whole bed"><Icon name="above" /></button><button onClick={() => view.current?.view('piece')} aria-label="Close up" title="Close up"><Icon name="find" /></button><button onClick={() => view.current?.view('top')}>Top</button><button onClick={() => view.current?.view('side')}>Side</button>
         <input type="range" min={0} max={1} step={L ? 1 / L : 0.01} value={upto} aria-label="Layers shown" aria-valuetext={`Layer ${layer} of ${L}`} onChange={e => setUpto(+e.target.value)} /><output>{layer}</output></div></>}

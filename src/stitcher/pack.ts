@@ -1,6 +1,5 @@
-import { KINDS } from '../engine/materials.ts'
+import { KINDS, type Material } from '../engine/materials.ts'
 import { deflateSync, inflateSync, strFromU8, unzipSync } from 'fflate'
-import type { Material } from '../engine/design.ts'
 import type { Printed } from '../engine/gcode.ts'
 import { TRAVEL } from '../engine/bead.ts'
 

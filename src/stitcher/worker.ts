@@ -20,7 +20,7 @@ self.onmessage = (e: MessageEvent<Ask>) => {
     if (q.kind === 'open') { const p = readPack(q.zip); zip = q.zip; pack = p; raw = null; send({ kind: 'open', id: q.id, pack }) }
     else if (q.kind === 'path') { const now = load(q.file, q.at, q.multi), { pos, meta, flow } = now.path; send({ kind: 'path', id: q.id, now, full: raw!.full, colours: [...new Set(raw!.path.layerSlot)].sort() }, [pos.buffer, meta.buffer, flow.buffer] as ArrayBuffer[]) }
     else {
-      const printer = PRINTERS.find(p => p.id === q.choice.printer)!, choice = { ...q.choice, printer }, p = plan(pack, q.version, load(q.version.file, choice.at, printer.multi), choice), text = stitch(p), name = nameOf(pack, q.version, choice)
+      const printer = PRINTERS.find(p => p.id === q.choice.printer)!, choice = { ...q.choice, printer }, s = load(q.version.file, choice.at, printer.multi), p = plan(pack, q.version, s, choice), text = stitch(p), name = nameOf(pack, q.version, choice, s.used)
       send({ kind: 'save', id: q.id, name, data: printer.flavor === 'bambu' ? threemf(p.job, text, { grams: p.grams, seconds: p.path.stats.seconds }, q.picture!) : text })
     }
   } catch (err) { send({ kind: 'error', id: q.id, message: err instanceof Error ? err.message : String(err) }) }

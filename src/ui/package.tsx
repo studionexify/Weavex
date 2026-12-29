@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react'
 import type { Design } from '../engine/design.ts'
+import { labelOf } from '../engine/materials.ts'
 import { LIMITS, MOST, type Offer, TIPS, type Variant, numbers, plain, suits, variants } from '../engine/variants.ts'
 import { allowed, fixed } from '../engine/versions.ts'
 import { dropProfile, keepProfile, useProfiles } from '../profiles.ts'
@@ -37,8 +38,8 @@ export function Package({ d, busy, onPack }: { d: Design; busy: string; onPack: 
     <Option icon="print" title="Nozzle"><div className="choice ticks" role="group" aria-label="Nozzle">{[...new Set([...TIPS, ...o.tips])].sort((a, b) => a - b).map(t => <button key={t} aria-pressed={o.tips.includes(t)} onClick={() => set({ tips: flip(o.tips, t) })}>{t} mm</button>)}</div></Option>
     <Option icon="layers" title="Layer height"><Values label="Layer heights" unit=" mm" values={o.lhs} range={LIMITS.lh} idle={v => !o.tips.some(t => suits(t, v))} onChange={lhs => set({ lhs })} /></Option>
     {!still && <Option icon="size" title="Size, tall" side={<div className="choice unit" role="group" aria-label="Sizes in">{(['mm', '%'] as const).map(u => <button key={u} aria-pressed={o.unit === u} onClick={() => unit(u)}>{u}</button>)}</div>}><Values key={o.unit} label="Sizes" unit={o.unit === 'mm' ? ' mm' : '%'} whole values={o.sizes} range={LIMITS[o.unit]} onChange={sizes => set({ sizes })} /></Option>}
-    <Option icon="loops" title="Material"><div className="choice ticks" role="group" aria-label="Material">{allowed(d).map(m => <button key={m} aria-pressed={o.materials.includes(m)} onClick={() => set({ materials: flip(o.materials, m) })}>{m}</button>)}</div></Option>
+    <Option icon="loops" title="Material"><div className="choice ticks reels" role="group" aria-label="Material">{allowed(d).map(m => <button key={m} aria-pressed={o.materials.includes(m)} onClick={() => set({ materials: flip(o.materials, m) })}>{labelOf(m)}</button>)}</div></Option>
     <button className="main" disabled={!!busy || !on.length || on.length > MOST} onClick={() => onPack(on)}><Icon name="save" />{busy || (on.length > MOST ? `${on.length} variants, ${MOST} at most` : `Save package (${on.length} ${on.length === 1 ? 'variant' : 'variants'})`)}</button>
-    {all.length > 1 && <><Title icon="sets">Variants</Title><ul className="variants">{all.slice(0, 400).map(v => <li key={v.key}><button role="checkbox" aria-checked={!o.off.includes(v.key)} aria-label={`${v.tall} mm tall, ${v.tip} mm nozzle, ${v.lh} mm layers, ${v.material}`} onClick={() => set({ off: flip(o.off, v.key) })}><i /><b>{v.tall} mm</b><span>{v.tip} nozzle</span><span>{v.lh} layer</span><span>{v.material}</span></button></li>)}</ul></>}
+    {all.length > 1 && <><Title icon="sets">Variants</Title><ul className="variants">{all.slice(0, 400).map(v => <li key={v.key}><button role="checkbox" aria-checked={!o.off.includes(v.key)} aria-label={`${v.tall} mm tall, ${v.tip} mm nozzle, ${v.lh} mm layers, ${labelOf(v.material)}`} onClick={() => set({ off: flip(o.off, v.key) })}><i /><b>{v.tall} mm</b><span>{v.tip} nozzle</span><span>{v.lh} layer</span><span>{labelOf(v.material)}</span></button></li>)}</ul></>}
   </>
 }

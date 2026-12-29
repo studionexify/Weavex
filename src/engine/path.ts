@@ -3,6 +3,7 @@ import { outlines, placeAround, plain, profile } from './shape.ts'
 import { type Plan, plan } from './support.ts'
 import { hugged, isRaised, outness } from './relief.ts'
 import { mended, patternAt } from './pattern.ts'
+import { baseOf, labelOf } from './materials.ts'
 import { PRINTERS, heat, spool } from './printers.ts'
 import { HIGH, LOGO_MAX, LOGO_MIN, WIDE, around, placeLogo } from './logo.ts'
 import { bunchAt, cordsAt, forkAt, steadied, swayAt } from './motion.ts'
@@ -370,7 +371,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
       const on = j % every === 0, second = turns && !on, other = turns ? second : row % 2 === 1, extra = other ? T.moire : 0
       const fork = forkIn(row), fine = cordsAt(T, (T.count + extra) / loops.length), N = fine / fork.fewer, pitch = girth / N
       const cols = loops.length > 1 ? T.count : fine, shift = (frac(row * T.drift) + (turns ? (second ? 0.5 : -0.5) * T.sides : 0)) / N + (T.sway * swayAt(T, t) + (other ? 1 : -1) * T.cross * t) / fine
-      const first = Math.floor(hash(j, 3, 7 + k) * N), steps = N + more[j], from0 = begin[j], base = spiral ? Math.round((from0 + shifts[j] - frac(row * T.drift) / N - lean(row, under, fine)) * N) : first
+      const first = Math.floor(hash(j, 3, 7 + k) * N), steps = N + more[j], lap = spiral ? N / steps : 1, from0 = begin[j], base = spiral ? Math.round((from0 + shifts[j] - frac(row * T.drift) / N - lean(row, under, fine)) * N) : first
       const leaning = spiral ? lean(row, t, fine) - lean(row, under, fine) : 0
       // Rows a single layer high shift bit by bit all the way round. Taller ones do it over a few stitches, each a little wider so that none stands out, somewhere else in every row.
       const ease = Math.min(12, steps / 3), slip = tall > 1 && shifts[j] * N > 0.01 ? hash(row, 5, 11) * (steps - ease) : -1
@@ -400,7 +401,7 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
         const all = keep.length / 3, turn = spiral ? comb(place0(steps)) - r0 : 1
         for (let c = 0; c <= Math.round(all * turn); c++) {
           const i = 3 * (c % all), b = 3 * ((c + all - 1) % all), f = !spiral && c === all ? clamp(1 - GAP / (Math.hypot(keep[i] - keep[b], keep[i + 1] - keep[b + 1]) || 1), 0, 1) : 1, q = c / all / turn, [h, more] = level(keep[i + 2], uncomb(keep[i + 2]), spiral ? Math.min(1, q) : 1)
-          p.add(lerp(keep[b], keep[i], f), lerp(keep[b + 1], keep[i + 1], f), (spiral ? base0 + high * Math.min(1, q) : z1) + h, placeAround(k, keep[i + 2], loops.length), V, slot, 0, more)
+          p.add(lerp(keep[b], keep[i], f), lerp(keep[b + 1], keep[i + 1], f), (spiral ? base0 + high * Math.min(1, q) : z1) + h, placeAround(k, keep[i + 2], loops.length), V, slot, 0, more * lap)
         }
         p.travel()
       }
@@ -498,7 +499,8 @@ export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
           const off = second && !both && !merged ? Math.min(w * most, ledge) : w * most, [px, py] = at(s, off, off * slant)
           const [h, more] = level(s, raw, rise), z = (spiral ? base0 + high * q : z1) + h
           // a spiral thins out bit by bit on its way round
-          if (spiral) p.scale = plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, q))
+          // a turn that runs on past a full round climbs less on each round, so it needs less plastic
+          if (spiral) p.scale = lap * plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, q))
           p.add(px, py, z, placeAround(k, s, loops.length), V, seen, w * deep, Math.max(0.03, (spiral && wall === 0 ? q : 1) * (1 + T.extra * w) * more * share))
           if (spiral) continue
           const n = p.n - 1
@@ -593,7 +595,7 @@ interface Sums { seconds: number; drawn: number; /** The same, with the stretche
 const add = (a: Sums, b: Sums) => { a.seconds += b.seconds; a.drawn += b.drawn; a.slow += b.slow; a.aside += b.aside; a.primed += b.primed; b.grams.forEach((g, i) => { a.grams[i] += g }) }
 /** Travel time, and how much line and plastic these points take. */
 function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Array): Sums {
-  const grams = [0, 0, 0, 0], per = grams.map((_, i) => (beadArea(d.print.lw, d.print.lh) * spool(d.print, i).density) / 1000)
+  const grams = [0, 0, 0, 0], per = grams.map((_, i) => (beadArea(d.print.lw, d.print.lh) * spool(d.print, i).density * spool(d.print, i).ratio) / 1000)
   const full = (pace(d) * beadArea(d.print.lw, d.print.lh)) / d.print.flow
   let seconds = 0, drawn = 0, slow = 0, aside = 0, primed = 0
   for (let i = 0; i + 1 < flow.length; i++) {
@@ -611,8 +613,8 @@ function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Arr
 
 function judge(d: Design, m: Facts, { seconds, drawn, slow, aside, primed, grams }: Sums): Stats {
   const P = d.print, S = d.shape, mat = MATERIALS[P.material], printer = PRINTERS[P.printer]
-  const spools = grams.map((_, i) => spool(P, i)).filter((_, i) => grams[i] > 0), types = new Set(spools.map(s => s.type))
-  const speed = Math.min(pace(d, Math.min(...spools.map(s => s.flow))), (m.steady * (drawn - aside)) / m.L / P.loops) // the more line in a ring, the more time there is to move up and down
+  const spools = grams.map((_, i) => spool(P, i)).filter((_, i) => grams[i] > 0), types = [...new Set(spools.map(s => s.type))], bases = new Set(types.map(baseOf))
+  const speed = Math.min(pace(d, Math.min(...spools.map(s => s.flow))), ...spools.map(s => s.top), (m.steady * (drawn - aside)) / m.L / P.loops) // the more line in a ring, the more time there is to move up and down
   seconds = (seconds + slow / cooled(speed, drawn / m.L)) * 1.12 + m.changes * printer.changeSeconds + 300
   const warnings: Stats['warnings'] = [], stop = (text: string, printer?: true) => warnings.push({ level: 'stop', text, ...(printer && { printer }) }), care = (text: string) => warnings.push({ level: 'care', text })
   const w = m.box[2] - m.box[0], h = m.box[3] - m.box[1], [bw, bd, bh] = printer.bed
@@ -621,8 +623,11 @@ function judge(d: Design, m: Facts, { seconds, drawn, slow, aside, primed, grams
   if (m.changes && !printer.multi && m.changes > 12) stop(`${m.changes} colour changes by hand is too many for the ${printer.name}. Use one colour or a few wide stripes.`, true)
   else if (m.changes && !printer.multi) care(`The ${printer.name} will pause ${m.changes === 1 ? 'once' : `${m.changes} times`} for you to swap the filament.`)
   if (m.slots > printer.slots && printer.multi) stop(`The ${printer.name} holds ${printer.slots} colours.`, true)
-  if ((types.has('PLA') || types.has('Silk')) && types.has('PETG')) care('PLA and PETG hardly stick to each other, so the piece can split where they meet. Use one type for all colours.')
-  if (types.has('TPU') && printer.flavor === 'bambu' && m.changes) care('Ordinary TPU is too soft for the AMS to feed. Use one made for the AMS.')
+  if (bases.has('PLA') && bases.has('PETG')) care('PLA and PETG hardly stick to each other, so the piece can split where they meet. Use one type for all colours.')
+  if (bases.has('TPU') && printer.flavor === 'bambu' && m.changes) care('Ordinary TPU is too soft for the AMS to feed. Use one made for the AMS.')
+  const wears = types.filter(t => 'hard' in MATERIALS[t]).map(labelOf).join(' and '), grainy = types.filter(t => 'grains' in MATERIALS[t]).map(labelOf).join(' and ')
+  if (wears) care(`${wears} wears out a brass nozzle. Use a hardened steel one.`)
+  if (grainy && P.tip < 0.4) care(`${grainy} can block a ${P.tip} mm nozzle. Use 0.4 mm or larger.`)
   if (m.changes > 40 && printer.changeSeconds > 60) care(`${m.changes} colour changes add about ${Math.round((m.changes * printer.changeSeconds) / 3600)} hours here. The Snapmaker U1 is much faster at this.`)
   if (!m.logo && !S.win?.flip && !S.open) stop(`The foot is too small for the Nexify logo, which is at least ${LOGO_MIN} mm wide. Make the piece about ${Math.ceil(S.width * m.widen * 1.03)} mm wide.`)
   if (m.glass) {
@@ -636,7 +641,7 @@ function judge(d: Design, m: Facts, { seconds, drawn, slow, aside, primed, grams
   if (P.lw * (1 + d.stitch.extra) > P.tip * 3.1) care('The lines swell to more than three times the nozzle. Lower "Extra plastic", or fit a bigger nozzle.')
   else if (P.lw > P.tip * 2.05) care(`A ${P.lw.toFixed(2)} mm line is more than twice the ${P.tip} mm nozzle. The edges may not press down well.`)
   const usual = heat(P.printer, P.material).flow
-  if (P.flow > usual * 1.5) care(`The flow limit is well above the usual ${usual} mm³/s for ${P.material}. If the line gets thin or the motor clicks, lower it.`)
+  if (P.flow > usual * 1.5) care(`The flow limit is well above the usual ${usual} mm³/s for ${labelOf(P.material)}. If the line gets thin or the motor clicks, lower it.`)
   if (m.lift > 2) care('Waves this high can touch the fan duct around the nozzle. Check the space on your printer first.')
   if (m.minPitch < P.lw * 1.35 && d.stitch.type !== 'plain') care('The stitches are crowded at the narrowest part, so they flatten there. Use fewer around.')
   if (d.stitch.type === 'line' && takesTurns(d.color.mode) && d.stitch.out > P.lw * 0.75) care(`The smooth line moves ${d.stitch.out.toFixed(1)} mm between layers, so a ${P.lw.toFixed(2)} mm line barely rests on the one below. Keep "How far out" under ${(P.lw * 0.75).toFixed(1)} mm.`)

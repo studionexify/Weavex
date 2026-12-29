@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { type Band, type Design, type FromType, type Part, type Material, type PlaqueForm, type Section, type Trophy, type Candle, type Insert, type Lamp, type Mount, freshLamp, FLAME_SAFE, INSERTS, freshCandle, SECTIONS, freshTrophy, sectionOf, shapeGroups, type PrinterId, MATERIALS, MOTIONS, MOTION_GROUPS, RISES, SHAPES, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { type Band, type Design, type FromType, type Part, type PlaqueForm, type Section, type Trophy, type Candle, type Insert, type Lamp, type Mount, freshLamp, FLAME_SAFE, INSERTS, freshCandle, SECTIONS, freshTrophy, sectionOf, shapeGroups, type PrinterId, MOTIONS, MOTION_GROUPS, RISES, SHAPES, PATTERN_GROUPS, PUFFS, PUFF_GROUPS, STITCHES, type PatternType, type PuffType, clamp, defaultDesign, presetShape, takesTurns } from '../engine/design.ts'
+import { REELS, labelOf } from '../engine/materials.ts'
 import type { Variant } from '../engine/variants.ts'
 import { Package } from './package.tsx'
 import { TRAVEL, beadArea, logoSpot, pace } from '../engine/path.ts'
@@ -21,6 +22,7 @@ import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
 import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
 import { HOLDERS, type HolderId, MOUNTS, lampFit } from '../engine/lamp.ts'
 import { saveDxf } from '../export.ts'
+import { testPiece } from '../engine/testpiece.ts'
 import { ShapeGraph } from './graph.tsx'
 import { useLink } from '../link.ts'
 import { LivePrinters, SendPrint } from './printers.tsx'
@@ -80,7 +82,7 @@ export const onShape = (d: Design, id: string): Design => {
 /** The glass or candle a candle holder form is made for first. */
 export const insertFor = (preset: string): Insert => (preset === 'candlestick' ? 'taper' : ['tealight', 'cluster'].includes(preset) ? 'tealight' : ['storm', 'hurricane', 'sleeve'].includes(preset) ? 'pillar' : 'votive')
 
-export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown'
+export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown' | 'test'
 type Save = (kind: 'gcode' | '3mf', part?: SavePart) => void
 const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
 function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | null; busy: boolean; onSave: Save }) {
@@ -510,7 +512,7 @@ export const freshPrint = (p: Design['print']): Design['print'] => ({ ...default
 const grams = (g: number) => `${g < 10 ? g.toFixed(1) : Math.round(g)} g`
 export type PrintTab = 'save' | 'reels' | 'set' | 'live'
 const two = (v: number) => Math.round(v * 100) / 100
-export function PrintStep({ d, path, busy, onSave, onSend, onPack, packing, say, tab, setTab }: { d: Design; onPack: (v: Variant[]) => void; packing: string; path: Shown | null; busy: boolean; onSave: (kind: 'gcode' | '3mf') => void; onSend: (print: boolean) => void; say: (s: string) => void; tab: PrintTab; setTab: (t: PrintTab) => void }) {
+export function PrintStep({ d, path, busy, onSave, onSend, onPack, packing, say, tab, setTab }: { d: Design; onPack: (v: Variant[]) => void; packing: string; path: Shown | null; busy: boolean; onSave: Save; onSend: (print: boolean) => void; say: (s: string) => void; tab: PrintTab; setTab: (t: PrintTab) => void }) {
   const p = d.print, s = path?.stats, stop = s?.warnings.some(w => w.level === 'stop'), care = s?.warnings.filter(w => w.level !== 'stop') ?? [], bambu = PRINTERS[p.printer].flavor === 'bambu', usual = heat(p.printer, p.material)
   const multi = PRINTERS[p.printer].multi, spools = d.color.palette.map((color, i) => ({ i, color, ...spool(p, i) })), used = spools.filter(x => !s || s.grams[x.i] > 0), kinds = [...new Set(used.map(x => x.type))]
   const area = beadArea(p.lw, p.lh), real = s?.speed ?? pace(d)
@@ -530,7 +532,9 @@ export function PrintStep({ d, path, busy, onSave, onSend, onPack, packing, say,
     <SendPrint printer={p.printer} off={!s || !!stop} busy={busy} onSend={onSend} toLive={() => setTab('live')} />
     <button className={linked ? 'soft' : 'main'} disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
     {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
-    <More groups={[{ id: 'package', icon: 'open', label: 'Package for Nexify Stitcher', hint: 'Nozzles, layer heights, sizes and materials in one zip', body: <Package d={d} busy={packing || (busy ? 'Working…' : '')} onPack={onPack} /> }]} />
+    <More groups={[{ id: 'package', icon: 'open', label: 'Package for Nexify Stitcher', hint: 'Nozzles, layer heights, sizes and materials in one zip', body: <Package d={d} busy={packing || (busy ? 'Working…' : '')} onPack={onPack} /> },
+      { id: 'test', icon: 'print', label: 'Test print', hint: 'One small piece with every kind of stitch, in under half an hour', body: <><button className="main" disabled={busy} onClick={() => onSave(bambu ? '3mf' : 'gcode', 'test')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save test print'}</button>
+        <button className="soft" onClick={() => commit(testPiece(d))}><Icon name="eye" />Open it here</button></> }]} />
     {!!care.length && <ul className="notes">{care.map(w => <li key={w.text}>{w.text}</li>)}</ul>}
   </Pages></>
   if (tab === 'reels') return <>{tabs}<Pages>
@@ -538,15 +542,15 @@ export function PrintStep({ d, path, busy, onSave, onSend, onPack, packing, say,
     <div className={`places ${multi ? '' : 'plain'}`}>{mine.map((m, at) => { const name = `${place} ${at + 1}`, i = p.at.indexOf(at); return <div key={at} role="group" aria-label={name}>
       <b>{at + 1}<small>{!s ? '' : s.grams[i] > 0 ? grams(s.grams[i]) : 'not used'}</small></b>
       <Dye label={`${name} colour`} value={m.color} onChange={color => fit(at, { color }, `place${at}`)} />
-      {multi && <Pick bare label={`${name} type`} value={m.type} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={type => fit(at, { type })} />}
+      {multi && <Pick bare label={`${name} type`} value={m.type} options={REELS} onPick={type => fit(at, { type })} />}
       <Pick bare label={`${name} prints`} value={String(i)} options={p.at.map((_, k) => ({ id: String(k), label: `Colour ${k + 1}` }))} onPick={v => move(i, +v)} /></div> })}</div>
     <Differs d={d} />
   </Pages></>
   return <>{tabs}<Pages>
     <More groups={[
-      { id: 'machine', icon: 'machine', label: 'Printer', hint: 'And its filament', now: `${PRINTERS[p.printer].name}, ${kinds.join(' + ') || p.material}`, body: <>
+      { id: 'machine', icon: 'machine', label: 'Printer', hint: 'And its filament', now: `${PRINTERS[p.printer].name}, ${kinds.map(labelOf).join(' + ') || labelOf(p.material)}`, body: <>
         <Pick label="Printer" value={p.printer} options={(Object.keys(PRINTERS) as PrinterId[]).map(id => ({ id, label: PRINTERS[id].name }))} onPick={printer => { const next = { ...d, print: { ...p, ...setup(p, printer, p.material) } }; commit(inStep(d, mine) ? inFilaments(next) : next) }} />
-        <Pick label={multi ? 'Filament for all four' : 'Filament'} value={p.material} options={(Object.keys(MATERIALS) as Material[]).map(id => ({ id, label: id }))} onPick={type => load(mine.map(m => ({ ...m, type })))} />
+        <Pick label={multi ? 'Filament for all four' : 'Filament'} value={p.material} options={REELS} onPick={type => load(mine.map(m => ({ ...m, type })))} />
 </> },
       { id: 'heat', icon: 'heat', label: 'Temperature', hint: 'Nozzle and bed', now: `${p.nozzle}° / ${p.bed}°`, body: <>{rows('print', p, [['nozzle', 'Nozzle temperature', 180, 270, 1, ' °C', 1, usual.nozzle], ['bed', 'Bed temperature', 0, 90, 1, ' °C', 1, usual.bed]])}</> },
       { id: 'line', icon: 'print', label: 'Nozzle and line', hint: 'Thickness, height, speed', now: `${p.tip} mm`, body: <>
@@ -556,7 +560,7 @@ export function PrintStep({ d, path, busy, onSave, onSend, onPack, packing, say,
         <p role="status">{`Prints at ${real < 10 ? real.toFixed(1) : Math.round(real)} mm/s, ${(real * area).toFixed(1)} of ${p.flow} mm³/s`}</p>
         <button className="soft" onClick={() => patch('print', { lw: two(p.tip * p.wide), lh: line(p.tip).lh })}>Thickest line</button></> },
       { id: 'limits', icon: 'limit', label: 'Machine limits', hint: 'Most plastic, widest line', now: `${p.flow} mm³/s`, body: <>
-        <Slider label={`Most plastic for ${p.material}`} value={p.flow} min={1} max={40} step={0.5} unit=" mm³/s" home={usual.flow} onChange={flow => limit(`${p.material}.flow`, flow, { flow })} />
+        <Slider label={`Most plastic for ${labelOf(p.material)}`} value={p.flow} min={1} max={40} step={0.5} unit=" mm³/s" home={usual.flow} onChange={flow => limit(`${p.material}.flow`, flow, { flow })} />
         <Slider label="Widest line allowed" value={p.wide} min={1} max={3} step={0.05} scale={100} unit="% of nozzle" home={2} onChange={wide => limit('wide', wide, { wide, lw: Math.min(p.lw, two(p.tip * wide)) })} /></> },
       { id: 'base', icon: 'base', label: 'Base', hint: 'Floor, brim, purge tower', now: p.brim ? `${p.brim} brim` : '', body: <>{rows('print', p, [['floor', 'Solid floor layers', 4, 10, 1, '', 1, 4], ['brim', 'Brim rings', 0, 15, 1, '', 1, 0]])}
         <Toggle label="Purge tower" note="Every new colour is primed behind the piece first, as in a slicer. Only printed when the printer changes colour by itself." on={p.tower} onChange={tower => patch('print', { tower })} />{p.tower && multi && <Slider label="Purge at each change" value={primeOf(p)} min={10} max={60} unit=" mm³" home={PRINTERS[p.printer].prime} onChange={v => limit('prime', v, {})} />}</> },

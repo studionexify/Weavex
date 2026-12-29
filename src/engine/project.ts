@@ -93,8 +93,8 @@ export function fromJSON(raw: any): Design {
   if (typeof raw.print?.flow !== 'number') P.flow = heat(P.printer, P.material).flow // saved before the limit could be changed
   P.machines = {}
   for (const [k, v] of Object.entries(raw.print?.machines ?? {})) {
-    const m = /^(\w+)\.(?:(tip)|(wide)|(PLA|Silk|PETG|TPU)\.flow|(prime)|(speed))$/.exec(k)
-    if (m && m[1] in PRINTERS && typeof v === 'number' && Number.isFinite(v)) P.machines[k] = m[2] ? clamp(v, 0.2, 1.2) : m[3] ? clamp(v, 1, 3) : m[5] ? clamp(v, 10, 60) : m[6] ? clamp(v, 5, 200) : clamp(v, 1, 60)
+    const m = /^(\w+)\.(?:(tip)|(wide)|(\w+)\.flow|(prime)|(speed))$/.exec(k)
+    if (m && m[1] in PRINTERS && (!m[4] || KINDS.includes(m[4] as (typeof KINDS)[number])) && typeof v === 'number' && Number.isFinite(v)) P.machines[k] = m[2] ? clamp(v, 0.2, 1.2) : m[3] ? clamp(v, 1, 3) : m[5] ? clamp(v, 10, 60) : m[6] ? clamp(v, 5, 200) : clamp(v, 1, 60)
   }
   P.speed = speedOf(P, P.printer) // it belongs to the machine, not to the design
   if (!STITCH_IDS.includes(d.stitch.type)) d.stitch.type = 'bead'

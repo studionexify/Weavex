@@ -1,4 +1,4 @@
-import type { Material } from '../engine/design.ts'
+import { KINDS, MATERIALS, type Material, baseOf } from '../engine/materials.ts'
 import type { Machine } from '../engine/gcode.ts'
 import type { Printer } from '../engine/printers.ts'
 import data from './machines.json' with { type: 'json' }
@@ -22,4 +22,5 @@ export const PRINTERS: StitchPrinter[] = LIST.map(([id, name, tested, rest]) => 
 })
 
 /** Safe heat for each filament: lowest, highest. The bed too. */
-export const HEAT: Record<Material, { nozzle: [number, number]; bed: [number, number] }> = { PLA: { nozzle: [190, 240], bed: [40, 70] }, Silk: { nozzle: [210, 245], bed: [40, 70] }, PETG: { nozzle: [220, 270], bed: [60, 90] }, TPU: { nozzle: [200, 250], bed: [25, 60] } }
+const BEDS = { PLA: [40, 70], PETG: [60, 90], TPU: [25, 60] } as const
+export const HEAT = Object.fromEntries(KINDS.map(m => [m, { nozzle: [MATERIALS[m].coolest, MATERIALS[m].hottest], bed: BEDS[baseOf(m)] }])) as unknown as Record<Material, { nozzle: [number, number]; bed: [number, number] }>

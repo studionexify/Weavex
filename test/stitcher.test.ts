@@ -18,7 +18,7 @@ const made = (d: Design, o: Order[]) => {
   const files: Record<string, Uint8Array> = {}, versions = o.map(({ design: _, ...v }, i): Version => { const { bytes, ...b } = build(o[i]); files[v.file] = bytes; return { ...v, ...b } })
   return zipSync({ ...files, 'design.json': strToU8(JSON.stringify({ stitcher: 1, name: d.name, colors: d.color.palette, versions })) }, { level: 0 })
 }
-const choose = (id: string, x: Partial<Choice> = {}): Choice => { const printer = PRINTERS.find(p => p.id === id)!; const [nozzle, bed] = printer.heat.PLA!; return { printer, material: 'PLA', nozzle, bed, at: [0, 1, 2, 3], loaded: ['#aa2233', '#ffffff', '#22aa44', '#112233'], shift: [0, 0], ...x } }
+const choose = (id: string, x: Partial<Choice> = {}): Choice => { const printer = PRINTERS.find(p => p.id === id)!; const [nozzle, bed] = printer.heat.PLA!; return { printer, material: 'PLA', nozzle, bed, at: [0, 1, 2, 3], loaded: ['#aa2233', '#ffffff', '#22aa44', '#112233'], types: [null, null, null, null], shift: [0, 0], ...x } }
 
 const duet = small(), zip = made(duet, orders(duet, mix(duet, [[0.4, 0.3]], [1], ['PLA', 'PETG']))), pack = readPack(zip), path = readPath(zip, pack.versions[0].file)
 
@@ -52,7 +52,7 @@ for (const pr of PRINTERS) test(`${pr.name}: the whole piece, on the bed, in its
   const xs = points.map(q => q[0]), ys = points.map(q => q[1]), mid = (a: number[]) => (a.reduce((m, v) => Math.min(m, v), 1e9) + a.reduce((m, v) => Math.max(m, v), -1e9)) / 2
   assert.ok(Math.abs(mid(xs) - ox - w / 2 - 4) < 0.1 && Math.abs(mid(ys) - oy - d / 2 + 3) < 0.1)
   if (pr.multi) assert.equal((g.slice(g.indexOf(';LAYER:1\n')).match(pr.flavor === 'bambu' ? /^M620 S/gm : /^T\d$/gm) ?? []).length, p.changes + (pr.flavor === 'bambu' ? 1 : 0))
-  assert.equal(nameOf(pack, pack.versions[0], c), `${pr.name}-Test vase-0.4 nozzle-0.3 layer-60mm-PLA${pr.flavor === 'bambu' ? '.gcode.3mf' : '.gcode'}`)
+  assert.equal(nameOf(pack, pack.versions[0], c, s.used), `${pr.name}-Test vase-0.4 nozzle-0.3 layer-60mm-PLA${pr.flavor === 'bambu' ? '.gcode.3mf' : '.gcode'}`)
 })
 
 test('colours that share a place print as one, without a tower', () => {
@@ -114,4 +114,12 @@ test('materials share one file, and only those left on are offered', () => {
 test('typed values and kept profiles are cleaned up', () => {
   assert.deepEqual(numbers('0.3, 0.2 0.2;9 x', [0.06, 0.8], false), [0.2, 0.3]); assert.deepEqual(numbers('', [1, 2], true), [])
   assert.deepEqual(readProfiles('junk'), []); assert.deepEqual(readProfiles([{ name: ' ' }, null, { name: 'Shop', offer: { tips: [0.4, 'x'], lhs: [5], sizes: [100], unit: '%', materials: ['PLA', 'Clay'], off: [3, 'a'] } }]), [{ name: 'Shop', offer: { tips: [0.4], lhs: [0.8], sizes: [100], unit: '%', materials: ['PLA'], off: ['a'] } }])
+})
+
+test('each place takes its own filament, of those the seller allows and that stick to the main one', () => {
+  const zip = made(duet, orders(duet, mix(duet, [[0.4, 0.3]], [1], ['PLA', 'Silk', 'Wood', 'PETG']))), pack = readPack(zip), v = pack.versions[0], s = measure(suit(readPath(zip, v.file), [0, 1, 2, 3], true))
+  const c = choose('u1', { types: ['Silk', 'PETG', 'Wood', null] }), p = plan(pack, v, s, c), only = plan(pack, v, s, choose('u1')), g = stitch(p), by = (i: number) => p.job.spools[i]
+  assert.deepEqual([by(0).type, by(1).type, by(0).nozzle], ['Silk', 'PLA', 230]) // PETG would split off
+  assert.match(g, /S230/); assert.ok(p.path.stats.speed <= only.path.stats.speed && p.grams[0] > only.grams[0])
+  assert.match(nameOf(pack, v, c, s.used), /PLA Silk and PLA/)
 })

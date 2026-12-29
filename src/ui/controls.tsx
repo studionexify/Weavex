@@ -20,10 +20,10 @@ export const Icon = ({ name }: { name: IconName }) => <svg viewBox="0 0 32 32" a
 export const Title = ({ icon, children }: { icon: IconName; children: ReactNode }) => <h3><Icon name={icon} />{children}</h3>
 
 /** A dropdown, for one choice out of a list of names. */
-export function Pick<T extends string>({ label, value, options, onPick, bare }: { label: string; value: T; options: { id: T; label: string }[]; onPick: (v: T) => void; bare?: boolean }) {
-  const id = useId()
+export function Pick<T extends string>({ label, value, options, onPick, bare }: { label: string; value: T; options: { id: T; label: string; group?: string }[]; onPick: (v: T) => void; bare?: boolean }) {
+  const id = useId(), item = (o: { id: T; label: string }) => <option key={o.id} value={o.id}>{o.label}</option>, groups = [...new Set(options.map(o => o.group))]
   return <div className="pick"><label htmlFor={id} className={bare ? 'unseen' : ''}>{label}</label>
-    <span><select id={id} value={value} onChange={e => onPick(e.target.value as T)}>{options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select><Icon name="down" /></span></div>
+    <span><select id={id} value={value} onChange={e => onPick(e.target.value as T)}>{groups.map(g => { const items = options.filter(o => o.group === g).map(item); return g ? <optgroup key={g} label={g}>{items}</optgroup> : items })}</select><Icon name="down" /></span></div>
 }
 
 const hsv = (hex: string) => {

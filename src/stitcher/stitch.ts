@@ -1,5 +1,5 @@
-import type { Material } from '../engine/design.ts'
-import { MATERIALS } from '../engine/materials.ts'
+import { MATERIALS, type Material, baseOf, labelOf } from '../engine/materials.ts'
+import { heatOn } from '../engine/printers.ts'
 import { type Job, type Loaded, type Machine, type Printed, writeGcode } from '../engine/gcode.ts'
 import { TRAVEL, beadArea, cooled } from '../engine/bead.ts'
 import type { Pack, Path, Version } from './pack.ts'
@@ -8,7 +8,7 @@ import { HEAT, type StitchPrinter } from './printers.ts'
 export interface Choice {
   printer: StitchPrinter; material: Material; nozzle: number; bed: number
   /** The place of each design colour, 0..3, and the filament in each place. Colours that share a place print as one. */
-  at: number[]; loaded: string[]
+  at: number[]; loaded: string[]; /** The filament in each place where that is not `material`. */ types: (Material | null)[]
   shift: [number, number]
 }
 export interface Plan { job: Job; path: Printed; code: Machine; grams: number[]; changes: number; tower: boolean; /** The piece and its tower on the bed, mm. */ box: number[]; reach: number; stops: string[] }
@@ -48,14 +48,18 @@ export function room(v: Version, s: Suited, pr: StitchPrinter): [number, number,
   const [w, d] = pr.bed, wide = s.box[2] - s.box[0] + v.lw, deep = s.box[3] - s.box[1] + v.lw, x = (w - wide) / 2 - 4, back = (d - deep) / 2 - 4, front = pr.front - (d - deep) / 2
   return x < 0 || back < front ? null : [-x, x, front, back]
 }
+/** Only filaments the seller allows, and that stick to the main one. */
+export const mixes = (v: Version, main: Material) => v.materials.filter(m => baseOf(m) === baseOf(main))
+export const typeAt = (v: Version, c: Pick<Choice, 'printer' | 'material' | 'types'>, place: number): Material => { const t = c.printer.multi && c.types[place]; return t && mixes(v, c.material).includes(t) ? t : c.material }
 export function plan(pack: Pack, v: Version, s: Suited, c: Choice): Plan {
-  const pr = c.printer, tip = pr.tips.includes(v.tip) ? v.tip : pr.tips[0], { printer, code } = pr.fitted(tip), mat = MATERIALS[c.material], [, , usual] = pr.heat[c.material] ?? [0, 0, mat.maxFlow]
+  const pr = c.printer, tip = pr.tips.includes(v.tip) ? v.tip : pr.tips[0], { printer, code } = pr.fitted(tip), type = (place: number) => typeAt(v, c, place)
   // shortcut: a 0.2 nozzle melts about 2 mm3/s whatever the printer, use each profile's own number if such small nozzles sell
-  const flow = v.tip < 0.3 ? Math.min(2, usual) : usual, area = beadArea(v.lw, v.lh), speed = Math.min(pr.speed, flow / area, v.steady)
+  const flowOf = (m: Material) => { const { flow } = heatOn(pr.heat, m); return v.tip < 0.3 ? Math.min(2, flow) : flow }
+  const area = beadArea(v.lw, v.lh), kinds = s.used.map(i => type(c.at[i])), speed = Math.min(pr.speed, v.steady, ...kinds.map(m => Math.min(flowOf(m) / area, MATERIALS[m].top)))
   const { top } = s, layers = s.path.layerTop.length
-  const spools = [0, 1, 2, 3].map((i): Loaded => ({ type: c.material, ...mat, nozzle: c.nozzle, bed: c.bed, flow, at: c.at[i], color: c.loaded[c.at[i]].toUpperCase() }))
+  const spools = [0, 1, 2, 3].map((i): Loaded => { const m = type(c.at[i]); return { type: m, ...MATERIALS[m], ...(m === c.material ? { nozzle: c.nozzle } : heatOn(pr.heat, m)), bed: c.bed, flow: flowOf(m), at: c.at[i], color: c.loaded[c.at[i]].toUpperCase() } })
   // every place once: the ones left over go to the colours that do not print
-  const free = [0, 1, 2, 3].filter(a => !s.used.some(i => spools[i].at === a)); spools.forEach((x, i) => { if (!s.used.includes(i)) { x.at = free.shift()!; x.color = c.loaded[x.at].toUpperCase() } })
+  const free = [0, 1, 2, 3].filter(a => !s.used.some(i => spools[i].at === a)); spools.forEach((x, i) => { if (!s.used.includes(i)) { x.at = free.shift()!; x.color = c.loaded[x.at].toUpperCase(); x.type = type(x.at) } })
   const seconds = (s.travel + s.long[5] / cooled(speed, s.long[4] / layers)) * 1.12 + s.changes * pr.changeSeconds + 300, stops: string[] = []
   const [w, d, h] = printer.bed, [ox, oy] = printer.origin, box = s.box.map((b, i) => b + (i % 2 ? oy + d / 2 - (s.box[1] + s.box[3]) / 2 + c.shift[1] : ox + w / 2 - (s.box[0] + s.box[2]) / 2 + c.shift[0]))
   const fits = room(v, s, pr), out = (k: number, low: number, high: number) => c.shift[k] < low - 0.01 || c.shift[k] > high + 0.01
@@ -65,9 +69,9 @@ export function plan(pack: Pack, v: Version, s: Suited, c: Choice): Plan {
   else if (hits(s.path.pos, box, s.box, printer.ban)) stops.push('Too close to the front left corner, where the printer cuts filament.')
   if (top > h - 4) stops.push(`Too tall for the ${pr.name}. Its limit is ${Math.floor(h - 4)} mm.`)
   if (!pr.multi && s.changes > 12) stops.push(`${s.changes} colour changes by hand are too many. Print it in one colour.`)
-  const heat = HEAT[c.material]; if (!(c.nozzle >= heat.nozzle[0] && c.nozzle <= heat.nozzle[1] && c.bed >= heat.bed[0] && c.bed <= heat.bed[1])) stops.push(`This heat is not safe for ${c.material}.`)
+  const heat = HEAT[c.material]; if (!(c.nozzle >= heat.nozzle[0] && c.nozzle <= heat.nozzle[1] && c.bed >= heat.bed[0] && c.bed <= heat.bed[1])) stops.push(`This heat is not safe for ${labelOf(c.material)}.`)
   return {
-    job: { name: pack.name, printer, tip: v.tip, lw: v.lw, lh: v.lh, spools, apart: v.apart, shift: c.shift }, code, box, reach: s.reach, stops, changes: s.changes, tower: s.tower, grams: s.long.slice(0, 4).map(l => (l * area * mat.density) / 1000),
+    job: { name: pack.name, printer, tip: v.tip, lw: v.lw, lh: v.lh, spools, apart: v.apart, shift: c.shift }, code, box, reach: s.reach, stops, changes: s.changes, tower: s.tower, grams: s.long.slice(0, 4).map((l, i) => (l * area * spools[i].density * spools[i].ratio) / 1000),
     path: { ...s.path, stats: { box: s.box as [number, number, number, number], speed, layers, seconds, top } },
   }
 }
@@ -81,5 +85,5 @@ export function stitch(p: Plan): string { if (p.stops.length) throw new Error(p.
 
 const n = (v: number) => String(Math.round(v * 100) / 100)
 /** Printer, design, nozzle, layer, then the rest: what people look for when they pick a file at the printer. */
-export const nameOf = (pack: Pack, v: Version, c: Choice) =>
-  [c.printer.name, pack.name, `${n(v.tip)} nozzle`, `${n(v.lh)} layer`, `${Math.round(v.tall)}mm`, c.material, ...(new Set(pack.versions.map(x => x.part)).size > 1 ? [v.part] : [])].join('-').replace(/[\\/:*?"<>|]/g, '') + (c.printer.flavor === 'bambu' ? '.gcode.3mf' : '.gcode')
+export const nameOf = (pack: Pack, v: Version, c: Choice, used: number[]) =>
+  [c.printer.name, pack.name, `${n(v.tip)} nozzle`, `${n(v.lh)} layer`, `${Math.round(v.tall)}mm`, [...new Set(used.map(i => labelOf(typeAt(v, c, c.at[i]))))].join(' and ').replaceAll('/', ' '), ...(new Set(pack.versions.map(x => x.part)).size > 1 ? [v.part] : [])].join('-').replace(/[\\/:*?"<>|]/g, '') + (c.printer.flavor === 'bambu' ? '.gcode.3mf' : '.gcode')

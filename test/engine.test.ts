@@ -9,7 +9,7 @@ import { relief } from '../src/engine/relief.ts'
 import { distance, outlines, steepest } from '../src/engine/shape.ts'
 import { TILES } from '../src/engine/fields.ts'
 import { beadArea, join, logoSpot, makePart, makePath, pace, stitchPoints, TRAVEL } from '../src/engine/path.ts'
-import { ZONES, testPiece } from '../src/engine/testpiece.ts'
+import { ZONES, extremePiece, testPiece } from '../src/engine/testpiece.ts'
 import { makeGcode } from '../src/engine/job.ts'
 import { KINDS, MATERIALS, plain as plainName } from '../src/engine/materials.ts'
 import { PRINTERS, heat, dyed, inStep, line, match, places, setup, wear } from '../src/engine/printers.ts'
@@ -165,6 +165,24 @@ test('colour rings start and end as full, level lines, and the nozzle never rest
     if (m) { if (!e && Math.hypot(+m[1] - x, +m[2] - y) > 2) assert.ok(!loaded, `drools on the way: ${l}`); x = +m[1]; y = +m[2] }
   })
   assert.ok(long > 35, `${long}`)
+})
+test('with a loop inside, no ring starts or stops on the outside of the wall, in one colour or more', () => {
+  const runs = (f: (d: Design) => void) => {
+    const d = small(d => { Object.assign(d, { shape: { ...presetShape('cylinder'), height: 40, width: 60 } }); d.color.mode = 'solid'; d.trial = true; Object.assign(d.print, { printer: 'u1', loops: 2 }); f(d) }), p = makePath(d), at = (i: number) => Math.hypot(p.pos[3 * i], p.pos[3 * i + 1])
+    const all: { j: number; a: number; b: number }[] = []; let from = p.layerStart[8], j = 8
+    for (let i = from; i < p.layerStart[p.stats.layers - 8]; i++) { while (p.layerStart[j + 1] <= i) j++; if (p.meta[4 * i + 2] === TRAVEL) { if (p.meta[4 * i + 1] !== 65535) all.push({ j, a: at(from), b: at(i) }); from = i + 1 } }
+    return { all, p }
+  }
+  const one = runs(() => {}); assert.ok(one.p.stats.spiral); assert.equal(one.all.length, 0) // the whole wall is one line
+  for (const change of [(d: Design) => { d.color.mode = 'stripes'; d.color.stripes = [{ slot: 0, h: 3 }, { slot: 1, h: 1 }] }, (d: Design) => { d.color.mode = 'duet' }]) {
+    const { all, p } = runs(change); assert.equal(new Set(all.map(r => r.j)).size, all.length); assert.ok(all.length > p.stats.layers - 20) // one line for each layer
+    for (const { j, a, b } of all) assert.ok(a < 29.6 && b < 29.6, `layer ${j} starts at ${a} and stops at ${b}`)
+  }
+})
+test('the lowest row of a raised patch reaches out less, so the next one has something to rest on', () => {
+  const d = small(d => { d.trial = true; d.color.mode = 'solid'; d.shape = { ...presetShape('cylinder'), height: 40, width: 60 }; Object.assign(d.stitch, { type: 'bead', out: 1.6, tall: 2, every: 1, drift: 0.5, count: 40 }); d.pattern.type = 'all'; d.bands = [{ id: 1, from: 0, to: 0.5, type: 'plain', size: 0, slot: null }] }), p = makePath(d), far = Array.from({ length: p.stats.layers }, (_, j) => { let r = 0; for (let i = p.layerStart[j]; i < p.layerStart[j + 1]; i++) r = Math.max(r, Math.hypot(p.pos[3 * i], p.pos[3 * i + 1])); return r - 30 })
+  let rows = 0; for (let j = 20; j < p.stats.layers - 20; j++) if (far[j] > 0.3 && far[j - 1] < 0.1) { rows++; assert.ok(far[j] < 0.9, `layer ${j} hangs ${far[j]} mm out`); assert.ok(far[j + 3] > 1.2, `${far.slice(j, j + 5)}`) }
+  assert.ok(rows > 0, far.map(v => v.toFixed(1)).join(' '))
 })
 test('one-line pieces with loops inside cross the wall above it, not through it', () => {
   const d = small(d => { d.print.printer = 'n4m'; d.print.loops = 2; d.color.mode = 'solid'; d.stitch.count = 40 }); let x = 0, y = 0, z = 0, loaded = true, hops = 0
@@ -807,7 +825,9 @@ test('the test print: half an hour at most on every printer, nothing refused, ev
   for (const id of Object.keys(PRINTERS) as (keyof typeof PRINTERS)[]) for (const m of ['PLA', 'Silk', 'PETGClear'] as const) {
     const now = small(d => { d.color.a = 2; d.color.b = 2 }); Object.assign(now.print, setup(now.print, id, m))
     const d = testPiece(now), s = makePath(d).stats; assert.ok(s.seconds < 1800, `${id} ${m} ${s.seconds / 60}`); assert.ok(s.logo && !s.warnings.some(w => w.level === 'stop'))
-    assert.equal(s.changes > 0, PRINTERS[id].multi); assert.ok(s.grams[2] > 0 && s.grams[3] > 0 === PRINTERS[id].multi)
+    const two = PRINTERS[id].multi && !(m !== 'PLA' && PRINTERS[id].flush) // a slow filament leaves no time to flush
+    assert.equal(s.changes > 0, two, `${id} ${m}`); assert.ok(s.grams[2] > 0 && s.grams[3] > 0 === two)
+    if (m === 'Silk' && id === 'u1') assert.equal(d.print.loops, 2)
   }
   assert.ok(ZONES.every((z, i) => !i || z.type !== ZONES[i - 1].type)); assert.equal(testPiece(small()).print.printer, small().print.printer)
 })
@@ -825,4 +845,15 @@ test('a wall gets as much plastic as there is room for, also where its turns run
     }
     assert.ok(Math.abs(laid / room - 1) < 0.012, `${loops} loops: ${laid / room}`)
   }
+})
+
+test('the extremes print reaches out 2 to 10 mm, in under half an hour, and only test prints use the trial engine', () => {
+  for (const id of ['u1', 'n4m', 'a1', 'p1s'] as const) {
+    const now = small(); Object.assign(now.print, setup(now.print, id, 'PLA')); const d = extremePiece(now), p = makePath(d), far = [0, 0, 0, 0, 0]
+    assert.ok(p.stats.seconds < 1830 && !p.stats.warnings.some(w => w.level === 'stop'), `${id} ${p.stats.seconds / 60}`)
+    const j = p.layerTop.findIndex(z => z > 23.5); for (let i = p.layerStart[j]; i < p.layerStart[j + 1]; i++) { const f = ((Math.atan2(p.pos[3 * i + 1], p.pos[3 * i]) / (2 * Math.PI) + 1) % 1) * 5, k = Math.floor(f) % 5; if (f - k > 0.15 && f - k < 0.65) far[k] = Math.max(far[k], Math.hypot(p.pos[3 * i], p.pos[3 * i + 1]) - 21) }
+    far.forEach((v, k) => assert.ok(Math.abs(v - 2 * (k + 1)) < 0.4, `${far}`))
+    assert.equal(fromJSON(JSON.parse(JSON.stringify(toJSON(d)))).trial, true)
+  }
+  const one = LOOK_GROUPS[0].items[0]; assert.equal(openLook(one, testPiece(small())).trial, undefined); assert.equal(defaultDesign().trial, undefined)
 })

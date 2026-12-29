@@ -22,7 +22,7 @@ import { FILL, pieces, plaqueDxf, room } from '../engine/trophy.ts'
 import { cups, fitTo, glassOf, seat, verdict } from '../engine/candle.ts'
 import { HOLDERS, type HolderId, MOUNTS, lampFit } from '../engine/lamp.ts'
 import { saveDxf } from '../export.ts'
-import { testPiece } from '../engine/testpiece.ts'
+import { extremePiece, testPiece } from '../engine/testpiece.ts'
 import { ShapeGraph } from './graph.tsx'
 import { useLink } from '../link.ts'
 import { LivePrinters, SendPrint } from './printers.tsx'
@@ -82,7 +82,7 @@ export const onShape = (d: Design, id: string): Design => {
 /** The glass or candle a candle holder form is made for first. */
 export const insertFor = (preset: string): Insert => (preset === 'candlestick' ? 'taper' : ['tealight', 'cluster'].includes(preset) ? 'tealight' : ['storm', 'hurricane', 'sleeve'].includes(preset) ? 'pillar' : 'votive')
 
-export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown' | 'test'
+export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown' | 'test' | 'extreme'
 type Save = (kind: 'gcode' | '3mf', part?: SavePart) => void
 const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
 function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | null; busy: boolean; onSave: Save }) {
@@ -533,8 +533,10 @@ export function PrintStep({ d, path, busy, onSave, onSend, onPack, packing, say,
     <button className={linked ? 'soft' : 'main'} disabled={!s || stop || busy} onClick={() => onSave(bambu ? '3mf' : 'gcode')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save G-code'}</button>
     {bambu && <button className="soft" disabled={!s || stop || busy} onClick={() => onSave('gcode')}>Save plain G-code instead</button>}
     <More groups={[{ id: 'package', icon: 'open', label: 'Package for Nexify Stitcher', hint: 'Nozzles, layer heights, sizes and materials in one zip', body: <Package d={d} busy={packing || (busy ? 'Working…' : '')} onPack={onPack} /> },
-      { id: 'test', icon: 'print', label: 'Test print', hint: 'One small piece with every kind of stitch, in under half an hour', body: <><button className="main" disabled={busy} onClick={() => onSave(bambu ? '3mf' : 'gcode', 'test')}><Icon name="save" />{busy ? 'Writing the G-code…' : 'Save test print'}</button>
-        <button className="soft" onClick={() => commit(testPiece(d))}><Icon name="eye" />Open it here</button></> }]} />
+      ...([['test', 'Test print', 'One small piece with every kind of stitch, in under half an hour', testPiece], ['extreme', 'Extremes print', 'Stitches that reach out 2 to 10 mm, in about half an hour', extremePiece]] as const).map(([id, label, hint, make]) => ({
+        id, icon: 'print' as const, label, hint, body: <><button className="main" disabled={busy} onClick={() => onSave(bambu ? '3mf' : 'gcode', id)}><Icon name="save" />{busy ? 'Writing the G-code…' : `Save ${label.toLowerCase()}`}</button>
+          <button className="soft" onClick={() => commit(make(d))}><Icon name="eye" />Open it here</button></>,
+      }))]} />
     {!!care.length && <ul className="notes">{care.map(w => <li key={w.text}>{w.text}</li>)}</ul>}
   </Pages></>
   if (tab === 'reels') return <>{tabs}<Pages>

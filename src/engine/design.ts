@@ -150,6 +150,8 @@ export interface Print {
 export interface Glass { on: boolean; width: number; height: number; foot: number; sides: number; gap: number; loops: number; slot: number }
 export interface Design {
   v: 1; name: string; section: Section; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass; candle: Candle | null; lamp: Lamp | null
+  /** A test print, made by the engine in trial.ts. */
+  trial?: true
 }
 
 /** Paint grid: PAINT x PAINT cells, u across and height up. 0 untouched, 1 stitch, 2 no stitch. */

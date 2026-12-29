@@ -11,6 +11,7 @@ import { rising, waveAt } from './rise.ts'
 import { room as glassRoom } from './glass.ts'
 import { primeOf, towerShape } from './purge.ts'
 import { TRAVEL, beadArea, cooled, flushed } from './bead.ts'
+import { makeTrial } from './trial.ts'
 
 export { TRAVEL, beadArea }
 
@@ -18,7 +19,7 @@ const TAU = Math.PI * 2
 const frac = (x: number) => x - Math.floor(x)
 
 /** Longest straight line along the wall within a stitch, mm. */
-const STRIDE = 1.6
+export const STRIDE = 1.6
 
 export interface Toolpath {
   /** x,y,z per point, mm, piece centred on 0,0. */
@@ -105,7 +106,7 @@ export function stitchPoints(type: StitchType, width: number): [number, number][
 }
 
 /** The same stitch with its corners cut round, as wide as the line can turn. Its two ends stay on the wall. */
-function rounded(unit: [number, number][], pitch: number, out: number, lw: number): [number, number][] {
+export function rounded(unit: [number, number][], pitch: number, out: number, lw: number): [number, number][] {
   return unit.flatMap(([x, y], i): [number, number][] => {
     if (!i) return [[x, y]]
     const [a, b] = unit[i - 1], [c, d] = unit[i + 1] ?? [1, unit[0][1]], ax = (a - x) * pitch, ay = (b - y) * out, cx = (c - x) * pitch, cy = (d - y) * out, l = Math.hypot(ax, ay), m = Math.hypot(cx, cy)
@@ -117,7 +118,7 @@ function rounded(unit: [number, number][], pitch: number, out: number, lw: numbe
 
 const counted = new Map<string, number>()
 /** How many lines stand side by side in one stitch, against the two of a plain wave. */
-function legsOf(type: StitchType, width: number) {
+export function legsOf(type: StitchType, width: number) {
   const key = type + width; let n = type === 'line' ? 1 : counted.get(key)
   if (!n) {
     const unit = stitchPoints(type, width), over = (i: number, y: number) => (unit[i] ?? unit[0])[1] > y / 10 - 1e-3
@@ -129,7 +130,7 @@ function legsOf(type: StitchType, width: number) {
 }
 
 /** Colour slot of every layer, before band overrides. */
-function layerSlots(d: Design, { L: layers, H, mid }: Plan): Uint8Array {
+export function layerSlots(d: Design, { L: layers, H, mid }: Plan): Uint8Array {
   const c = d.color, out = new Uint8Array(layers)
   if (c.mode === 'solid') return out.fill(c.a)
   if (c.mode === 'duet') return out.map((_, j) => (j % 2 ? c.b : c.a))
@@ -153,7 +154,7 @@ function layerSlots(d: Design, { L: layers, H, mid }: Plan): Uint8Array {
 
 // kept between calls, so a moving slider does not claim fresh memory every time
 let spare = { pos: new Float32Array(3 << 16), meta: new Uint16Array(4 << 16), flow: new Float32Array(1 << 16) }
-class Points {
+export class Points {
   pos = spare.pos; meta = spare.meta; flow = spare.flow; n = 0
   /** Plastic for this layer against a full-height one. */
   scale = 1
@@ -215,9 +216,9 @@ function fill(p: Points, outlines: Float32Array[], edges: number[], z: number, w
 }
 
 /** The finest line this nozzle lays well, used around the logo. */
-const thinLine = (P: Design['print']) => Math.min(P.lw, P.tip * 1.1)
+export const thinLine = (P: Design['print']) => Math.min(P.lw, P.tip * 1.1)
 /** Clear space the logo needs inside the edge of the foot: the wall, a line round the logo, and a little air. */
-const logoMargin = (P: Design['print']) => P.lw + thinLine(P) + 0.6
+export const logoMargin = (P: Design['print']) => P.lw + thinLine(P) + 0.6
 export const logoSpot = ({ shape, print }: Pick<Design, 'shape' | 'print'>) => placeLogo(outlines(shape, print.lh / 2 / shape.height), logoMargin(print))
 
 /** Everything about a path that is known before its lines are added up. */
@@ -231,6 +232,7 @@ export const makePath = (d: Design): Toolpath => join(d, [makePart(d)])
  *  With skip above 1 it is a quick preview, never to be printed: groups of layers are left out, and the others spread over their place. */
 export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   if (d.shape.solid) return solidPart(d, share, shares)
+  if (d.trial) return makeTrial(d, share, shares, skip)
   const { shape: S, print: P } = d, T = steadied(d), drawing = d.pattern.image && { ...d.pattern, image: mended(d.pattern, (Math.PI * S.width) / Math.max(1, Math.round(d.pattern.size / 4)), S.height) }, pattern = drawing || d.pattern
   const printer = PRINTERS[P.printer], lh = P.lh, lw = P.lw
   const layers = plan(d, skip > 1), { L, H, top, mid } = layers, plump = (h: number) => beadArea(lw, h) / beadArea(lw, lh)
@@ -569,7 +571,7 @@ export function stats(d: Design, parts: Pick<Part, 'sums' | 'ends' | 'facts'>[])
 }
 
 /** Shrinks a stitch near the narrow place where necks or legs meet. */
-function splitRoom(x: number, y: number, off: number, loops: Float32Array[], k: number) {
+export function splitRoom(x: number, y: number, off: number, loops: Float32Array[], k: number) {
   if (off < 0.05) return 1
   let near = Infinity
   for (let i = 0; i < loops.length; i++) if (i !== k) {
@@ -594,7 +596,7 @@ export const pace = (d: Design, flow = d.print.flow) => Math.min(d.print.speed, 
 interface Sums { seconds: number; drawn: number; /** The same, with the stretches that go slower counted longer. */ slow: number; aside: number; primed: number; grams: number[] }
 const add = (a: Sums, b: Sums) => { a.seconds += b.seconds; a.drawn += b.drawn; a.slow += b.slow; a.aside += b.aside; a.primed += b.primed; b.grams.forEach((g, i) => { a.grams[i] += g }) }
 /** Travel time, and how much line and plastic these points take. */
-function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Array): Sums {
+export function tally(d: Design, pos: Float32Array, meta: Uint16Array, flow: Float32Array): Sums {
   const grams = [0, 0, 0, 0], per = grams.map((_, i) => (beadArea(d.print.lw, d.print.lh) * spool(d.print, i).density * spool(d.print, i).ratio) / 1000)
   const full = (pace(d) * beadArea(d.print.lw, d.print.lh)) / d.print.flow
   let seconds = 0, drawn = 0, slow = 0, aside = 0, primed = 0

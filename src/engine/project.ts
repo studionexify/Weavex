@@ -46,6 +46,7 @@ export function fromJSON(raw: any): Design {
     const v = raw[part]?.[k], was = d[part][k]
     if (typeof v === typeof was && was !== null && !Array.isArray(was) && (typeof v !== 'number' || Number.isFinite(v))) d[part][k] = v
   }
+  if (raw.trial === true) d.trial = true
   if (typeof raw.name === 'string') d.name = raw.name.slice(0, 60)
   if (Array.isArray(raw.shape.pts) && raw.shape.pts.length > 3 && raw.shape.pts.length < 21 && raw.shape.pts.every(Number.isFinite)) d.shape.pts = raw.shape.pts.map((x: number) => clamp(x, 0.1, 1.6))
   const S = d.shape

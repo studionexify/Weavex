@@ -310,7 +310,7 @@ function App() {
   const pick = (f: () => void) => () => { setMenu(''); f() }, bambu = PRINTERS[d.print.printer].flavor === 'bambu'
   const s = path?.stats, stop = s?.warnings.filter(w => w.level === 'stop').length ?? 0, layer = s ? Math.max(1, Math.round(upto * s.layers)) : 0
 
-  return <div className={`app ${photo ? 'open photo' : step ? 'open' : ''} ${innerWidth / size < 370 ? 'narrow' : ''}`} style={{ '--k': size } as CSSProperties}>
+  return <div className={`app ${photo ? 'open photo' : step ? 'open' : ''} ${photo || step === 'print' ? 'right' : ''} ${innerWidth / size < 370 ? 'narrow' : ''}`} style={{ '--k': size } as CSSProperties}>
     <div className="stage" ref={host} aria-label="3D view of the piece" role="img" />
     {shot && <div className="stage shot"><img className={shot.solid ? '' : 'clear'} src={shot.url} alt={`Rendered picture of ${shot.of.name}`} /></div>}
     {fail && <p className="broken">{fail}</p>}
@@ -340,6 +340,7 @@ function App() {
         <button aria-label="Undo" title="Undo" disabled={!canUndo()} onClick={undo}><Icon name="undo" /></button>
         <button aria-label="Redo" title="Redo" disabled={!canRedo()} onClick={redo}><Icon name="redo" /></button>
         <button className="roll" aria-label="Surprise me" title="Surprise me" onClick={() => roll()}><Icon name="dice" /></button>
+        <button className="go" data-step="print" aria-label="Print" aria-pressed={!photo && step === 'print'} onClick={() => { setPhoto(false); setStep(step === 'print' && !photo ? null : 'print') }}><Icon name="print" /><span>Print</span></button>
         <button className="render" aria-label="Render" aria-pressed={photo} disabled={!path || busy} onClick={() => setPhoto(!photo)}><Icon name="camera" /><span>Render</span></button>
       </nav>
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
@@ -372,7 +373,7 @@ function App() {
       <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
       <output>{layer}</output>
     </div>}
-    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label], i) => <button key={id} className={id === 'layers' || (id === 'colour' && !PRINTERS[d.print.printer].multi) ? 'minor' : ''} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}>{i < 4 && <b>{i + 1}</b>}<Icon name={id} />{label}</button>)}</footer>}
+    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.filter(x => x[0] !== 'print').map(([id, label], i) => <button key={id} className={id === 'layers' || (id === 'colour' && !PRINTERS[d.print.printer].multi) ? 'minor' : ''} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}>{i < 4 && <b>{i + 1}</b>}<Icon name={id} />{label}</button>)}</footer>}
     <p className="toast" role="status">{toast}</p>
   </div>
 }

@@ -78,7 +78,7 @@ Speed belongs to the machine: each printer starts from the outer wall speed of t
 
 `testpiece.ts` is the test print in Print → Save: a 48 mm wide piece with one kind of work in each zone (`ZONES`), under 30 minutes with a 0.4 nozzle on every printer except in TPU. Photos of it show which part of the engine to improve.
 
-The extremes print next to it has stitches that reach out 2, 4, 6, 8 and 10 mm, and raised forms, to see where each one droops. Both are marked `trial` and made by `trial.ts`, a new wall engine that hides every stop on the loop inside. Every other design keeps the engine in `path.ts` until a test print comes out the best; then `trial.ts` replaces it.
+The extremes print next to it has stitches that reach out 2, 4, 6, 8 and 10 mm, and raised forms, to see where each one droops. Both are marked `trial` and made by `trial.ts`, a new wall engine that hides every stop: between stitches on the loop inside, and on plain wall in a scarf, where the line starts as a rising wedge and ends thinning out over it. Stitches longer than 3 mm stand on the ones below and hold on to the wall with a foot. Every other design keeps the engine in `path.ts` until a test print comes out the best; then `trial.ts` replaces it.
 
 A spiral with several loops runs past a full round before it stops. It climbs less on each round, so it gets less plastic (`lap` in `path.ts`).
 

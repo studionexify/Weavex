@@ -27,17 +27,18 @@ export function testPiece(now: Design): Design {
     stitch: { ...d.stitch, count: 35, out: 1.2, width: 0.8, tall: 2, every: 1, drift: 0.5, sway: 1, lift: 0.6, liftCount: 3 },
     pattern: { ...d.pattern, type: 'checks', size: 5, fade: 0 }, color: { ...now.color, mode: 'solid', a, b }, bands,
     // a second loop inside, to show that the wall hides its joins, unless that would take more than half an hour
-    print: { ...p, ...thread, loops: slow ? 1 : 2, floor: 4, brim: 0, tower: true },
+    print: { ...p, ...thread, loops: slow ? 1 : 2, floor: 5, // a fifth layer, as two do not close smoothly over the logo
+      brim: 0, tower: true },
   }
 }
 
 const REACH = [2, 4, 6, 8, 10]
 /** Stitches that reach out 2, 4, 6, 8 and 10 mm side by side, and raised forms that ask for 10 mm, to see on a real print where each one starts to droop. */
 export function extremePiece(now: Design): Design {
-  const d = testPiece(now), tall = 47, wide = 42, rows: [Band['type'], number][] = [['loop', 14], ['zigzag', 21], ['bead', 28]], w = 500, h = 470, data = new Uint8Array(w * h).fill(255)
+  const d = testPiece(now), tall = 44, wide = 42, rows: [Band['type'], number][] = [['loop', 5], ['zigzag', 14], ['bead', 23]], w = 500, h = 440, data = new Uint8Array(w * h).fill(255)
   // a fifth of the way round for each reach, most of it stitched: the shade of the picture is how far out they go
-  for (let y = 0; y < h; y++) { const z = tall - (y + 0.5) / 10; if (rows.some(r => z > r[1] && z < r[1] + 4)) for (let x = 0; x < w; x++) { const f = (x / w) * 5, k = Math.floor(f); if (f - k < 0.72) data[y * w + x] = Math.round((0.625 - 0.025 * REACH[k]) * 255) } }
-  const from = [0, 19.5, 26.5, tall]
+  for (let y = 0; y < h; y++) { const z = tall - (y + 0.5) / 10; if (rows.some(r => z > r[1] && z < r[1] + 6.5)) for (let x = 0; x < w; x++) { const f = (x / w) * 5, k = Math.floor(f); if (f - k < 0.72) data[y * w + x] = Math.round((0.625 - 0.025 * REACH[k]) * 255) } }
+  const from = [0, 12.75, 21.75, tall]
   return {
     ...d, name: 'Weavex extremes', shape: { ...d.shape, height: tall, width: wide, pts: d.shape.pts.map(() => 1), parts: (['horn', 'ball', 'cube', 'gem', 'leaf'] as const).map((kind, i) => ({ ...newPart(kind, (i + 0.36) / 5, (tall - 7.3) / tall), size: 13, out: 10 })) },
     stitch: { ...d.stitch, count: 29, out: 10, sway: 0, lift: 0 }, pattern: { ...d.pattern, type: 'image', density: 0.5, size: 4, image: { w, h, data } }, color: { ...d.color, mode: 'solid' },

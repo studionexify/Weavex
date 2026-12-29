@@ -1,3 +1,5 @@
+import { strToU8, zipSync } from 'fflate'
+
 type Saver = { save(q: { filename: string; data: Blob | string }): Promise<unknown> }
 const claude = (window as any).claude
 export const boxed = !!claude?.use
@@ -19,19 +21,7 @@ export async function save(filename: string, data: Blob) {
   return filename
 }
 
-// the installed app may write files itself, so there a .gcode keeps its own name
-let desktop: any = null
-if (boxed) claude.use('desktop').then((d: any) => { desktop = d }).catch(() => {})
-async function toDownloads(name: string, text: string) {
-  const [, stem, end] = name.match(/^(.*?)(\.\w+)$/)!; let file = name
-  for (let i = 2; await desktop.fs.exists(`~/Downloads/${file}`); i++) file = `${stem}-${i}${end}`
-  await desktop.fs.writeFile(`~/Downloads/${file}`, text, 'utf8'); return file
-}
-
-/** One file of text, never zipped. An artifact in a browser may not save .gcode or .dxf, so there the name ends in .txt. */
-export async function saveText(name: string, text: string) {
-  if (desktop?.fs) try { return await toDownloads(name, text) } catch { /* not allowed: the browser's way still works */ }
-  return save(boxed ? `${name}.txt` : name, new Blob([text]))
-}
-/** What to do with a file that had to be saved as text. */
-export const rename = (file: string) => file.endsWith('.txt') ? ' Remove .txt from the end of its name before you use it.' : ''
+/** One file of text. An artifact may not save .gcode or .dxf, so there it travels in a zip. */
+export const saveText = (name: string, text: string) => boxed ? save(name.replace(/\.\w+$/, '.zip'), new Blob([zipSync({ [name]: strToU8(text) }, { level: 6 }) as BlobPart])) : save(name, new Blob([text]))
+/** What to do with a file that had to travel in a zip. */
+export const unzip = (file: string) => file.endsWith('.zip') ? ' Unzip it before you use it.' : ''

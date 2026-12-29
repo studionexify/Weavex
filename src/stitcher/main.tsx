@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { type Material, REELS, labelOf } from '../engine/materials.ts'
 import { heatOn } from '../engine/printers.ts'
 import { clamp } from '../engine/clamp.ts'
-import { rename, save, saveText } from '../save.ts'
+import { unzip, save, saveText } from '../save.ts'
 import { Choice, Dye, Icon, Pick, Slider, Tabs, Title, Toggle } from '../ui/controls.tsx'
 import { BedView } from './bed.ts'
 import type { Pack, Version } from './pack.ts'
@@ -92,7 +92,7 @@ function App() {
     try {
       const picture = printer.flavor === 'bambu' ? await view.current?.photo() ?? null : null, { printer: _, ...rest } = choice, a = await ask({ kind: 'save', version: v!, choice: { ...rest, printer: printerId }, picture })
       const file = await (typeof a.data === 'string' ? saveText(a.name, a.data) : save(a.name, new Blob([a.data as BlobPart])))
-      if (file) say(`Saved.${rename(file)}`)
+      if (file) say(`Saved.${unzip(file)}`)
     } catch (e) { say((e as Error).message) }
     setBusy('')
   }

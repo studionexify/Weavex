@@ -4,14 +4,14 @@ import type { Stats } from './engine/path.ts'
 import { spoolsIn } from './engine/job.ts'
 import { PRINTERS } from './engine/printers.ts'
 import { fileName } from './engine/project.ts'
-import { rename, save, saveText } from './save.ts'
+import { unzip, save, saveText } from './save.ts'
 import type { Pack } from './stitcher/pack.ts'
 import { threemf } from './threemf.ts'
 
-export { rename }
+export { unzip }
 export const saveProject = (d: Design, json: unknown) => save(`${fileName(d)}.weavex.json`, new Blob([JSON.stringify(json)]))
 
-/** One file as it is, several together in one zip. */
+/** Several files together in one zip. */
 export const saveFiles = (name: string, files: Record<string, string | Uint8Array>) => {
   const [[file, data], more] = Object.entries(files)
   return more ? saveZip(name, files) : typeof data === 'string' ? saveText(file, data) : save(file, new Blob([data as BlobPart]))

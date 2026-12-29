@@ -16,7 +16,7 @@ import Engine from './engine/worker.ts?worker&inline'
 import type { Version } from './stitcher/pack.ts'
 import { type Order, orders } from './engine/versions.ts'
 import type { Variant } from './engine/variants.ts'
-import { rename, saveFiles, savePack, savePicture, saveProject, to3mf } from './export.ts'
+import { unzip, saveFiles, savePack, savePicture, saveProject, to3mf } from './export.ts'
 import { keepDesign } from './library.ts'
 import { sendPrint } from './link.ts'
 import { machine } from './machines/index.ts'
@@ -225,7 +225,7 @@ function App() {
         files[`${fileName(design)}.gcode${kind === '3mf' ? '.3mf' : ''}`] = kind === '3mf' ? to3mf(design, a.text, a.stats, await view.current!.photo()) : a.text
       }
       return saveFiles(fileName(now), files)
-    }, file => `Saved as ${file}.${rename(file)}`)
+    }, file => `Saved as ${file}.${unzip(file)}`)
     setBusy(false)
   }
   /** Sends the piece to its printer. Of two parts, only the first is started. */
@@ -249,7 +249,7 @@ function App() {
         if (now.shape.trophy?.plaque) files[`${fileName(now)}-plaque.dxf`] = plaqueDxf(now.shape.trophy)
       }
       return saveFiles(`weavex-batch-${new Date().toISOString().slice(0, 10)}-${Object.keys(files).length}`, files)
-    }, file => `Saved ${items.length === 1 ? 'the design' : `${items.length} designs`} as ${file}.${rename(file)}`)
+    }, file => `Saved ${items.length === 1 ? 'the design' : `${items.length} designs`} as ${file}.${unzip(file)}`)
     setBusy(false)
   }
   /** The design in every version that is asked for, in one zip for Nexify Stitcher. */

@@ -3,7 +3,7 @@ import { type CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useSt
 import { md5 } from '../md5.ts'
 import { saveFiles } from '../export.ts'
 import { type Model, KINDS, fromAny } from '../stlnex/model.ts'
-import { build } from '../stlnex/mesh.ts'
+import { build, surface } from '../stlnex/mesh.ts'
 import { type Part as Change, PARTS, vary } from '../stlnex/remix.ts'
 import { dropDesign, keepSolid, useSolids } from '../library.ts'
 import { stl, threeMF } from '../stlnex/files.ts'
@@ -63,7 +63,7 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
   const kind = KINDS.find(k => k.id === m.kind)!, groups = made
     ? [{ label: 'By creators', items: LOOKS.filter(l => l.by).map(l => l.label) }]
     : [{ label: kind.label, items: LOOKS.filter(l => !l.by && l.model.kind === m.kind).map(l => l.label) }, { label: 'By creators', items: LOOKS.filter(l => l.by && l.model.kind === m.kind).map(l => l.label) }].filter(g => g.items.length)
-  const grams = Math.round((mesh.volume / 1000) * 1.24), tab = STEPS.find(s => s[0] === step), nth = STEPS.findIndex(s => s[0] === step), next = STEPS[nth + 1]
+  const grams = Math.round(((later.wall === 'skin' ? surface(mesh) * 0.5 : mesh.volume) / 1000) * 1.24), tab = STEPS.find(s => s[0] === step), nth = STEPS.findIndex(s => s[0] === step), next = STEPS[nth + 1]
   const P = m.paint, shelf = useSolids(), [mine, setMine] = useState(false), [sure, setSure] = useState('')
   const own = useMemo(() => shelf.items.flatMap(x => { try { return [{ ...x, model: { ...fromAny(JSON.parse(x.design)), name: x.name } }] } catch { return [] } }), [shelf.items])
   const attempt = async (f: () => Promise<string>) => { try { say(await f()) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }

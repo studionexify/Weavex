@@ -19,6 +19,12 @@ export interface Mesh {
 
 /** The outline radius at height t (0..1), before deforms. */
 export const baseShape = (m: Model) => ({ ...presetShape('cylinder'), height: m.height, width: m.width, pts: m.pts, knots: m.knots })
+/** Square mm of all faces. A vase-mode print is this times its line width; the lid it leaves open stands in for the floor's further layers. */
+export function surface({ pos: P, tri: T }: Mesh) {
+  let s = 0
+  for (let q = 0; q < T.length; q += 3) { const [a, b, c] = [3 * T[q], 3 * T[q + 1], 3 * T[q + 2]], x = P[b] - P[a], y = P[b + 1] - P[a + 1], z = P[b + 2] - P[a + 2], u = P[c] - P[a], v = P[c + 1] - P[a + 1], w = P[c + 2] - P[a + 2]; s += Math.hypot(y * w - z * v, z * u - x * w, x * v - y * u) / 2 }
+  return s
+}
 /** The outline at height t, as a fraction of the width. */
 export const outlineAt = (m: Model, t: number) => (2 * profile(baseShape(m), t)) / m.width
 /** A graph's value at height t. */
@@ -66,6 +72,8 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
   const mid = Array.from({ length: LEVELS + 1 }, (_, q) => { const x = curveAt(m.bend.path, q / LEVELS) * m.width, f = TAU * m.bend.turn * (q / LEVELS); return [x * Math.cos(f), x * Math.sin(f)] }), path = mid.map(() => [0, 0]), bent = m.bend.path.some(x => x !== m.bend.path[0]) || (m.bend.turn !== 0 && m.bend.path[0] !== 0)
   let most_ = 0
   if (bent) for (let q = 1; q <= LEVELS; q++) { const i = shade ? LEVELS - q : q, h = shade ? i + 1 : i - 1, x = mid[i][0] - mid[h][0], y = mid[i][1] - mid[h][1], l = Math.hypot(x, y) || 1, s = Math.min(l, (LEAN * H) / LEVELS); path[i] = [path[h][0] + (x / l) * s, path[h][1] + (y / l) * s]; most_ = Math.max(most_, (s * LEVELS) / H) }
+  // where the lean was held back it turned at once: rounded off, which never makes it lean more
+  if (bent) for (let pass = 0; pass < 3; pass++) { const was = path.map(p => p.slice()), R_ = 28; for (let q = 0; q <= LEVELS; q++) for (const e of [0, 1]) { let s = 0; for (let k = -R_; k <= R_; k++) s += was[Math.min(LEVELS, Math.max(0, q + k))][e]; path[q][e] = s / (2 * R_ + 1) } }
   const over = OVER - most_
   // holes keep clear of the floor or flange, and of the open edge
   const solidEnd = floor + 4, bare = 2.5, room: Room = {
@@ -302,9 +310,7 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
   const centre = (list: [number, number, number][], z: number, off: number, turn: boolean, s: (own: number) => number) => { const c = add(0, 0, z); for (const [a, b, own] of list) turn ? face(a + off, b + off, c, s(own)) : face(b + off, a + off, c, s(own)) }
   if (skin) { // closed: a face underneath and a lid the slicer leaves open
     under(P.a); let z = 0; for (const [a] of rim) z = Math.max(z, pos[3 * a + 2]) // from the highest point down, so a slanted lid stays clear of the wall
-    let list = rim // in rings where the piece bends, so the lid bends along
-    for (let q = bent ? 16 : 1; q > 1; q--) { const ring = list.map(([a]) => add(pos[3 * a] * (1 - 1 / q), pos[3 * a + 1] * (1 - 1 / q), pos[3 * a + 2] + (z - pos[3 * a + 2]) / q)), n = list.length; list.forEach(([a, b], e) => { const c = ring[e], d = ring[(e + 1) % n]; face(b, a, c, P.a); face(b, c, d, P.a) }); list = list.map(([,, s], e) => [ring[e], ring[(e + 1) % n], s]) }
-    centre(list, z, 0, false, () => P.a)
+    centre(rim, z, 0, false, () => P.a)
   } else {
     if (shade) close(foot); else { under(P.a); centre(foot, floor, inner, true, () => within(P.a)) }
     if (!flange) close(rim)
@@ -319,12 +325,33 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
   const used = new Int32Array(pos.length / 3).fill(-1), P2: number[] = []
   for (let q = 0; q < tri.length; q++) { const v = tri[q]; if (used[v] < 0) { used[v] = P2.length / 3; P2.push(pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]) } tri[q] = used[v] }
   let zmax = 0; for (let q = 2; q < P2.length; q += 3) zmax = Math.max(zmax, P2[q])
-  if (flipped) { for (let q = 2; q < P2.length; q += 3) P2[q] = zmax - P2[q]; for (let q = 0; q < tri.length; q += 3) { const t = tri[q + 1]; tri[q + 1] = tri[q + 2]; tri[q + 2] = t } }
-  if (bent) { // the whole piece slides sideways level by level, so nothing in it can meet that did not before; then back to the middle of the bed
+  if (bent) { // cut into thin level slabs (on a level rim the rows are that already), and every slab slides sideways as one: straight stays straight in it, so nothing can meet that did not before
+    const even = !m.rim.slant && !m.rim.wave && !(shade && m.zig.count), slab = (H / N) * (even ? 1 : Math.max(1, Math.round((1.2 * N) / H))), slabs = Math.ceil(H / slab - 1e-6), level = (k: number) => Math.min(H, k * slab), near = 1e-4
+    const whole = tri.slice(), paints = slot.slice(), made = new Map<number, number>(); tri.length = slot.length = 0
+    /** The lowest level that lies between the two ends of an edge, or -1. */
+    const between = (a: number, b: number) => { const lo = Math.min(P2[3 * a + 2], P2[3 * b + 2]), hi = Math.max(P2[3 * a + 2], P2[3 * b + 2]); let k = Math.max(0, Math.floor(lo / slab)); while (k <= slabs && level(k) <= lo + near) k++; return k <= slabs && level(k) < hi - near ? k : -1 }
+    const point = (a: number, b: number, k: number) => {
+      const key = pair(a, b), had = made.get(key); if (had !== undefined) return had
+      if (a > b) [a, b] = [b, a]
+      const z = level(k), x = (z - P2[3 * a + 2]) / (P2[3 * b + 2] - P2[3 * a + 2]), n = P2.length / 3; P2.push(P2[3 * a] + (P2[3 * b] - P2[3 * a]) * x, P2[3 * a + 1] + (P2[3 * b + 1] - P2[3 * a + 1]) * x, z); made.set(key, n); return n
+    }
+    const todo: number[] = []
+    for (let q = 0; q < whole.length; q += 3) {
+      todo.push(whole[q], whole[q + 1], whole[q + 2])
+      while (todo.length) {
+        let c = todo.pop()!, b = todo.pop()!, a = todo.pop()!; const ks = [between(a, b), between(b, c), between(c, a)], k = Math.min(...ks.map(x => x < 0 ? Infinity : x))
+        if (k === Infinity) { tri.push(a, b, c); slot.push(paints[q / 3]); continue }
+        // the lowest level first, so that both triangles at an edge cut it in the same places
+        if (ks.filter(x => x === k).length === 1) { while (between(a, b) !== k) [a, b, c] = [b, c, a]; const p = point(a, b, k); todo.push(a, p, c, p, b, c) }
+        else { while (between(b, c) === k) [a, b, c] = [b, c, a]; const p = point(a, b, k), r = point(c, a, k); todo.push(a, p, r, p, b, c, p, c, r) }
+      }
+    }
+    const way = Array.from({ length: slabs + 1 }, (_, k) => { const f = (level(k) / H) * LEVELS, i = Math.min(LEVELS - 1, Math.floor(f)); return [0, 1].map(e => path[i][e] + (path[i + 1][e] - path[i][e]) * (f - i)) })
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
-    for (let q = 0; q < P2.length; q += 3) { const f = (Math.min(1, Math.max(0, (flipped ? zmax - P2[q + 2] : P2[q + 2]) / H)) * LEVELS), i = Math.min(LEVELS - 1, Math.floor(f)); P2[q] += path[i][0] + (path[i + 1][0] - path[i][0]) * (f - i); P2[q + 1] += path[i][1] + (path[i + 1][1] - path[i][1]) * (f - i); x0 = Math.min(x0, P2[q]); x1 = Math.max(x1, P2[q]); y0 = Math.min(y0, P2[q + 1]); y1 = Math.max(y1, P2[q + 1]) }
+    for (let q = 0; q < P2.length; q += 3) { const z = Math.min(H, Math.max(0, P2[q + 2])), i = Math.min(slabs - 1, Math.floor(z / slab)), f = (z - level(i)) / (level(i + 1) - level(i)); P2[q] += way[i][0] + (way[i + 1][0] - way[i][0]) * f; P2[q + 1] += way[i][1] + (way[i + 1][1] - way[i][1]) * f; x0 = Math.min(x0, P2[q]); x1 = Math.max(x1, P2[q]); y0 = Math.min(y0, P2[q + 1]); y1 = Math.max(y1, P2[q + 1]) }
     for (let q = 0; q < P2.length; q += 3) { P2[q] -= (x0 + x1) / 2; P2[q + 1] -= (y0 + y1) / 2 }
   }
+  if (flipped) { for (let q = 2; q < P2.length; q += 3) P2[q] = zmax - P2[q]; for (let q = 0; q < tri.length; q += 3) { const t = tri[q + 1]; tri[q + 1] = tri[q + 2]; tri[q + 2] = t } }
   const posA = Float32Array.from(P2), triA = Uint32Array.from(tri)
   let xmax = 0, ymax = 0, vol = 0
   for (let q = 0; q < posA.length; q += 3) { xmax = Math.max(xmax, Math.abs(posA[q])); ymax = Math.max(ymax, Math.abs(posA[q + 1])) }

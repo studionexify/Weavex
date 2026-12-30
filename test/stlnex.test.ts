@@ -138,7 +138,7 @@ test('a picture gets smooth normals that point out, a lamp shade the way it hang
 
 test('a bent, wound piece still prints without supports', () => {
   const m = build(small({ height: 120, bend: { path: [0, 0.35, -0.35, 0.35, 0], turn: 1 }, pts: [0.5, 1, 0.4, 1, 0.6] }), 1.5)
-  assert.ok(steepest(m) <= 58, String(steepest(m))); assert.ok(Math.max(m.box[0], m.box[1]) > 68)
+  assert.ok(steepest(m) <= 58, String(steepest(m))); assert.ok(Math.max(m.box[0], m.box[1]) > 65)
 })
 
 test('a drawn outline and a drawn cross-section change the shape', () => {
@@ -162,4 +162,11 @@ test('designs saved before there were layers open as they were, and nonsense get
   const bad = fromAny({ height: 'x', kind: 'y', knots: [1, 2, 3], deforms: [{ type: 'z' }], textures: [{ type: 'drawn', tile: '9' }], pts: ['a', 'b'], paint: { mode: 'q', colors: [] } })
   assert.equal(bad.height, freshModel().height); assert.equal(bad.knots, null); assert.equal(bad.deforms.length, 0); assert.equal(bad.textures[0].tile.length, TILE * TILE); assert.equal(closed(build(bad, 3)), 0)
   assert.equal(fromAny(null).kind, 'vase')
+})
+
+test('a hard bend under a rim with tall waves never makes the piece cut through itself', () => {
+  for (const x of [{ wall: 'skin' }, { wall: 'solid' }, { kind: 'shade' }] as Partial<Model>[]) {
+    const m = build(small({ height: 34, width: 53, pts: [0.9, 0.55, 0.4, 0.98, 0.45, 0.84, 0.37], ring: freshModel().ring.map((_, i) => i % 3 ? 0.6 : 1), repeat: 11, rim: { slant: 0, waves: 12, wave: 34 }, bend: { path: [0, 0.35, -0.13, 0.39, 0.28], turn: 1.86 }, ...x }), 1.2)
+    assert.equal(closed(m), 0); for (let n = 0; n < 5; n++) assert.equal(broken(m, rand), '', JSON.stringify(x))
+  }
 })

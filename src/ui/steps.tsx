@@ -57,7 +57,7 @@ function Raised({ d, say }: { d: Design; say: (s: string) => void }) {
 const SHUFFLES: PatternType[] = ['scatter', 'blocks', 'streaks', 'marble', 'clouds', 'ikat', 'smoke', 'dunes', 'water', 'contours', 'aurora', 'rain', 'wood', 'breeze', 'mist', 'dashes', 'pools', 'silk', 'agate', 'maze', 'loops', 'pebbles', 'crackle', 'terrazzo', 'leopard', 'bubbles', 'confetti', 'grass']
 const PATTERN_GROUPS_IDS = PATTERN_GROUPS.map(g => ({ label: g.label as string, items: g.items.map(x => x[0]) as PatternType[] }))
 const SECOND = PATTERN_GROUPS_IDS.map((g, i) => ({ label: g.label, items: [...(i ? [] : ['none' as const]), ...g.items.filter(x => x !== 'all' && x !== 'image')] }))
-const LOOKS = (x: Section) => LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.filter(l => sectionOf(l.shape.preset) === x).map(l => l.label) })).filter(g => g.items.length), ALL_LOOKS = LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.map(l => l.label) })), BY_NAME = new Map(LOOK_GROUPS.flatMap(g => g.items.map(l => [l.label, l] as const))), PLAIN = defaultDesign()
+const LOOKS = (x: Section | 'creators') => x === 'creators' ? LOOK_GROUPS.filter(g => g.by).map(g => ({ label: g.label, items: g.items.map(l => l.label) })) : [...LOOK_GROUPS.filter(g => !g.by).map(g => ({ label: g.label, items: g.items.filter(l => sectionOf(l.shape.preset) === x).map(l => l.label) })), { label: 'By creators', items: LOOK_GROUPS.filter(g => g.by).flatMap(g => g.items.filter(l => sectionOf(l.shape.preset) === x).map(l => l.label)) }].filter(g => g.items.length), ALL_LOOKS = LOOK_GROUPS.map(g => ({ label: g.label, items: g.items.map(l => l.label) })), BY_NAME = new Map(LOOK_GROUPS.flatMap(g => g.items.map(l => [l.label, l] as const))), PLAIN = defaultDesign()
 
 function WallLoops({ d }: { d: Design }) {
   const n = d.print.loops, thick = d.print.lw * (1 + (n - 1) * 0.92)
@@ -211,12 +211,12 @@ const sectionsOf = (d: Design) => ({ value: d.section, options: SECTIONS, onPick
 
 /** Step 1: something finished to start from. */
 export function DesignStep({ d, say, onKeep, busy, onBatch }: { d: Design; say: (s: string) => void; onKeep: () => void; busy: boolean; onBatch: (all: Design[]) => void }) {
-  useLoaded(); const tint = tintOf(d), mine = useLibrary(), [own, setOwn] = useState(false), kind = SECTIONS.find(x => x.id === d.section)!.label
-  const groups = useMemo(() => LOOKS(d.section), [d.section])
+  useLoaded(); const tint = tintOf(d), mine = useLibrary(), [own, setOwn] = useState(false), [made, setMade] = useState(false), kind = SECTIONS.find(x => x.id === d.section)!.label
+  const groups = useMemo(() => LOOKS(made ? 'creators' : d.section), [d.section, made])
   return <>
     <Tabs label="Which designs" value={own ? 'mine' : 'ready'} onPick={v => setOwn(v === 'mine')} options={[{ id: 'ready', icon: 'design', label: `Ready (${groups.reduce((n, g) => n + g.items.length, 0)})` }, { id: 'mine', icon: 'heart', label: `Mine (${mine.items.length})` }]} />
-    {!own && <div className="kinds" role="group" aria-label="What you are making">{SECTIONS.map(x => <button key={x.id} aria-pressed={x.id === d.section} onClick={() => commit({ ...d, section: x.id })}>{x.label}</button>)}</div>}
-    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery find dense all={`All ${kind.toLowerCase()}`} label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
+    {!own && <div className="kinds" role="group" aria-label="What you are making">{SECTIONS.map(x => <button key={x.id} aria-pressed={!made && x.id === d.section} onClick={() => { setMade(false); commit({ ...d, section: x.id }) }}>{x.label}</button>)}<button aria-pressed={made} onClick={() => setMade(true)}>Creators</button></div>}
+    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery find dense all={made ? 'All creators' : `All ${kind.toLowerCase()}`} label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
   </>
 }
 const FROM: { id: FromType; label: string }[] = [{ id: 'round', label: 'Round' }, { id: 'heart', label: 'Heart' }, { id: 'drop', label: 'Drop' }, { id: 'leaf', label: 'Leaf' }, { id: 'cross', label: 'Cross' }, { id: 'cloud', label: 'Cloud' }, { id: 'gear', label: 'Gear' }, { id: 'bean', label: 'Bean' }, { id: 'house', label: 'House' }]

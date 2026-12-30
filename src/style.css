@@ -223,6 +223,7 @@ input,select{font-size:16px}.value input,.pick select{font-size:14px}
 /* a phone with the interface set large */
 .narrow .head>.icon,.narrow .render span,.narrow .tabs .icon{display:none}.app.narrow nav .render{padding:0 10px}.narrow .menus>div>button{padding:0 9px}.narrow header{gap:2px}.narrow nav [aria-label=Redo]{display:none}.narrow .tabs button{padding:0 2px!important}.narrow .menu{position:fixed;left:8px;top:var(--bar)}.narrow .tools{flex-wrap:wrap}.narrow .tools h3{flex:1 0 100%}
 .kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;flex:none}.kinds button{min-height:28px;padding:0 4px;font-size:12px;font-weight:600;border-radius:8px;background:var(--press);color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kinds button:hover{color:var(--ink)}.kinds [aria-pressed=true]{background:var(--hot);color:var(--on-hot)}
+.kinds button:last-child{grid-column:1/-1}
 .dense .choice.art{grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:4px}.dense.full .choice.art{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}.dense .choice.art button{padding:4px 2px 5px;font-size:11.5px}.dense .choice.art button span{overflow-wrap:anywhere}
 .dense .flow .choice.art canvas:not(.lit){width:100%;max-width:110px;height:auto;aspect-ratio:11/10;max-height:none}
 /* designing stays on the left; printing and pictures open on the right */

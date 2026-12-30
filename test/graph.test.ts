@@ -25,7 +25,7 @@ test('a drawn outline is the shape, and comes back from a saved file just as it 
 })
 
 test('every new candle holder takes a tealight or a pillar, flame and all', () => {
-  const g = LOOK_GROUPS.find(g => g.label === 'Candle holders')!
+  const g = { items: LOOK_GROUPS.flatMap(g => g.items) }
   for (const l of g.items.filter(l => ['tier', 'bubbles', 'donuts', 'ruffle', 'squat', 'facet'].includes(l.shape.preset))) for (const ins of ['tealight', 'pillar'] as const) {
     const o = openLook(l, defaultDesign()), c = freshCandle(ins, true), d = fitTo({ ...o, print: { ...o.print, material: 'PETG' }, candle: c }, c)
     assert.deepEqual(makePath(d).stats.warnings.filter(w => w.level === 'stop').map(w => w.text), [], `${l.label} ${ins}`)

@@ -39,7 +39,37 @@ const el = (kind: PartKind, more: Partial<Part> = {}): Part => ({ ...newPart(kin
 const all = (kind: PartKind, around: number, rows: number, step: number, more: Partial<Part> = {}) => el(kind, { around, rows, step, ...more })
 
 /** Finished starting points. Each is built on an idea that no other one here uses, so none is another one with its sliders moved: see `idea`. */
-export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
+/** Groups marked creators hold designs made from pictures people sent in; the rest are Weavex's own. */
+export const LOOK_GROUPS: { label: string; by?: 'creators'; items: Look[] }[] = [
+  { label: 'Vases', by: 'creators', items: [
+    ribs('Red cells', puffy('egg', 'hexes', { height: 190, width: 120, puffMix: 0.7, puffOut: 7 }), two('#f1eee8', '#c8201c'), { out: 0.9 }),
+    ribs('Crumpled night', puffy('jar', 'folds', { height: 210, width: 120, organic: 0.35, asym: 0.2, twist: 50, puffMix: 0.8, puffEdge: 0.15, puffOut: 5, puffUp: 3 }), one('#18181b'), { out: 0.8 }),
+    ribs('Pumice', puffy('plinth', 'dimples', { height: 180, width: 110, puffOut: 6, puffMix: 0.8 }), one('#1c1c1f'), { out: 0.8 }),
+    ribs('Spiral flare', puffy('trumpet', 'columns', { height: 220, width: 120, puffTurn: 0.7, puffOut: 6 }), one('#2e2e33'), { out: 0.7, slant: 0.5 }),
+    knit('Slant herringbone', tube(230, 92), 'herring', 8, '#1c1c1f', '#c8201c'),
+    lines('Ember crystal', on('crystal', { height: 190 }), 'triangles', 14, 0.8, '#151518', '#b3191c'),
+    yarn('Speckled foam', puffy('gourd', 'pearls', { height: 190, width: 125, puffMix: 0.9 }), { type: 'bead', count: 96, out: 1.1, tall: 2, drift: 0.5 }, two('#f1ede6', '#c8201c'), { type: 'scatter', density: 0.12 }),
+    ribs('Red lattice', puffy('spindle', 'lattice', { height: 210, width: 115, twist: 120 }), two('#18181b', '#c8201c'), { out: 0.9 }),
+    ribs('Scarlet scales', puffy('flask', 'lozenge', { height: 200, width: 120, puffOut: 5 }), one('#b3191c'), { out: 0.7, count: 96 }) ] },
+  { label: 'Trophies', by: 'creators', items: [
+    ribs('Obsidian turn', award('monument', {}, { w: 46, h: 30, at: 0.2 }), one('#1d1d22'), { out: 1.1 }),
+    moves('Gold prism', award('prism', {}, { form: 'cut', w: 44, h: 28, at: 0.18 }), one('#c9a23c'), { type: 'line', count: 150, out: 0.6, sway: 3, swayCount: 1.5 }),
+    ribs('Silver blade', award('blade', {}, { form: 'rect', w: 40, h: 26, at: 0.16, turn: 90 }), one('#b9bcc2'), { out: 0.9, slant: 0.4 }),
+    moves('Bronze wave', award('slab', {}, { form: 'arch', w: 44, h: 34, at: 0.24, turn: 0 }), melt('#5a3a1e', '#8c5a2b', '#c08a4a', '#e8c07a'), { type: 'wave', count: 120, out: 1.6, bunch: 0.9, bunchForm: 'ripple', bunchCount: 4, bunchUp: 3 }),
+    moves('Emerald helix', award('helix', {}, { form: 'rect', w: 28, h: 40, at: 0.2, flat: false }), one('#1f6b4a'), { type: 'wave', count: 110, out: 1.4, climb: 1.2 }),
+    yarn('Pearl pinch', award('pinch', {}, { form: 'oval', w: 40, h: 26, at: 0.12 }), { type: 'bead', count: 120, out: 1.1, tall: 1, drift: 0.5 }, two('#f1ece2', '#c9a23c'), { type: 'all' }),
+    moves('Crown of light', award('crown', {}, { form: 'shield', w: 38, h: 30, at: 0.1, top: false, flat: false }), one('#d8b04a'), { type: 'spike', count: 84, out: 2.6, sway: 4 }),
+    yarn('Ruby chalice', award('chalice', {}, { form: 'rounded', w: 36, h: 24, at: 0.13, top: false }), { type: 'gem', count: 96, out: 2, tall: 2, drift: 0.5 }, one('#8e1b2a')),
+    moves('Torch bearer', award('torch', {}, { form: 'oval', w: 34, h: 24, at: 0.16, top: false, flat: false }), melt('#2b1a12', '#7a2e1a', '#d9662b', '#f5c04a'), { type: 'wave', count: 100, out: 1.8, stream: 2.4, streamCount: 3 }),
+    moves('Ember flame', award('flame', {}, { form: 'arch', w: 36, h: 30, at: 0.17, split: 0.62 }), melt('#3a0f0f', '#a8321e', '#e8742a', '#f7d27a'), { type: 'wave', count: 96, out: 1.6, bunch: 0.95, bunchForm: 'fan', bunchCount: 6, bunchTurn: 0.5 }),
+    ribs('Midnight spire', award('spire', {}, { form: 'cut', w: 42, h: 28, at: 0.16 }), two('#1c2340', '#c9a23c'), { out: 1, alt: 0.6 }) ] },
+  { label: 'Candle holders', by: 'creators', items: [
+    { ...ribs('Berry tiers', on('tier'), one('#7a1f35'), { out: 0.6, alt: 0.3 }), light: 'tealight' },
+    { ...moves('Cocoa bubbles', on('bubbles', { twist: 90 }), one('#5b3427'), { type: 'wave', count: 110, out: 1, cross: 6 }), light: 'pillar' },
+    { ...yarn('Oat donuts', on('donuts'), { type: 'bead', count: 120, out: 1.2, tall: 2, drift: 0.5 }, one('#d9c6a5')), light: 'tealight' },
+    { ...moves('Lilac ruffle', on('ruffle'), one('#a998d6'), { type: 'spike', count: 112, out: 1, sway: 2, swayCount: 3 }), light: 'tealight' },
+    { ...ribs('Sage squat', on('squat'), two('#7f9a86', '#c9d4c4'), { out: 0.8, alt: 0.5 }), light: 'tealight' },
+    { ...yarn('Plum facets', on('facet'), { type: 'gem', count: 96, out: 1.4, tall: 3, drift: 0.5 }, two('#4a2350', '#b07cb6')), light: 'pillar' } ] },
   { label: 'Pendants', items: [
     moves('Honey hood', on('hood'), melt('#3d230c', '#9a5a1c', '#e09a3e', '#f9dca0'), { type: 'wave', count: 140, out: 1.4, cross: 8 }),
     yarn('Linen tulip', on('tulipshade'), { type: 'bead', count: 110, out: 1.2, tall: 2, drift: 0.5 }, one('#efe7d8'), { type: 'lace', size: 7 }),
@@ -54,25 +84,7 @@ export const LOOK_GROUPS: { label: string; items: Look[] }[] = [
     { ...ribs('Brass candlestick', on('candlestick'), one('#b08d3c'), { out: 0.8, alt: 0.6 }), light: 'taper' },
     { ...moves('Indigo sleeve', on('sleeve'), two('#1f2a5a', '#d9c9a0'), { type: 'wave', count: 108, out: 1.4, bunch: 0.9, bunchForm: 'ripple', bunchCount: 3 }), light: 'pillar' },
     { ...moves('Saffron trio', on('cluster'), melt('#5a2a0c', '#c2621a', '#f0a23a', '#fbe3a0'), { type: 'wave', count: 90, out: 1.4, stream: 2, streamCount: 3 }), light: 'tealight' },
-    { ...ribs('Berry tiers', on('tier'), one('#7a1f35'), { out: 0.6, alt: 0.3 }), light: 'tealight' },
-    { ...moves('Cocoa bubbles', on('bubbles', { twist: 90 }), one('#5b3427'), { type: 'wave', count: 110, out: 1, cross: 6 }), light: 'pillar' },
-    { ...yarn('Oat donuts', on('donuts'), { type: 'bead', count: 120, out: 1.2, tall: 2, drift: 0.5 }, one('#d9c6a5')), light: 'tealight' },
-    { ...moves('Lilac ruffle', on('ruffle'), one('#a998d6'), { type: 'spike', count: 112, out: 1, sway: 2, swayCount: 3 }), light: 'tealight' },
-    { ...ribs('Sage squat', on('squat'), two('#7f9a86', '#c9d4c4'), { out: 0.8, alt: 0.5 }), light: 'tealight' },
-    { ...yarn('Plum facets', on('facet'), { type: 'gem', count: 96, out: 1.4, tall: 3, drift: 0.5 }, two('#4a2350', '#b07cb6')), light: 'pillar' },
     { ...yarn('Lotus five', on('cluster', { lobes: 5, lobeDepth: 0.2, width: 160 }), { type: 'gem', count: 80, out: 1.6, tall: 2, drift: 0.5 }, two('#f3d9de', '#b4475e')), light: 'tealight' } ] },
-  { label: 'Trophies', items: [
-    ribs('Obsidian turn', award('monument', {}, { w: 46, h: 30, at: 0.2 }), one('#1d1d22'), { out: 1.1 }),
-    moves('Gold prism', award('prism', {}, { form: 'cut', w: 44, h: 28, at: 0.18 }), one('#c9a23c'), { type: 'line', count: 150, out: 0.6, sway: 3, swayCount: 1.5 }),
-    ribs('Silver blade', award('blade', {}, { form: 'rect', w: 40, h: 26, at: 0.16, turn: 90 }), one('#b9bcc2'), { out: 0.9, slant: 0.4 }),
-    moves('Bronze wave', award('slab', {}, { form: 'arch', w: 44, h: 34, at: 0.24, turn: 0 }), melt('#5a3a1e', '#8c5a2b', '#c08a4a', '#e8c07a'), { type: 'wave', count: 120, out: 1.6, bunch: 0.9, bunchForm: 'ripple', bunchCount: 4, bunchUp: 3 }),
-    moves('Emerald helix', award('helix', {}, { form: 'rect', w: 28, h: 40, at: 0.2, flat: false }), one('#1f6b4a'), { type: 'wave', count: 110, out: 1.4, climb: 1.2 }),
-    yarn('Pearl pinch', award('pinch', {}, { form: 'oval', w: 40, h: 26, at: 0.12 }), { type: 'bead', count: 120, out: 1.1, tall: 1, drift: 0.5 }, two('#f1ece2', '#c9a23c'), { type: 'all' }),
-    moves('Crown of light', award('crown', {}, { form: 'shield', w: 38, h: 30, at: 0.1, top: false, flat: false }), one('#d8b04a'), { type: 'spike', count: 84, out: 2.6, sway: 4 }),
-    yarn('Ruby chalice', award('chalice', {}, { form: 'rounded', w: 36, h: 24, at: 0.13, top: false }), { type: 'gem', count: 96, out: 2, tall: 2, drift: 0.5 }, one('#8e1b2a')),
-    moves('Torch bearer', award('torch', {}, { form: 'oval', w: 34, h: 24, at: 0.16, top: false, flat: false }), melt('#2b1a12', '#7a2e1a', '#d9662b', '#f5c04a'), { type: 'wave', count: 100, out: 1.8, stream: 2.4, streamCount: 3 }),
-    moves('Ember flame', award('flame', {}, { form: 'arch', w: 36, h: 30, at: 0.17, split: 0.62 }), melt('#3a0f0f', '#a8321e', '#e8742a', '#f7d27a'), { type: 'wave', count: 96, out: 1.6, bunch: 0.95, bunchForm: 'fan', bunchCount: 6, bunchTurn: 0.5 }),
-    ribs('Midnight spire', award('spire', {}, { form: 'cut', w: 42, h: 28, at: 0.16 }), two('#1c2340', '#c9a23c'), { out: 1, alt: 0.6 }) ] },
   { label: 'Horns, fins and studs', items: [
     glass(ribs('Red horns', put(tube(190, 112), all('horn', 5, 5, 34, { size: 40, out: 19 })), one('#c8201c'), { rough: 1, out: 1.2 })),
     glass({ ...yarn('Tartan ears', put(on('classic', { height: 200, width: 125, pts: [0.86, 0.8, 0.92, 1, 1, 0.9, 0.72, 0.68, 0.84], lobes: 10, lobeDepth: 0.05 }), el('fin', { u: 0.066, t: 0.66, around: 2, size: 64, out: 20 })), { type: 'bead', count: 108, out: 1.4, width: 0.85, tall: 1, drift: 0, both: true }, two('#12402f', '#9ccf4a'), { type: 'tartan', size: 9 }) }),

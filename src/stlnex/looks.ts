@@ -1,14 +1,12 @@
 // Stlnex ready designs. Groups marked creators are made from pictures people sent in; the rest are Weavex's own.
-import { type Kind, type Model, freshModel } from './model.ts'
+import { type Deform, type Kind, type Model, type Texture, fromAny } from './model.ts'
 
 export interface Look { label: string; by?: 'creators'; model: Model }
-type Some = Partial<Omit<Model, 'deform' | 'texture' | 'paint' | 'rim' | 'zig'>> & { deform?: Partial<Model['deform']>; texture?: Partial<Model['texture']>; paint?: Partial<Model['paint']>; rim?: Partial<Model['rim']>; zig?: Partial<Model['zig']> }
+/** What differs from a fresh design, with one deform and one texture at most. */
+type Some = Partial<Omit<Model, 'paint' | 'rim' | 'zig'>> & { deform?: Partial<Deform>; texture?: Partial<Texture>; paint?: Partial<Model['paint']>; rim?: Partial<Model['rim']>; zig?: Partial<Model['zig']> }
 
 const WHITE = '#f4f2ee', RED = '#c8201c', BLACK = '#1c1c1f'
-const mk = (label: string, kind: Kind, x: Some, by?: 'creators'): Look => {
-  const f = freshModel()
-  return { label, by, model: { ...f, ...x, name: label, kind, rim: { ...f.rim, ...x.rim }, zig: { ...f.zig, ...x.zig }, deform: { ...f.deform, ...x.deform }, texture: { ...f.texture, ...x.texture }, paint: { ...f.paint, ...x.paint } } }
-}
+const mk = (label: string, kind: Kind, x: Some, by?: 'creators'): Look => ({ label, by, model: fromAny({ ...x, name: label, kind }) })
 const shade = (label: string, width: number, height: number, pts: number[], texture: Some['texture'], more: Some = {}) =>
   mk(label, 'shade', { width, height, pts, thick: 1.8, socket: 40, texture: { holes: true, ...texture }, paint: { colors: [WHITE, RED, BLACK, '#5fb7c9'] }, ...more })
 /** black, white and red, the creators' colours */

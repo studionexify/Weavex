@@ -17,7 +17,7 @@ interface Way { label: string; back: () => void }
 const Around = createContext<{ turn: (to?: Element | null) => void; top: (w: Way) => () => void }>({ turn: () => {}, top: () => () => {} })
 const GAP = 20
 /** Nothing in the panel scrolls: what does not fit in its height goes on to a next page, set as columns next to each other of which one shows. */
-export function Pages({ lead, edge, end, children }: { /** Stands before the page buttons. */ lead?: ReactNode; /** Goes on past the last page, or back before the first. */ edge?: (way: 1 | -1) => void; /** Starts on the last page. */ end?: boolean; children: ReactNode }) {
+export function Pages({ lead, edge, end, start, children }: { /** Starts on the first page, wherever the choice in use is. */ start?: boolean; /** Stands before the page buttons. */ lead?: ReactNode; /** Goes on past the last page, or back before the first. */ edge?: (way: 1 | -1) => void; /** Starts on the last page. */ end?: boolean; children: ReactNode }) {
   const flow = useRef<HTMLDivElement>(null), [at, setAt] = useState(0), [of, setOf] = useState(1), [ways, setWays] = useState<Way[]>([]), last = useRef(0)
   const step = () => flow.current!.clientWidth - 6 + GAP, count = () => Math.max(1, Math.round((flow.current!.scrollWidth - 6 + GAP) / step()))
   const go = (n: number) => { const e = flow.current!, k = clamp(n, 0, count() - 1); e.scrollLeft = k * step(); setAt(k) }
@@ -25,7 +25,8 @@ export function Pages({ lead, edge, end, children }: { /** Stands before the pag
   const [around] = useState(() => ({ turn, top: (w: Way) => { setWays(l => [...l, w]); return () => setWays(l => l.filter(x => x !== w)) } })), way = ways[ways.length - 1], first = way ? <Back onClick={way.back}>{way.label}</Back> : lead
   useLayoutEffect(() => {
     const e = flow.current!; let now = 0
-    if (end) { setOf(count()); go(99) } else turn(e.querySelector('.tiles [data-here]') ?? e.querySelector('.tiles [aria-pressed=true]'))
+    if (end) { setOf(count()); go(99) } else if (start) turn()
+    else turn(e.querySelector('.tiles [data-here]') ?? e.querySelector('.tiles [aria-pressed=true]'))
     const look = () => { setOf(count()); go(Math.round(e.scrollLeft / step())) }
     const size = new ResizeObserver(() => { cancelAnimationFrame(now); now = requestAnimationFrame(look) }), more = new MutationObserver(look)
     size.observe(e); more.observe(e, { childList: true, subtree: true }); return () => { size.disconnect(); more.disconnect(); cancelAnimationFrame(now) }

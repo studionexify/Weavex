@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import type { Design } from './engine/design.ts'
 import { speedOf } from './engine/printers.ts'
 import { freeName, fromJSON, toJSON } from './engine/project.ts'
@@ -22,7 +22,11 @@ function tell(place = state.place) {
   state = { place, items: [...online, ...here.filter(x => !ids.has(x.id))].sort((a, b) => b.at - a.at) }
   listeners.forEach(f => f())
 }
-export const useLibrary = () => useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f) } }, () => state)
+const useAll = () => useSyncExternalStore(f => { listeners.add(f); return () => { listeners.delete(f) } }, () => state)
+/** Stlnex designs share the shelf with those of Gcodnex; their text starts with this. */
+const SOLID = '{"stlnex":1,', isSolid = (x: Kept) => x.design.startsWith(SOLID)
+export const useLibrary = () => { const s = useAll(); return useMemo(() => ({ ...s, items: s.items.filter(x => !isSolid(x)) }), [s]) }
+export const useSolids = () => { const s = useAll(); return useMemo(() => ({ ...s, items: s.items.filter(isSolid) }), [s]) }
 
 async function connect() {
   const slow = setTimeout(() => tell('browser'), 12000), off = () => { clearTimeout(slow); shelf = null; tell('browser') }
@@ -60,10 +64,12 @@ onProfiles(sendOffers)
 
 const FULL = 'Your library is full. Remove a design you no longer need, then try again.'
 /** Keeps a copy and gives back the name it got, which no other design in the library has. */
-export async function keepDesign(d: Design): Promise<{ name: string; fresh: boolean }> {
-  const same = state.items.find(x => x.design === JSON.stringify(toJSON(d)))
+export const keepDesign = (d: Design) => keep(d.name, name => JSON.stringify(toJSON({ ...d, name })))
+export const keepSolid = (m: { name: string }) => keep(m.name, name => SOLID + JSON.stringify({ ...m, name }).slice(1))
+async function keep(called: string, text: (name: string) => string): Promise<{ name: string; fresh: boolean }> {
+  const same = state.items.find(x => x.design === text(called))
   if (same) return { name: same.name, fresh: false }
-  const name = freeName(d.name, state.items.map(x => x.name)), item = { name, at: Date.now(), design: JSON.stringify(toJSON({ ...d, name })) }, id = crypto.randomUUID()
+  const name = freeName(called, state.items.map(x => x.name)), item = { name, at: Date.now(), design: text(name) }, id = crypto.randomUUID()
   if (shelf) try { await shelf.doc(id).set(item) } catch (e: any) {
     throw new Error(e?.code === 'quota_exceeded' ? FULL : 'The design could not be saved to your library. Try again, or save it as a file.')
   } else try { toBrowser([...fromBrowser(), { id, ...item }]) } catch (e: any) {

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { type Model, DEFORMS, KINDS, PAINTS, TEXTURES, freshModel } from '../src/stlnex/model.ts'
+import { type Model, BLENDS, DEFORMS, KINDS, PAINTS, PLACES, TEXTURES, TILE, freshDeform, freshModel, freshTexture, freshWhere, fromAny } from '../src/stlnex/model.ts'
 import { type Mesh, build } from '../src/stlnex/mesh.ts'
+import { PARTS, type Part, mix, motif, vary } from '../src/stlnex/remix.ts'
 import { corners, printed, printedMesh } from '../src/stlnex/photo.ts'
 
 let turn = 1; const rand = () => (turn = (turn * 48271) % 2147483647) / 2147483647 // the same every time
@@ -54,29 +55,29 @@ const small = (x: Partial<Model> = {}): Model => ({ ...freshModel(), height: 60,
 
 test('every deform and texture makes a closed solid wall', () => {
   for (const type of Object.keys(DEFORMS) as (keyof typeof DEFORMS)[]) {
-    const m = build(small({ deform: { ...freshModel().deform, type, holes: true, amount: 4 } }), 2)
+    const m = build(small({ deforms: [freshDeform({ type, holes: true, amount: 4 })] }), 2)
     assert.equal(closed(m), 0, type); assert.ok(m.volume > 0, type)
   }
   for (const type of Object.keys(TEXTURES) as (keyof typeof TEXTURES)[]) {
-    const m = build(small({ texture: { ...freshModel().texture, type, size: 8, depth: 1, holes: true } }), 1)
+    const m = build(small({ textures: [freshTexture({ type, size: 8, depth: 1, holes: true })] }), 1)
     assert.equal(closed(m), 0, type); assert.ok(m.volume > 0, type)
   }
 })
 
 test('a vase-mode skin is one closed surface, and the logo goes under a wide enough foot', () => {
-  const m = build(small({ wall: 'skin', width: 90, texture: { ...freshModel().texture, type: 'lace' } }), 2)
+  const m = build(small({ wall: 'skin', width: 90, textures: [freshTexture({ type: 'lace' })] }), 2)
   assert.equal(closed(m), 0); assert.equal(m.holes, 0, 'a skin has no holes'); assert.ok(m.logo)
   assert.ok(build(small({ width: 90 }), 2).logo)
 })
 
 test('a lamp shade with lace holes is closed, upside down, and stands on its holder flange', () => {
-  const m = build(small({ kind: 'shade', width: 120, pts: [1, 0.9, 0.7, 0.5, 0.42], socket: 40, texture: { ...freshModel().texture, type: 'lace', size: 10 }, zig: { count: 18, depth: 6 } }), 1)
+  const m = build(small({ kind: 'shade', width: 120, pts: [1, 0.9, 0.7, 0.5, 0.42], socket: 40, textures: [freshTexture({ type: 'lace', size: 10 })], zig: { count: 18, depth: 6 } }), 1)
   assert.equal(closed(m), 0); assert.ok(m.flipped); assert.ok(m.holes > 0)
 })
 
 test('no face looks down more steeply than 55 degrees from upright', () => {
   for (const type of ['scales', 'bubbles', 'rings', 'crumple'] as const) {
-    const m = build(small({ deform: { ...freshModel().deform, type, amount: 8 } }), 1.5)
+    const m = build(small({ deforms: [freshDeform({ type, amount: 8 })] }), 1.5)
     assert.ok(steepest(m) <= 57, `${type} ${steepest(m)}`)
   }
 })
@@ -104,13 +105,16 @@ test('every ready design builds closed, standing up, within the bed', async () =
 
 test('no setting breaks a design: random ones over the whole range of every slider', () => {
   const r = (a: number, b: number, whole = false) => { const x = a + (b - a) * rand(); return whole ? Math.round(x) : x }, pick = <T>(l: T[]) => l[Math.floor(rand() * l.length)], f = freshModel()
+  const curve = () => rand() < 0.5 ? [1, 1, 1, 1, 1] : Array.from({ length: 5 }, rand), some = <T>(g: () => T) => Array.from({ length: Math.floor(rand() * 4.5) }, g), key = <T extends object>(o: T) => pick(Object.keys(o) as (keyof T)[])
+  const where = () => ({ ...freshWhere(), type: rand() < 0.4 ? 'all' as const : key(PLACES), at: rand(), size: rand(), soft: rand(), count: r(1, 12, true), up: r(1, 10, true), turn: r(-2, 2), seed: r(1, 99, true), flip: rand() < 0.3 }), layer = () => ({ where: where(), curve: curve(), blend: key(BLENDS) })
   for (let n = 0; n < 60; n++) {
     const height = r(30, 400), from = r(0, 0.6), m: Model = {
       ...f, kind: pick(KINDS).id, wall: rand() < 0.2 ? 'skin' : 'solid', thick: r(1.2, 6), height, width: r(30, 380), pts: Array.from({ length: 7 }, () => r(0.25, 1)), sides: rand() < 0.4 ? r(3, 12, true) : 0, soft: rand(), twist: r(-360, 360), organic: rand() < 0.3 ? rand() : 0,
+      knots: rand() < 0.3 ? [0, 0.3, 0.6, 1].map(z => ({ z, r: r(0.2, 1.1), line: rand() < 0.3 })) : null, ring: rand() < 0.5 ? f.ring : f.ring.map(() => r(0.4, 1.3)), repeat: r(1, 24, true), morph: curve(), swirl: rand() < 0.5 ? 0 : r(-360, 360), turning: curve(), flow: { amount: rand() < 0.6 ? 0 : r(0, 45), count: r(1, 12, true) }, bend: { path: Array.from({ length: 5 }, () => rand() < 0.5 ? 0 : r(-0.35, 0.35)), turn: r(-3, 3) },
       rim: { slant: rand() < 0.4 ? r(0, height * 0.4) : 0, waves: r(0, 12, true), wave: rand() < 0.3 ? r(0, 40) : 0 }, zig: { count: rand() < 0.5 ? r(0, 48, true) : 0, depth: r(2, 20) }, socket: r(0, 60),
-      deform: { type: pick(Object.keys(DEFORMS) as (keyof typeof DEFORMS)[]), amount: r(-12, 16), count: r(2, 40, true), up: r(1, 30, true), turn: r(-2, 2), seed: r(1, 99, true), holes: rand() < 0.6 },
-      texture: { type: pick(Object.keys(TEXTURES) as (keyof typeof TEXTURES)[]), size: r(3, 30), depth: r(0.2, 4), holes: rand() < 0.7, from, to: Math.min(1, from + r(0.05, 1)) },
-      paint: { ...f.paint, mode: pick(Object.keys(PAINTS) as (keyof typeof PAINTS)[]), count: r(1, 40, true), amount: rand() },
+      deforms: some(() => freshDeform({ type: key(DEFORMS), amount: r(-12, 16), count: r(2, 40, true), up: r(1, 30, true), turn: r(-2, 2), seed: r(1, 99, true), holes: rand() < 0.6, ...layer() })),
+      textures: some(() => freshTexture({ type: key(TEXTURES), size: r(3, 30), depth: r(0.2, 4), holes: rand() < 0.7, from, to: Math.min(1, from + r(0.05, 1)), tile: motif(n), drop: rand() < 0.5, ...layer() })),
+      paint: { ...f.paint, mode: key(PAINTS), count: r(1, 40, true), amount: rand(), where: where() },
     }
     const x = build(m, 2.5, 20_000); assert.equal(closed(x), 0, JSON.stringify(m)); assert.ok(x.volume > 0); assert.equal(broken(x, rand), '', JSON.stringify(m))
   }
@@ -130,4 +134,32 @@ test('a picture gets smooth normals that point out, a lamp shade the way it hang
   }
   const skin = small({ wall: 'skin' }), open = printedMesh(skin, 2, 50_000)
   assert.equal(printed(small()).wall, 'solid'); assert.ok(open.volume < build(skin, 2).volume * 0.3)
+})
+
+test('a bent, wound piece still prints without supports', () => {
+  const m = build(small({ height: 120, bend: { path: [0, 0.35, -0.35, 0.35, 0], turn: 1 }, pts: [0.5, 1, 0.4, 1, 0.6] }), 1.5)
+  assert.ok(steepest(m) <= 58, String(steepest(m))); assert.ok(Math.max(m.box[0], m.box[1]) > 68)
+})
+
+test('a drawn outline and a drawn cross-section change the shape', () => {
+  const plain = build(small(), 2), knots = build(small({ knots: [{ z: 0, r: 0.5, line: true }, { z: 0.5, r: 0.5, line: true }, { z: 1, r: 0.5, line: true }] }), 2), ring = build(small({ ring: freshModel().ring.map((_, i) => i < 6 ? 0.6 : 1) }), 2)
+  assert.ok(knots.box[0] < plain.box[0] * 0.6); assert.ok(ring.volume < plain.volume * 0.9)
+})
+
+test('remixes: the same number gives the same design, only the parts asked for change, and all are sound', async () => {
+  const { LOOKS } = await import('../src/stlnex/looks.ts'), all = Object.keys(PARTS) as Part[]
+  for (let n = 0; n < 25; n++) {
+    const base = LOOKS[n].model, m = vary(base, n, 1, all), x = build(m, 2.5, 20_000)
+    assert.deepEqual(m, vary(base, n, 1, all)); assert.equal(closed(x), 0); assert.equal(broken(x, rand), '', JSON.stringify(m)); assert.ok(x.box.every(b => b < 330), String(x.box))
+    const c = vary(base, n, 1, ['colour']); assert.deepEqual({ ...c, name: '', paint: 0 }, { ...base, name: '', paint: 0 })
+    const b = build(mix(base, LOOKS[(n + 7) % 25].model, 0.5), 2.5, 20_000); assert.equal(closed(b), 0); assert.equal(broken(b, rand), '')
+  }
+})
+
+test('designs saved before there were layers open as they were, and nonsense gets defaults', () => {
+  const old: any = { v: 1, name: 'Old', kind: 'vase', wall: 'solid', height: 150, deform: { type: 'waves', amount: 4, count: 9 }, texture: { type: 'none' } }, m = fromAny(old)
+  assert.equal(m.height, 150); assert.equal(m.deforms.length, 1); assert.equal(m.deforms[0].count, 9); assert.equal(m.textures.length, 0); assert.deepEqual(fromAny(JSON.parse(JSON.stringify(m))), m)
+  const bad = fromAny({ height: 'x', kind: 'y', knots: [1, 2, 3], deforms: [{ type: 'z' }], textures: [{ type: 'drawn', tile: '9' }], pts: ['a', 'b'], paint: { mode: 'q', colors: [] } })
+  assert.equal(bad.height, freshModel().height); assert.equal(bad.knots, null); assert.equal(bad.deforms.length, 0); assert.equal(bad.textures[0].tile.length, TILE * TILE); assert.equal(closed(build(bad, 3)), 0)
+  assert.equal(fromAny(null).kind, 'vase')
 })

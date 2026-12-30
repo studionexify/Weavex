@@ -4,7 +4,7 @@ import type { Model } from './model.ts'
 
 /** The piece as it leaves the printer. A slicer turns a vase-mode skin into one thin wall, open on top. */
 export const printed = (m: Model): Model => m.wall === 'skin' && m.kind !== 'shade'
-  ? { ...m, wall: 'solid', thick: 0.8, zig: { ...m.zig, count: 0 }, deform: { ...m.deform, holes: false }, texture: { ...m.texture, holes: false }, paint: { ...m.paint, inside: -1 } } : m
+  ? { ...m, wall: 'solid', thick: 0.8, zig: { ...m.zig, count: 0 }, deforms: m.deforms.map(d => ({ ...d, holes: false })), textures: m.textures.map(d => ({ ...d, holes: false })), paint: { ...m.paint, inside: -1 } } : m
 export const printedMesh = (m: Model, cell: number, most: number) => build(printed(m), cell, most)
 
 /** Every corner on its own, with a normal that is smooth over gentle bends and sharp at edges over about 50 degrees. Standing the way it is used: a lamp shade is turned back over. */

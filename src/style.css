@@ -262,3 +262,4 @@ input,select{font-size:16px}.value input,.pick select{font-size:14px}
 
 .pad>canvas{width:min(100%,calc(100cqh - 6px))}.choice.kin{grid-template-columns:repeat(3,minmax(0,1fr))}.choice.kin button{padding:3px}.choice.kin :is(img,.thumbwait){width:100%;height:auto;max-height:none;aspect-ratio:1.1;object-fit:contain}
 @media(max-width:760px){.choice.kin{grid-template-columns:repeat(4,minmax(0,1fr))}.choice.kin button{min-height:0}.choice.kin :is(img,.thumbwait){height:min(76px,calc(50cqh - 16px));aspect-ratio:auto}}
+.kinds button[aria-pressed=true]:hover{color:var(--on-hot)}

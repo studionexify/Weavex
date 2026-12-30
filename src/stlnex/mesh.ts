@@ -151,13 +151,13 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
   }
   const pair = (a: number, b: number) => a < b ? a * 2 ** 26 + b : b * 2 ** 26 + a
   /** Cuts the sheet along the line where a field passes 0, exactly: `f` has its value at every point, `exact` anywhere. Gives the parts above and below, and the points made on the cut. */
-  const cut = (T: number[], f: ArrayLike<number>, exact: ((i: number, j: number) => number) | null) => {
+  const cut = (T: number[], f: ArrayLike<number>, exact: ((i: number, j: number) => number) | null, not?: Uint8Array | null) => {
     const made = new Map<number, number>(), above: number[] = [], below: number[] = [], line: number[] = []
     const point = (a: number, b: number) => {
       const key = pair(a, b), had = made.get(key); if (had !== undefined) return had
       if (a > b) [a, b] = [b, a]
       const ia = at[2 * a], ja = at[2 * a + 1], di = ((at[2 * b] - ia + 1.5 * M) % M) - M / 2, dj = at[2 * b + 1] - ja; let lo = 0, hi = 1, fl = f[a], fh = f[b], x = fl / (fl - fh)
-      if (exact) for (let q = 0; q < 6; q++) { const y = exact(ia + di * x, ja + dj * x); if (y >= 0 === fl >= 0) { lo = x; fl = y } else { hi = x; fh = y } x = q % 2 ? (lo + hi) / 2 : lo + ((hi - lo) * fl) / (fl - fh || 1) }
+      if (exact && !(not && (not[a] || not[b]))) for (let q = 0; q < 6; q++) { const y = exact(ia + di * x, ja + dj * x); if (y >= 0 === fl >= 0) { lo = x; fl = y } else { hi = x; fh = y } x = q % 2 ? (lo + hi) / 2 : lo + ((hi - lo) * fl) / (fl - fh || 1) }
       x = Math.min(0.95, Math.max(0.05, x)); const n = at.length / 2; at.push(ia + di * x, ja + dj * x)
       for (const A of skin ? [X] : [X, Y]) for (let e = 0; e < 3; e++) A.push(A[3 * a + e] + (A[3 * b + e] - A[3 * a + e]) * x)
       made.set(key, n); return n
@@ -175,7 +175,7 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
 
   /** Wide holes, built up the way they print: over more than a bridge, the wall comes in from both sides, no flatter than any other overhang, so nothing starts in mid-air. A hole that would run into the rim that way gets smaller until it does not. */
   function gable() {
-    const first = O.slice(), row = (q: number) => (shade ? N - q : q) * M, last = N - Math.max(2, Math.ceil((4 * N) / H)); let any = false
+    const first = O.slice(), drawn = O.slice(), row = (q: number) => (shade ? N - q : q) * M, last = N - Math.max(2, Math.ceil((4 * N) / H)); let any = false
     for (let pass = 0; ; pass++) {
       const seeds: number[] = []; let grown = new Uint8Array(M)
       for (let q = 0; q < N; q++) {
@@ -196,12 +196,14 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
         }
         grown = next
       }
-      if (!seeds.length) return any
+      if (!seeds.length) return any || pass ? Uint8Array.from(O, (x, k) => x === drawn[k] ? 0 : 1) : null
       const seen = new Uint8Array(V), list: number[] = []
       for (const s of seeds) if (!seen[s]) { // the hole these belong to, with what it grew
-        let low = 0; list.length = 0; list.push(s); seen[s] = 1
-        for (let e = 0; e < list.length; e++) { const k = list[e], j = (k / M) | 0, i = k % M; low = Math.min(low, first[k]); for (const x of [j * M + ((i + 1) % M), j * M + ((i + M - 1) % M), k + M, k - M]) if (x >= 0 && x < V && !seen[x] && O[x] < 0) { seen[x] = 1; list.push(x) } }
-        for (const k of list) first[k] = first[k] + (pass > 14 ? 1 - low : Math.max(0.05, -low * 0.15)) || 1e-6
+        list.length = 0; list.push(s); seen[s] = 1
+        for (let e = 0; e < list.length; e++) { const k = list[e], j = (k / M) | 0, i = k % M; for (const x of [j * M + ((i + 1) % M), j * M + ((i + M - 1) % M), k + M, k - M]) if (x >= 0 && x < V && !seen[x] && O[x] < 0) { seen[x] = 1; list.push(x) } }
+        const from = s % M, side = (k: number) => ((k - from + 1.5 * M) % M) - M / 2; let l = 0, h = 0; for (const k of list) { l = Math.min(l, side(k)); h = Math.max(h, side(k)) }
+        const mid = (l + h) / 2, half = ((h - l) / 2 + 1) * 0.85 // narrower from both sides, with clean straight edges
+        for (const k of list) first[k] = pass > 24 || half < 1 ? 1 : Math.max(first[k], (Math.abs(side(k) - mid) - half) * ((TAU * Rc[k]) / M) * 0.7) || 1e-6
       }
       O.set(first)
     }
@@ -220,7 +222,7 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
       less += more; for (let k = 0; k < V; k++) O[k] = O[k] + more || 1e-6; more *= 1.2
     }
     for (let k = 0; k < V; k++) if (O[k] > 0 && root(k) !== root(main)) O[k] = -1e-3 // a bit of wall that hangs on nothing is left out
-    const c = cut(sheet, O, gabled ? null : (i, j) => fields(angle(i), heightAt(i, j)).open + less)
+    const c = cut(sheet, O, (i, j) => fields(angle(i), heightAt(i, j)).open + less, gabled)
     sheet = c.above; rimsOfHoles = c.line; holes = c.below.length / 3
   }
 

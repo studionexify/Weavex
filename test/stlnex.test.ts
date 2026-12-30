@@ -95,6 +95,7 @@ test('files: an STL of every triangle, and a 3MF painted the way the slicers rea
 
 test('every ready design builds closed, standing up, within the bed', async () => {
   const { LOOKS } = await import('../src/stlnex/looks.ts')
+  assert.equal(new Set(LOOKS.map(l => l.label)).size, LOOKS.length); assert.equal(new Set(LOOKS.map(l => JSON.stringify({ ...l.model, name: '', paint: 0 }))).size, LOOKS.length)
   for (const l of LOOKS) {
     const m = build(l.model, 2.5, 60_000)
     assert.equal(closed(m), 0, l.label); assert.ok(m.volume > 0, l.label); assert.equal(broken(m, rand), '', l.label)
@@ -148,11 +149,11 @@ test('a drawn outline and a drawn cross-section change the shape', () => {
 
 test('remixes: the same number gives the same design, only the parts asked for change, and all are sound', async () => {
   const { LOOKS } = await import('../src/stlnex/looks.ts'), all = Object.keys(PARTS) as Part[]
-  for (let n = 0; n < 25; n++) {
+  for (let n = 0; n < LOOKS.length; n += 2) {
     const base = LOOKS[n].model, m = vary(base, n, 1, all), x = build(m, 2.5, 20_000)
     assert.deepEqual(m, vary(base, n, 1, all)); assert.equal(closed(x), 0); assert.equal(broken(x, rand), '', JSON.stringify(m)); assert.ok(x.box.every(b => b < 330), String(x.box))
     const c = vary(base, n, 1, ['colour']); assert.deepEqual({ ...c, name: '', paint: 0 }, { ...base, name: '', paint: 0 })
-    const b = build(mix(base, LOOKS[(n + 7) % 25].model, 0.5), 2.5, 20_000); assert.equal(closed(b), 0); assert.equal(broken(b, rand), '')
+    const b = build(mix(base, LOOKS[(n + 7) % LOOKS.length].model, 0.5), 2.5, 20_000); assert.equal(closed(b), 0); assert.equal(broken(b, rand), '')
   }
 })
 

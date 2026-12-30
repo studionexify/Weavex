@@ -41,3 +41,11 @@ export function extremePiece(now: Design): Design {
     bands: rows.map(([type], i) => ({ id: i + 1, type, from: from[i] / tall, to: from[i + 1] / tall, size: 1, slot: null })),
   }
 }
+
+/** A plain round wall whose layers start to lean 10 mm up and lean more on every lap, to 75% thicker on one side and 75% thinner on the other at the rim.
+ *  The rim comes out about 25 mm higher on one side, and the steepest the line climbs is about 28°, so the photo shows where the nozzle or its fan first touches the piece. A band of beads shows stitches on leaning layers. */
+export function tiltPiece(now: Design): Design {
+  const d = testPiece(now), tall = 44, from = 10
+  const bands: Band[] = [[0, 20, 'plain', 0], [20, 28, 'bead', 1], [28, tall, 'plain', 0]].map(([a, b, type, size], i) => ({ id: i + 1, from: (a as number) / tall, to: (b as number) / tall, type: type as Band['type'], size: size as number, slot: null }))
+  return { ...d, name: 'Weavex non-planar', shape: { ...d.shape, height: tall, width: 48, pts: d.shape.pts.map(() => 1), parts: [] }, bands, tilt: { from, ramp: tall - from, most: 0.75 } }
+}

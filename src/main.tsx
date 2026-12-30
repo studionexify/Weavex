@@ -24,7 +24,7 @@ import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFila
 import { type Brush, type PrintTab, type SavePart, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
 import { Icon, type IconName, useKeys } from './ui/bits.tsx'
 import { RenderStep } from './ui/render.tsx'
-import { extremePiece, testPiece } from './engine/testpiece.ts'
+import { extremePiece, testPiece, tiltPiece } from './engine/testpiece.ts'
 import { type Look, freshLook } from './studio.ts'
 import { Viewer } from './viewer.ts'
 import './style.css'
@@ -219,7 +219,7 @@ function App() {
     await attempt(async () => {
       const now = dyed(current(), spoolsOf(current().print.printer)), two = pieces(now)
       if (part === 'plaque') return saveFiles('', { [`${fileName(now)}-plaque.dxf`]: plaqueDxf(now.shape.trophy!) })
-      const designs = part === 'container' ? [liner(now)] : part === 'seat' ? [seat(now, now.candle!)!] : part === 'crown' ? [crown(now, now.lamp!)] : part === 'test' ? [testPiece(now)] : part === 'extreme' ? [extremePiece(now)] : part ? [two![part]] : two ? [two.body, two.top] : [now], files: Record<string, string | Uint8Array> = {}
+      const designs = part === 'container' ? [liner(now)] : part === 'seat' ? [seat(now, now.candle!)!] : part === 'crown' ? [crown(now, now.lamp!)] : part === 'test' ? [testPiece(now)] : part === 'extreme' ? [extremePiece(now)] : part === 'tilt' ? [tiltPiece(now)] : part ? [two![part]] : two ? [two.body, two.top] : [now], files: Record<string, string | Uint8Array> = {}
       for (const design of designs) {
         const a = await gcode(design)
         files[`${fileName(design)}.gcode${kind === '3mf' ? '.3mf' : ''}`] = kind === '3mf' ? to3mf(design, a.text, a.stats, await view.current!.photo()) : a.text

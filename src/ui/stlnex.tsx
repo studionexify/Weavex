@@ -26,7 +26,7 @@ const fileName = (m: Model) => `${m.name.trim().replace(/[^\w -]+/g, '').replace
 const thumbs = new Map<string, string>()
 const Thumb = ({ id, m }: { id: string; m: Model }) => {
   const key = id + JSON.stringify(m.paint.colors), [src, setSrc] = useState(thumbs.get(key))
-  useEffect(() => { if (src) return; const t = setTimeout(() => { const u = picture(build(m, 4, 25_000), m.paint.colors); thumbs.set(key, u); setSrc(u) }, 30); return () => clearTimeout(t) }, [key])
+  useEffect(() => { if (src) return; const t = setTimeout(() => { const u = picture(build(m, holed(m) ? 1.6 : 2.4, 90_000), m.paint.colors); thumbs.set(key, u); setSrc(u) }, 30); return () => clearTimeout(t) }, [key])
   return src ? <img src={src} alt="" width={88} height={80} /> : <span className="thumbwait" />
 }
 
@@ -59,7 +59,7 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
   const redo = () => { if (!ahead.length) return; setPast([...past, m]); setM(ahead[0]); setAhead(ahead.slice(1)) }
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(m)) } catch { /* private mode: the design still works, it is only not kept */ } }, [m])
   const later = useDeferredValue(m)
-  const mesh = useMemo(() => build(later, holed(later) ? 1.1 : 1.8, 260_000), [later])
+  const mesh = useMemo(() => build(later, holed(later) ? 1.1 : later.texture.type === 'none' ? 1.8 : 1.3, 260_000), [later])
   const shownName = useRef('')
   useEffect(() => {
     // a picture shows more detail than the working area, and a vase-mode skin as the open wall it prints as
@@ -73,7 +73,7 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
     setBusy(kind === 'stl' ? 'Writing the STL…' : 'Writing the 3MF…')
     setTimeout(() => {
       try {
-        const fine = build(m, holed(m) ? 0.5 : 0.8, 1_600_000), name = fileName(m)
+        const fine = build(m, holed(m) ? 0.5 : m.texture.type === 'none' ? 0.8 : 0.6, 1_600_000), name = fileName(m)
         saveFiles(name, { [`${name}.${kind}`]: kind === 'stl' ? stl(fine, m.name) : threeMF(fine, m.name, m.paint.colors) })
         say(`Saved as ${name}.${kind}, ${Math.round(fine.tri.length / 3).toLocaleString()} triangles.`)
       } catch (e) { say(e instanceof Error ? e.message : String(e)) }

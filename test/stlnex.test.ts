@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { type Model, DEFORMS, TEXTURES, freshModel } from '../src/stlnex/model.ts'
+import { type Model, DEFORMS, KINDS, PAINTS, TEXTURES, freshModel } from '../src/stlnex/model.ts'
 import { type Mesh, build } from '../src/stlnex/mesh.ts'
 import { corners, printed, printedMesh } from '../src/stlnex/photo.ts'
+
+let turn = 1; const rand = () => (turn = (turn * 48271) % 2147483647) / 2147483647 // the same every time
 
 /** Every edge used once each way: the mesh is closed, with every face pointing out. */
 function closed(m: Mesh) {
@@ -27,6 +29,25 @@ function steepest(m: Mesh) {
     worst = Math.max(worst, (Math.asin(-n[2] / l) * 180) / Math.PI)
   }
   return worst
+}
+
+/** What is wrong with a mesh: numbers that are none, loose bits, or a line through it that enters twice before it leaves. Empty when all is well. */
+function broken(m: Mesh, rnd: () => number) {
+  const { pos: P, tri: T } = m, V = P.length / 3, up = Int32Array.from({ length: V }, (_, i) => i), root = (x: number) => { while (up[x] !== x) x = up[x] = up[up[x]]; return x }
+  if (!P.every(Number.isFinite)) return 'not a number'
+  for (let q = 0; q < T.length; q += 3) { const a = root(T[q]); up[root(T[q + 1])] = a; up[root(T[q + 2])] = root(a) }
+  for (let i = 1; i < V; i++) if (root(i) !== root(0)) return 'loose bits'
+  for (let k = 0; k < 20; k++) {
+    const y = (rnd() - 0.5) * 0.96 * m.box[1], z = (0.002 + 0.996 * rnd()) * m.box[2], hits: [number, number][] = []
+    for (let q = 0; q < T.length; q += 3) {
+      const [a, b, c] = [3 * T[q], 3 * T[q + 1], 3 * T[q + 2]], ya = P[a + 1] - y, yb = P[b + 1] - y, yc = P[c + 1] - y, za = P[a + 2] - z, zb = P[b + 2] - z, zc = P[c + 2] - z
+      const u = yb * zc - zb * yc, v = yc * za - zc * ya, w = ya * zb - za * yb, d = u + v + w
+      if (d && ((u >= 0 && v >= 0 && w >= 0) || (u <= 0 && v <= 0 && w <= 0))) hits.push([(u * P[a] + v * P[b] + w * P[c]) / d, Math.sign(d)])
+    }
+    hits.sort((p, q) => p[0] - q[0]); let deep = 0
+    for (let i = 0; i + 1 < hits.length; i++) { deep -= hits[i][1]; if ((deep < 0 || deep > 1) && hits[i + 1][0] - hits[i][0] > 0.02) return 'passes through itself' }
+  }
+  return ''
 }
 
 const small = (x: Partial<Model> = {}): Model => ({ ...freshModel(), height: 60, width: 60, ...x })
@@ -75,9 +96,23 @@ test('every ready design builds closed, standing up, within the bed', async () =
   const { LOOKS } = await import('../src/stlnex/looks.ts')
   for (const l of LOOKS) {
     const m = build(l.model, 2.5, 60_000)
-    assert.equal(closed(m), 0, l.label); assert.ok(m.volume > 0, l.label)
+    assert.equal(closed(m), 0, l.label); assert.ok(m.volume > 0, l.label); assert.equal(broken(m, rand), '', l.label)
     assert.ok(m.box.every(x => x <= 256), `${l.label} ${m.box}`)
     assert.ok(steepest(m) <= 57 || m.holes > 0, `${l.label} ${steepest(m)}`)
+  }
+})
+
+test('no setting breaks a design: random ones over the whole range of every slider', () => {
+  const r = (a: number, b: number, whole = false) => { const x = a + (b - a) * rand(); return whole ? Math.round(x) : x }, pick = <T>(l: T[]) => l[Math.floor(rand() * l.length)], f = freshModel()
+  for (let n = 0; n < 60; n++) {
+    const height = r(30, 400), from = r(0, 0.6), m: Model = {
+      ...f, kind: pick(KINDS).id, wall: rand() < 0.2 ? 'skin' : 'solid', thick: r(1.2, 6), height, width: r(30, 380), pts: Array.from({ length: 7 }, () => r(0.25, 1)), sides: rand() < 0.4 ? r(3, 12, true) : 0, soft: rand(), twist: r(-360, 360), organic: rand() < 0.3 ? rand() : 0,
+      rim: { slant: rand() < 0.4 ? r(0, height * 0.4) : 0, waves: r(0, 12, true), wave: rand() < 0.3 ? r(0, 40) : 0 }, zig: { count: rand() < 0.5 ? r(0, 48, true) : 0, depth: r(2, 20) }, socket: r(0, 60),
+      deform: { type: pick(Object.keys(DEFORMS) as (keyof typeof DEFORMS)[]), amount: r(-12, 16), count: r(2, 40, true), up: r(1, 30, true), turn: r(-2, 2), seed: r(1, 99, true), holes: rand() < 0.6 },
+      texture: { type: pick(Object.keys(TEXTURES) as (keyof typeof TEXTURES)[]), size: r(3, 30), depth: r(0.2, 4), holes: rand() < 0.7, from, to: Math.min(1, from + r(0.05, 1)) },
+      paint: { ...f.paint, mode: pick(Object.keys(PAINTS) as (keyof typeof PAINTS)[]), count: r(1, 40, true), amount: rand() },
+    }
+    const x = build(m, 2.5, 20_000); assert.equal(closed(x), 0, JSON.stringify(m)); assert.ok(x.volume > 0); assert.equal(broken(x, rand), '', JSON.stringify(m))
   }
 })
 

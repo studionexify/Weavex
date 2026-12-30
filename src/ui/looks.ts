@@ -42,15 +42,15 @@ const all = (kind: PartKind, around: number, rows: number, step: number, more: P
 /** Groups marked creators hold designs made from pictures people sent in; the rest are Weavex's own. */
 export const LOOK_GROUPS: { label: string; by?: 'creators'; items: Look[] }[] = [
   { label: 'Vases', by: 'creators', items: [
-    ribs('Red cells', puffy('egg', 'hexes', { height: 190, width: 120, puffMix: 0.7, puffOut: 7 }), two('#f1eee8', '#c8201c'), { out: 0.9 }),
-    ribs('Crumpled night', puffy('jar', 'folds', { height: 210, width: 120, organic: 0.35, asym: 0.2, twist: 50, puffMix: 0.8, puffEdge: 0.15, puffOut: 5, puffUp: 3 }), one('#18181b'), { out: 0.8 }),
-    ribs('Pumice', puffy('plinth', 'dimples', { height: 180, width: 110, puffOut: 6, puffMix: 0.8 }), one('#1c1c1f'), { out: 0.8 }),
-    ribs('Spiral flare', puffy('trumpet', 'columns', { height: 220, width: 120, puffTurn: 0.7, puffOut: 6 }), one('#2e2e33'), { out: 0.7, slant: 0.5 }),
-    knit('Slant herringbone', tube(230, 92), 'herring', 8, '#1c1c1f', '#c8201c'),
-    lines('Ember crystal', on('crystal', { height: 190 }), 'triangles', 14, 0.8, '#151518', '#b3191c'),
-    yarn('Speckled foam', puffy('gourd', 'pearls', { height: 190, width: 125, puffMix: 0.9 }), { type: 'bead', count: 96, out: 1.1, tall: 2, drift: 0.5 }, two('#f1ede6', '#c8201c'), { type: 'scatter', density: 0.12 }),
-    ribs('Red lattice', puffy('spindle', 'lattice', { height: 210, width: 115, twist: 120 }), two('#18181b', '#c8201c'), { out: 0.9 }),
-    ribs('Scarlet scales', puffy('flask', 'lozenge', { height: 200, width: 120, puffOut: 5 }), one('#b3191c'), { out: 0.7, count: 96 }) ] },
+    ribs('Red cells', puffy('egg', 'hexes', { height: 230, width: 112, pts: [0.8, 0.92, 1, 1, 0.98, 0.95, 0.92, 0.97], puffAround: 6, puffUp: 6, puffOut: 6, puffMix: 0.6, puffEdge: 0.06 }), one('#f3f1ec'), { out: 0.4 }),
+    ribs('Crumpled night', puffy('jar', 'folds', { height: 250, width: 112, pts: [0.82, 0.8, 0.8, 0.86, 0.82, 0.88, 0.92, 1], organic: 0.5, asym: 0.3, twist: 45, puffAround: 4, puffUp: 3, puffOut: 6, puffMix: 0.9, puffEdge: 0.12 }), one('#141416'), { out: 0.4 }),
+    ribs('Pumice', puffy('plinth', 'dimples', { height: 230, width: 108, pts: [0.76, 0.84, 0.92, 0.86, 0.96, 1, 0.9, 0.98, 0.88], organic: 0.5, asym: 0.3, puffAround: 5, puffUp: 6, puffOut: 6, puffMix: 0.8 }), one('#2a1d1d'), { out: 0.4 }),
+    ribs('Spiral flare', puffy('trumpet', 'columns', { height: 200, width: 125, pts: [0.44, 0.44, 0.48, 0.56, 0.68, 0.84, 1], sides: 5, soft: 0.4, twist: 200, puffAround: 5, puffOut: 3, puffTurn: 0.55 }), one('#2e2f33'), { out: 0.4 }),
+    knit('Slant herringbone', tube(240, 95, { pts: [1, 0.97, 0.94, 0.91, 0.88, 0.85, 0.83] }), 'herring', 3, '#8d8d92', '#d4d4d7'),
+    lines('Ember crystal', on('crystal', { height: 230, width: 100, pts: [0.52, 0.78, 0.95, 1, 0.95, 0.85, 0.7, 0.56], sides: 5, soft: 0, twist: 25 }), 'triangles', 22, 0.8, '#151518', '#2c2c31'),
+    yarn('Speckled foam', puffy('gourd', 'pearls', { height: 200, width: 122, pts: [0.7, 0.8, 0.9, 0.97, 1, 1, 0.97, 0.9], puffAround: 9, puffUp: 8, puffOut: 9, puffFull: 0.9, puffEdge: 0.1, puffMix: 0.4 }), { type: 'bead', count: 96, out: 0.6, tall: 2, drift: 0.5 }, one('#f3f1ec')),
+    ribs('Red lattice', puffy('spindle', 'lattice', { height: 240, width: 115, pts: [0.62, 0.8, 0.95, 1, 1, 0.95, 0.86, 0.8], twist: 150, puffAround: 3, puffUp: 3, puffOut: 10, puffFull: 0.8 }), one('#18181b'), { out: 0.4 }),
+    ribs('Scarlet scales', puffy('flask', 'lozenge', { height: 260, width: 130, pts: [0.62, 0.8, 0.92, 1, 1, 0.97, 0.9, 0.78, 0.5, 0.36, 0.44], puffAround: 6, puffUp: 11, puffOut: 7, puffEdge: 0.15 }), one('#a8161b'), { out: 0.4, count: 96 }) ] },
   { label: 'Trophies', by: 'creators', items: [
     ribs('Obsidian turn', award('monument', {}, { w: 46, h: 30, at: 0.2 }), one('#1d1d22'), { out: 1.1 }),
     moves('Gold prism', award('prism', {}, { form: 'cut', w: 44, h: 28, at: 0.18 }), one('#c9a23c'), { type: 'line', count: 150, out: 0.6, sway: 3, swayCount: 1.5 }),

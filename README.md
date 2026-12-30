@@ -66,6 +66,8 @@ Every design belongs to a section (vases, planters, bowls, trophies, lamps, cand
 
 ## Render
 
+Gcodnex and Stlnex share one Render, so change it once and both follow: `src/ui/render.tsx` (panel, settings, shots, saving), `src/stage.ts` (camera and canvas, under both 3D views) and `src/studio.ts` (light and plastic). Only how the piece gets there differs: Gcodnex hands over its toolpath, Stlnex a fine mesh from `src/stlnex/photo.ts`, on which the light shows 0.2 mm layers.
+
 `src/studio.ts` photographs the piece. It draws the real toolpath, every line as a rounded bead, with small print flaws (layers that sit a hair off, uneven flow, blobs, strings, dull spots). Each of 96 light samples casts a true shadow, and the picture sharpens as they add up. The flaws and the light are made to look right; they do not predict a certain printer. Only the main lamp and the sky shade the table, so the piece has one soft shadow. Turning the view changes the shot being set up. Pictures save as PNG, with the background or without it, each as soon as it is ready.
 
 ## Speed and recognition

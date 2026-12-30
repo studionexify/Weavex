@@ -209,7 +209,7 @@ aside{left:0;right:0;width:auto;top:auto;bottom:var(--foot);height:var(--tray);b
 .head{min-height:42px;padding-block:2px;margin-inline:-12px;padding-left:12px}.head>.icon{width:28px;height:28px;padding:5px}#design-name,.roll,h1{display:none}header{padding:0 8px}.menus{margin:0}
 /* the tabs take the place of the title */
 aside:has(>.tabs) .head{position:absolute;right:12px;top:4px;padding:0;border:0;z-index:1}aside:has(>.tabs) .head :is(.icon:first-child,h2){display:none}aside>.tabs{margin:6px 84px 0 0;padding:3px}.head button{width:40px}aside>.tabs button{font-size:14px;gap:5px}aside>.tabs .icon{width:18px}
-aside:not(:has(>.tabs)) .bar:has(>i:first-child){right:98px;top:2px}.walk{display:none}nav .render{margin:0}.pages,.gallery{gap:8px}
+aside:not(:has(>.tabs)) .bar:has(>i:first-child){right:98px;top:2px}.walk{display:none}nav .render{margin:0}nav .go[aria-label^=Save]{display:none}.pages,.gallery{gap:8px}
 .status{top:calc(var(--bar) + 8px);right:auto;left:10px}
 .rail{right:2px;top:calc(var(--bar) + 4px);bottom:calc(var(--foot) + 6px)}.app.open .rail{bottom:calc(var(--tray) + var(--foot) + 6px)}
 .choice.art svg{width:62px;height:46px}.choice.art svg:not([class]){height:38px}.choice.art .lit{width:62px;height:62px}.choice.art button{padding:6px 3px 6px;gap:3px;font-size:12.5px}.big .choice.art{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.big .choice.art button{font-size:12.5px;padding:5px 3px 6px}.big.full .choice.art{grid-template-columns:repeat(2,minmax(0,1fr))}

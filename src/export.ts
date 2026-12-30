@@ -22,7 +22,7 @@ const saveZip = (name: string, files: Record<string, string | Uint8Array>) =>
 /** The zip for Nexify Stitcher. Its paths are squeezed already. */
 export const savePack = (pack: Pack, files: Record<string, Uint8Array>, name: string) => save(`${name}-package.zip`, new Blob([zipSync({ 'design.json': strToU8(JSON.stringify(pack)), ...files }, { level: 0 }) as BlobPart]))
 
-export const savePicture = (d: Design, picture: Blob, solid: boolean, shot = '') => save(`${fileName(d)}${shot && `-${shot}`}${solid ? '' : '-no-background'}.png`, picture)
+export const savePicture = (name: string, picture: Blob, solid: boolean, shot = '') => save(`${name}${shot && `-${shot}`}${solid ? '' : '-no-background'}.png`, picture)
 
 export const to3mf = (d: Design, text: string, stats: Stats, picture: Uint8Array) =>
   threemf({ name: fileName(d), printer: PRINTERS[d.print.printer], tip: d.print.tip, spools: spoolsIn(d) }, text, stats, picture)

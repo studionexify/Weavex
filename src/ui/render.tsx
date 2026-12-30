@@ -1,12 +1,16 @@
-import { useState } from 'react'
-import { BACKDROPS, FINISHES, FRAMES, LIGHTS, type Look, PAPERS, QUALITY, SHOTS, type Shot, SIZES, STUDIOS, TABLES } from '../studio.ts'
+// Render, for Gcodnex and Stlnex alike: the settings, the shots and the pictures. Each only says what its piece is called.
+import { type RefObject, useEffect, useRef, useState } from 'react'
+import { savePicture } from '../export.ts'
+import type { Stage } from '../stage.ts'
+import { TOUCH } from '../strand.ts'
+import { BACKDROPS, FINISHES, FRAMES, LIGHTS, type Look, PAPERS, QUALITY, SHOTS, type Shot, SIZES, STUDIOS, TABLES, freshLook } from '../studio.ts'
 import { Choice, Icon, More, Pages, Pick, Slider, Title, Toggle, Dye } from './bits.tsx'
 import { Tabs } from './controls.tsx'
 
 const list = <T extends string>(all: Record<T, { label: string }>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id].label }))
 const names = <T extends string>(all: Record<T, string>) => (Object.keys(all) as T[]).map(id => ({ id, label: all[id] }))
 
-export function RenderStep({ look, set, aim, busy, done, onShoot, onStop, ready, onSave, onBack }: {
+function RenderStep({ look, set, aim, busy, done, onShoot, onStop, ready, onSave, onBack }: {
   look: Look; set: (x: Partial<Look>) => void; aim: (s: Shot) => void;
   busy: boolean; done: number; onShoot: (solid: boolean) => void; onStop: () => void; /** A finished picture is on show. */ ready: boolean; onSave: () => void; onBack: () => void
 }) {
@@ -73,3 +77,75 @@ export function RenderStep({ look, set, aim, busy, done, onShoot, onStop, ready,
     </div>
   </>
 }
+
+/** Phones start with a picture size that fits their memory. */
+const startLook = (material: string): Look => ({ ...freshLook(material), ...(TOUCH && { size: 1080 }) })
+
+/** Keeps a 3D view on the page. A phone may take the graphics away, from memory trouble or while another app is open: then the view is built again, by itself, and `life` goes up. */
+export function useView<V extends Stage>(make: (host: HTMLElement) => V) {
+  const host = useRef<HTMLDivElement>(null), view = useRef<V>(null), [life, setLife] = useState(0), tries = useRef(0), [fail, setFail] = useState('')
+  useEffect(() => {
+    let v: V
+    const again = () => { tries.current++; const go = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', go); setLife(n => n + 1) }; document.addEventListener('visibilitychange', go); setTimeout(go, 300 * tries.current ** 2) }
+    try { v = view.current = make(host.current!) } catch {
+      view.current = null
+      if (life && tries.current < 6) again(); else setFail('This browser cannot show 3D. Turn on hardware acceleration, or try another browser.')
+      return
+    }
+    v.onLost = () => { if (tries.current > 5) return setFail('The 3D view stopped. Reload the page; your design is kept.'); again() }
+    const calm = setTimeout(() => { tries.current = 0 }, 20000)
+    return () => { clearTimeout(calm); v.dispose() }
+  }, [life]) // eslint-disable-line
+  return { host, view, life, fail }
+}
+
+/** design: anything that is new whenever the piece changes. piece: its name, and the file name of its pictures. */
+export function useRender({ view, life, design, piece, material = 'PLA', say }: { view: RefObject<Stage | null>; life: number; design: unknown; piece: () => { name: string; file: string }; material?: string; say: (s: string) => void }) {
+  const [look, setLook] = useState<Look>(() => startLook(material)), [on, setOn] = useState(false), [busy, setBusy] = useState(false), [done, setDone] = useState(0)
+  const [shot, setShot] = useState<{ url: string; picture: Blob; solid: boolean; of: { name: string; file: string } } | null>(null)
+  useEffect(() => {
+    if (life) setOn(false) // the graphics were lost: start light again
+    const v = view.current; if (!v) return
+    v.onProgress = setDone
+    // the angle set by hand is the shot
+    v.onAngle = x => setLook(l => ({ ...l, shots: l.shots.map((s, i) => (i === l.at ? { ...s, ...x, on: true } : s)) }))
+  }, [life]) // eslint-disable-line
+  useEffect(() => { try { view.current?.setStudio(on ? look : null) } catch (e) { setOn(false); say((e as Error).message) } }, [on, look, life]) // eslint-disable-line
+  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url) }, [shot])
+  useEffect(() => setShot(null), [design, on]) // the picture shows a design as it was
+
+  /** Every chosen shot in turn: one is shown to keep or not, more are each saved as soon as they are ready. */
+  const shoot = async (solid: boolean) => {
+    const v = view.current!, list = look.shots.filter(x => x.on), of = piece(), many = list.length > 1
+    if (!list.length) return
+    let saved = 0, failed = '', saving = Promise.resolve()
+    setBusy(true); setDone(0)
+    try {
+      for (const [k, x] of list.entries()) {
+        v.onProgress = f => setDone((k + f) / list.length); v.aim(x)
+        const picture = await v.shoot(look.size, solid); if (!picture) break
+        if (!many) { setShot({ url: URL.createObjectURL(picture), picture, solid, of }); break }
+        // one save at a time, while the next picture is being made
+        saving = saving.then(() => savePicture(of.file, picture, solid, `${String(k + 1).padStart(2, '0')}-${x.id}`)).then(ok => { if (ok) saved++ }, e => { failed = (e as Error).message })
+      }
+    } catch (e) { failed = e instanceof Error ? e.message : String(e) }
+    v.onProgress = setDone; v.aim(look.shots[look.at]); setBusy(false)
+    await saving; if (failed || (many && saved)) say(failed || `Saved ${saved} of ${list.length} pictures.`)
+  }
+  const keep = async () => { try { const file = await savePicture(shot!.of.file, shot!.picture, shot!.solid); if (file) say(`Saved as ${file}.`) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }
+
+  return {
+    on, setOn, busy,
+    /** The finished picture, over the 3D view. */
+    picture: shot && <div className="stage shot"><img className={shot.solid ? '' : 'clear'} src={shot.url} alt={`Rendered picture of ${shot.of.name}`} /></div>,
+    panel: on && <aside data-step="print" aria-label="Render">
+      <div className="head"><Icon name="camera" /><h2>Render</h2>
+        <button aria-label="Reset Render" title="Reset Render" disabled={busy || !!shot} onClick={() => setLook(startLook(material))}><Icon name="reset" /></button>
+        <button aria-label="Close" title="Close" disabled={busy} onClick={() => setOn(false)}><Icon name="close" /></button></div>
+      <RenderStep look={look} set={x => setLook({ ...look, ...x })} aim={x => view.current?.aim(x)} busy={busy} done={done} onShoot={shoot} onStop={() => view.current?.stopShoot()} ready={!!shot} onBack={() => setShot(null)} onSave={keep} /></aside>,
+  }
+}
+
+/** The button that opens Render. */
+export const RenderButton = ({ render: r, disabled = false }: { render: ReturnType<typeof useRender>; disabled?: boolean }) =>
+  <button className="render" aria-label="Render" aria-pressed={r.on} disabled={disabled || r.busy} onClick={() => r.setOn(!r.on)}><Icon name="camera" /><span>Render</span></button>

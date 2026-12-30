@@ -7,7 +7,10 @@ import { build } from '../stlnex/mesh.ts'
 import { deformAt, textureAt } from '../stlnex/fields.ts'
 import { stl, threeMF } from '../stlnex/files.ts'
 import { BY_LABEL, LOOKS } from '../stlnex/looks.ts'
+import { printed, printedMesh } from '../stlnex/photo.ts'
 import { MeshView, picture } from '../stlnex/view.ts'
+import { TOUCH } from '../strand.ts'
+import { RenderButton, useRender, useView } from './render.tsx'
 import { ShapeGraph } from './graph.tsx'
 import { baseShape } from '../stlnex/mesh.ts'
 import { Choice, Dye, Gallery, Icon, type IconName, Slider, Title, Toggle } from './bits.tsx'
@@ -49,18 +52,22 @@ function MapArt({ m, what }: { m: Model; what: 'deform' | 'texture' }) {
 export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
   const [m, setM] = useState(load), [past, setPast] = useState<Model[]>([]), [ahead, setAhead] = useState<Model[]>([])
   const [step, setStep] = useState<Step | null>('design'), [made, setMade] = useState(false), [busy, setBusy] = useState(''), [toast, setToast] = useState('')
-  const host = useRef<HTMLDivElement>(null), view = useRef<MeshView | null>(null)
+  const { host, view, life, fail } = useView(x => new MeshView(x))
   const set = (x: Partial<Model>) => { setPast([...past.slice(-60), m]); setAhead([]); setM({ ...m, ...x }) }
   const sub = <K extends 'deform' | 'texture' | 'paint' | 'rim' | 'zig'>(k: K, x: Partial<Model[K]>) => set({ [k]: { ...m[k], ...x } } as Partial<Model>)
   const undo = () => { if (!past.length) return; setAhead([m, ...ahead]); setM(past[past.length - 1]); setPast(past.slice(0, -1)) }
   const redo = () => { if (!ahead.length) return; setPast([...past, m]); setM(ahead[0]); setAhead(ahead.slice(1)) }
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(m)) } catch { /* private mode: the design still works, it is only not kept */ } }, [m])
-  useEffect(() => { view.current = new MeshView(host.current!); return () => view.current?.dispose() }, [])
   const later = useDeferredValue(m)
   const mesh = useMemo(() => build(later, holed(later) ? 1.1 : 1.8, 260_000), [later])
   const shownName = useRef('')
-  useEffect(() => { view.current?.show(mesh, later.paint.colors, shownName.current !== later.name); shownName.current = later.name }, [mesh])
+  useEffect(() => {
+    // a picture shows more detail than the working area, and a vase-mode skin as the open wall it prints as
+    const make = (whole: boolean) => whole ? printedMesh(later, holed(later) ? 0.6 : 0.8, TOUCH ? 250_000 : 600_000) : printed(later) === later ? mesh : printedMesh(later, 1.8, 260_000)
+    view.current?.show(mesh, later.paint.colors, make, shownName.current !== later.name); shownName.current = later.name
+  }, [mesh, life])
   const say = (s: string) => { setToast(s); setTimeout(() => setToast(t => t === s ? '' : t), 4000) }
+  const render = useRender({ view, life, design: m, piece: () => ({ name: m.name, file: fileName(m) }), say }), photo = render.on
 
   const save = (kind: 'stl' | '3mf') => {
     setBusy(kind === 'stl' ? 'Writing the STL…' : 'Writing the 3MF…')
@@ -81,9 +88,11 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
   const shape = { ...baseShape(m) }
   const D = m.deform, T = m.texture, P = m.paint
 
-  return <div className={`app ${step ? 'open' : ''}`} style={{ '--k': size } as CSSProperties}>
+  return <div className={`app ${photo ? 'open photo right' : step ? 'open' : ''}`} style={{ '--k': size } as CSSProperties}>
     <div className="stage" ref={host} aria-label="3D view of the piece" role="img" />
-    <header>
+    {render.picture}
+    {fail && <p className="broken">{fail}</p>}
+    <header inert={render.busy}>
       <h1>Weavex</h1>
       <Part now="stlnex" onPart={onPart} />
       <input id="design-name" aria-label="Design name" value={m.name} maxLength={60} size={Math.max(6, m.name.length)} onChange={e => set({ name: e.target.value })} />
@@ -91,12 +100,14 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
         <button aria-label="Undo" title="Undo" disabled={!past.length} onClick={undo}><Icon name="undo" /></button>
         <button aria-label="Redo" title="Redo" disabled={!ahead.length} onClick={redo}><Icon name="redo" /></button>
         <button className="go" aria-label="Save STL" disabled={!!busy} onClick={() => save('stl')}><Icon name="save" /><span>STL</span></button>
-        <button className="render" aria-label="Save 3MF" disabled={!!busy} onClick={() => save('3mf')}><Icon name="save" /><span>3MF</span></button>
+        <button className="go" aria-label="Save 3MF" disabled={!!busy} onClick={() => save('3mf')}><Icon name="save" /><span>3MF</span></button>
+        <RenderButton render={render} disabled={!!busy} />
       </nav>
     </header>
-    <button className="status" onClick={() => setStep('save')}>{busy || `${grams} g · ${mesh.box.map(x => Math.round(x)).join('×')} mm · no supports`}</button>
+    {!photo && <button className="status" onClick={() => setStep('save')}>{busy || `${grams} g · ${mesh.box.map(x => Math.round(x)).join('×')} mm · no supports`}</button>}
+    {render.panel}
 
-    {tab && <aside data-step={step} aria-label={tab[1]}>
+    {!photo && tab && <aside data-step={step} aria-label={tab[1]}>
       <div className="head"><Icon name={tab[2]} /><h2><small>Step {nth + 1} of {STEPS.length}</small>{tab[1]}</h2>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
 
@@ -179,7 +190,7 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
       <div className="walk">{nth > 0 && <button aria-label={`Back to ${STEPS[nth - 1][1]}`} onClick={() => setStep(STEPS[nth - 1][0])}><Icon name="down" />{STEPS[nth - 1][1]}</button>}{next && <button className="next" onClick={() => setStep(next[0])}>Next: {next[1]}<Icon name="down" /></button>}</div>
     </aside>}
 
-    <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label, icon], i) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><b>{i + 1}</b><Icon name={icon} />{label}</button>)}</footer>
+    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.map(([id, label, icon], i) => <button key={id} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><b>{i + 1}</b><Icon name={icon} />{label}</button>)}</footer>}
     <p className="toast" role="status">{toast}</p>
   </div>
 }

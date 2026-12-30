@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { type Model, DEFORMS, TEXTURES, freshModel } from '../src/stlnex/model.ts'
 import { type Mesh, build } from '../src/stlnex/mesh.ts'
+import { corners, printed, printedMesh } from '../src/stlnex/photo.ts'
 
 /** Every edge used once each way: the mesh is closed, with every face pointing out. */
 function closed(m: Mesh) {
@@ -78,4 +79,20 @@ test('every ready design builds closed, standing up, within the bed', async () =
     assert.ok(m.box.every(x => x <= 256), `${l.label} ${m.box}`)
     assert.ok(steepest(m) <= 57 || m.holes > 0, `${l.label} ${steepest(m)}`)
   }
+})
+
+test('a picture gets smooth normals that point out, a lamp shade the way it hangs, and a vase-mode skin open on top', () => {
+  const m = build(small(), 2), c = corners(m)
+  assert.equal(c.place.length, m.tri.length * 3); assert.equal(c.tone.length, m.tri.length); assert.ok(Math.abs(c.reach - m.box[0] / 2) < 0.5)
+  for (const x of [m, build(small({ kind: 'shade' }), 2)]) { // the volume under the faces, taken with the normals, comes out positive only if they point out
+    const { place: p, normal: n } = corners(x); let v = 0, low = Infinity, wrong = 0
+    for (let q = 0; q < p.length; q += 9) {
+      const u = [0, 1, 2].map(i => p[q + 3 + i] - p[q + i]), w = [0, 1, 2].map(i => p[q + 6 + i] - p[q + i]), f = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+      if (Math.hypot(...f) > 1e-6 && f[0] * n[q] + f[1] * n[q + 1] + f[2] * n[q + 2] <= 0) wrong++
+      v += p[q] * f[0] + p[q + 1] * f[1] + p[q + 2] * f[2]; low = Math.min(low, p[q + 2], p[q + 5], p[q + 8])
+    }
+    assert.equal(wrong, 0); assert.ok(v > 0); assert.ok(Math.abs(low) < 0.01)
+  }
+  const skin = small({ wall: 'skin' }), open = printedMesh(skin, 2, 50_000)
+  assert.equal(printed(small()).wall, 'solid'); assert.ok(open.volume < build(skin, 2).volume * 0.3)
 })

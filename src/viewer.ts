@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { type Design, type Glass, type Shape, PAINT, clamp } from './engine/design.ts'
 import { tube } from './engine/glass.ts'
 import { spots } from './engine/parts.ts'
@@ -7,17 +6,14 @@ import { outlines, profile } from './engine/shape.ts'
 import { type Lines } from './engine/settle.ts'
 import { type Shown } from './engine/thin.ts'
 import { STILL, Strand, TOUCH, frag, roundOf, vert } from './strand.ts'
-import { FRAMES, type Look, type Shot, Studio } from './studio.ts'
+import { Stage } from './stage.ts'
+import { Studio } from './studio.ts'
 
 /** Lines drawn while things move, and pixels per screen pixel. Each step is lighter, and a device that stutters moves one down for good. */
 const STEPS = (TOUCH ? [[130e3, 1.5], [80e3, 1.5], [80e3, 1.2], [45e3, 1.2]] : [[400e3, 2], [200e3, 2], [120e3, 1.5], [60e3, 1.25]]) as [number, number][]
 let step = 0
 
-export class Viewer {
-  private gl: THREE.WebGLRenderer
-  private scene = new THREE.Scene()
-  private cam = new THREE.PerspectiveCamera(28, 1, 5, 6000)
-  private orbit: OrbitControls
+export class Viewer extends Stage {
   private mat: THREE.ShaderMaterial
   private round: THREE.ShaderMaterial; private mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
   private table: THREE.Mesh; private bed: THREE.LineSegments
@@ -26,34 +22,13 @@ export class Viewer {
   private glass = new THREE.Group()
   private quick = new Strand(); private still = new Strand(); private lh = 0.3
   private moved = 0; private turned = false; private last = 0; private slow = 0; private calm = false
-  private dirty = true; private frame = 0; private height = 0; private radius = 0
-  private goal: THREE.Vector3 | null = null
   private path?: Shown
   private real: { of: Shown; fine: Shown; draft: Shown } | null = null; private plain?: Shown
   private upto = 1
-  private ro: ResizeObserver
-  private studio?: Studio; private frameShape = 0
-  /** Hears how far the realistic picture is, 0..1. */
-  onProgress = (_: number) => {}
-  /** Hears where the camera is once the user has turned, moved or zoomed the scene being photographed. */
-  onAngle = (_: ReturnType<Viewer['angle']>) => {}
-  /** Hears that the device took the graphics away. This view is of no use after that. */
-  onLost = () => {}
-  private steady = matchMedia('(prefers-reduced-motion: reduce)').matches
-
-  constructor(private host: HTMLElement) {
-    this.gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
-    this.gl.setPixelRatio(Math.min(devicePixelRatio, STEPS[step][1]))
+  constructor(host: HTMLElement) {
+    super(host, STEPS[step][1], Math.PI * 0.56)
+    this.orbit.addEventListener('change', () => { this.turned = true; this.moved = performance.now() })
     this.gl.outputColorSpace = THREE.LinearSRGBColorSpace // the shader does its own gamma
-    host.append(this.gl.domElement)
-    this.gl.domElement.addEventListener('webglcontextlost', this.lost)
-    this.cam.up.set(0, 0, 1); this.cam.position.set(260, -620, 330)
-    this.orbit = new OrbitControls(this.cam, this.gl.domElement)
-    this.orbit.enableDamping = !this.steady; this.orbit.dampingFactor = 0.09
-    this.orbit.minDistance = 60; this.orbit.maxDistance = 2600; this.orbit.maxPolarAngle = Math.PI * 0.56
-    this.orbit.addEventListener('change', () => { this.dirty = this.turned = true; this.moved = performance.now() })
-    this.orbit.addEventListener('start', () => { this.goal = null })
-    this.orbit.addEventListener('end', () => { if (this.frameShape) this.onAngle(this.angle()) })
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
       uniforms: {
@@ -70,27 +45,15 @@ export class Viewer {
     const pane = new THREE.MeshBasicMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), edge = new THREE.MeshBasicMaterial({ color: 0xf4ffff, transparent: true, opacity: 0.75 })
     this.glass.add(new THREE.Mesh(new THREE.BufferGeometry(), pane), new THREE.Mesh(new THREE.BufferGeometry(), edge), new THREE.Mesh(new THREE.BufferGeometry(), edge)); this.glass.visible = false
     this.marks.visible = false; this.scene.add(this.table, this.bed, this.glass, this.marks)
-    this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host)
-    this.resize(); this.loop()
+    this.begin()
   }
 
-  private resize() {
-    let w = this.host.clientWidth || 1, h = this.host.clientHeight || 1; const el = this.gl.domElement, a = this.frameShape
-    if (a) { if (w / h > a) w = Math.round(h * a); else h = Math.round(w / a) }
-    el.style.width = a ? `${w}px` : ''; el.style.height = a ? `${h}px` : ''
-    this.gl.setSize(w, h, false); this.mat.uniforms.px.value = this.gl.domElement.height; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.dirty = true
-  }
-  private loop = () => {
-    this.frame = requestAnimationFrame(this.loop)
-    if (this.goal) {
-      this.cam.position.lerp(this.goal, this.steady ? 1 : 0.16); this.dirty = true
-      if (this.cam.position.distanceTo(this.goal) < 0.5) { this.goal = null; if (this.frameShape) this.onAngle(this.angle()) }
-    }
-    this.orbit.update()
-    if (this.frameShape) {
-      this.studio!.frame(this.cam, this.dirty); this.dirty = false
-      return
-    }
+  protected sized() { this.mat.uniforms.px.value = this.gl.domElement.height }
+  protected strained() { if (step < STEPS.length - 1) step++ }
+  protected makeStudio() { return new Studio(this.gl, this.mat.uniforms, this.glass.children as THREE.Mesh[]) }
+  protected leave() { this.real = null; this.view('home') }
+  protected async whole() { while (this.path!.skip > 1 || (this.real?.of !== this.path && this.plain !== this.path)) await new Promise(ok => setTimeout(ok, 50)) }
+  protected tick() {
     const now = performance.now(), calm = now - this.moved > 180
     // only turning counts: it needs nothing but the graphics card, so a gap there means that the card cannot keep up
     if (this.turned && this.last && !calm) this.slow = now - this.last > 26 ? this.slow + 1 : Math.max(0, this.slow - 0.5)
@@ -128,45 +91,15 @@ export class Viewer {
     s.load(path, most, low, high); s.upto(Math.max(1, Math.round(this.upto * this.path!.stats.layers)))
     this.mesh.geometry = s.geo; this.mesh.visible = true; this.mat.uniforms.size.value.y = this.lh * s.skip
   }
-  private lost = (e: Event) => { e.preventDefault(); cancelAnimationFrame(this.frame); this.gl.domElement.style.visibility = 'hidden'; if (step < STEPS.length - 1) step++; this.onLost() }
-
-  /** Turns the photo studio on with these settings, or off with null. */
-  setStudio(look: Look | null) {
-    const was = this.frameShape; this.frameShape = look ? FRAMES[look.frame][0] : 0
-    if (look) {
-      if (!this.studio) { try { this.studio = new Studio(this.gl, this.mat.uniforms, this.glass.children as THREE.Mesh[]) } catch (e) { this.frameShape = 0; throw e } }
-      if (!was) this.stage()
-      this.studio.set(look)
-    } else if (was) { this.studio!.rest(); this.real = null; this.cam.fov = 28; this.cam.updateProjectionMatrix() }
-    if (was !== this.frameShape) { this.orbit.enableDamping = !look && !this.steady; /* no gliding on after the angle is kept */ this.orbit.maxPolarAngle = Math.PI * (look ? 0.497 : 0.56); this.table.visible = true; this.resize(); if (look) this.aim(look.shots[look.at]); else this.view('home') }
-    this.dirty = true
-  }
-  /** Hands the piece to the studio: lighter for setting the scene, whole for the picture. */
-  private stage(whole = false) {
+  protected stage(whole = false) {
     if (!this.frameShape || !this.path) return
     const s = whole ? this.still : this.quick, real = this.real?.of === this.path ? this.real : null
-    this.use(s, whole ? STILL : STEPS[Math.min(step + 1, STEPS.length - 1)][0], real ? (whole ? real.fine : real.draft) : this.path); this.studio?.setPath(s.geo, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y, !!real)
+    this.use(s, whole ? STILL : STEPS[Math.min(step + 1, STEPS.length - 1)][0], real ? (whole ? real.fine : real.draft) : this.path); this.studio?.setPiece(s.geo, this.path.stats.top, this.path.stats.reach, this.mat.uniforms.size.value.y / 2, !!real)
   }
   /** The path as the plastic settles, or null if that cannot be told: then the picture shows the plain one. */
   setReal(of: Shown, r: { fine: Lines; draft: Lines } | null) {
     if (of !== this.path) return
     this.real = r && { of, fine: { ...of, ...r.fine }, draft: { ...of, ...r.draft } }; this.plain = r ? undefined : of; this.stage(); this.dirty = true
-  }
-  async shoot(long: number, solid: boolean) { while (this.path!.skip > 1 || (this.real?.of !== this.path && this.plain !== this.path)) await new Promise(ok => setTimeout(ok, 50)); this.stage(true); this.orbit.enabled = false; try { return await this.studio!.shoot(this.cam, long, solid, f => this.onProgress(f)) } finally { this.orbit.enabled = true; this.stage() } }
-  stopShoot() { this.studio?.stop() }
-  /** How far away the whole piece just fits the picture, for this lens. */
-  private fits() { return Math.max(this.height * 0.78, (this.radius * 1.5) / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * 0.96 }
-  /** Puts the camera at this shot at once. */
-  aim(s: Shot) {
-    this.cam.fov = s.lens; this.cam.updateProjectionMatrix()
-    const t = this.orbit.target.set((s.x ?? 0) * this.height, (s.y ?? 0) * this.height, this.height * s.lift), a = (s.az * Math.PI) / 180, e = (s.el * Math.PI) / 180
-    this.cam.position.set(Math.sin(a) * Math.cos(e), -Math.cos(a) * Math.cos(e), Math.sin(e)).multiplyScalar(this.fits() * s.zoom).add(t)
-    this.goal = null; this.orbit.update(); this.dirty = true
-  }
-  /** Where the camera is now, as a shot. */
-  angle(): Pick<Shot, 'az' | 'el' | 'zoom' | 'lift' | 'x' | 'y'> {
-    const t = this.orbit.target, v = this.cam.position.clone().sub(t), r = v.length(), round = (x: number, k: number) => Math.round(x * k) / k
-    return { az: round((Math.atan2(v.x, -v.y) * 180) / Math.PI, 10), el: round((Math.asin(v.z / r) * 180) / Math.PI, 10), zoom: round(r / this.fits(), 1000), lift: round(t.z / this.height, 1000), x: round(t.x / this.height, 1000), y: round(t.y / this.height, 1000) }
   }
 
   setTheme(top: string, side: string) {
@@ -325,7 +258,5 @@ export class Viewer {
     c.getContext('2d')!.drawImage(from, 256 - (from.width * k) / 2, 256 - (from.height * k) / 2, from.width * k, from.height * k)
     return new Uint8Array(await (await new Promise<Blob>((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('No picture'))), 'image/png'))).arrayBuffer())
   }
-  get canvas() { return this.gl.domElement }
-  dispose() { cancelAnimationFrame(this.frame); this.studio?.dispose(); this.ro.disconnect(); this.orbit.dispose(); this.quick.geo.dispose(); this.still.geo.dispose(); this.mat.dispose(); this.round.dispose(); this.gl.dispose()
-    const el = this.gl.domElement; el.removeEventListener('webglcontextlost', this.lost); if (!this.gl.getContext().isContextLost()) this.gl.forceContextLoss(); el.remove() }
+  dispose() { this.quick.geo.dispose(); this.still.geo.dispose(); this.mat.dispose(); this.round.dispose(); super.dispose() }
 }

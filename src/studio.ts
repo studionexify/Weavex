@@ -137,6 +137,16 @@ void main() {
   spot = mid + e * position.x * length(vec2(length(e.xy) * half_.x, e.z * half_.y)) * 1.02;
   gl_Position = projectionMatrix * viewMatrix * vec4(spot, 1.);
 }`
+/** A solid model from Stlnex: smooth faces, on which the light shows the layers a slicer will print. */
+const solid_ = /* glsl */ `
+uniform float ground; in float tone; out vec3 out_; out vec3 spot; flat out int slot;
+void main() {
+  slot = int(tone + .5); vec3 p = position; out_ = normal;
+#ifdef MIRROR
+  p.z = 2. * ground - p.z; out_.z = -out_.z;
+#endif
+  spot = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+}`
 const light = /* glsl */ `
 uniform highp sampler2D dark; uniform mat4 toLamp; uniform float depth; uniform vec3 lamp; uniform vec3 power; uniform vec4 bulb; uniform float slack, veil; // slack = what a coarse shadow map cannot tell apart, veil = how much of the light a shadow takes
 /** How many millimetres of the piece lie between here and the lamp. */
@@ -145,9 +155,21 @@ float behind(vec3 p, vec2 off) { vec4 q = toLamp * vec4(p, 1.); vec2 uv = q.xy *
 const frag = /* glsl */ `
 precision highp float; precision highp int;${noise}${light}
 uniform mat4 projectionMatrix; uniform vec3 colors[4]; uniform float flaws, rough, tint, gleam, clear, sparkle, fill, ground, mirror; uniform vec2 size; uniform vec3 room;
-in vec3 vDir; flat in int slot; in vec3 mid; in vec3 spot; in vec2 half_;
+flat in int slot; in vec3 spot;
+#ifdef MESH
+in vec3 out_;
+#else
+in vec3 vDir; in vec3 mid; in vec2 half_;
+#endif
 out vec4 color;
 void main() {
+#ifdef MESH
+  // the face, with a rounded bead for every layer; flat tops have none, and from far off they melt together
+  vec3 V = normalize(cameraPosition - spot), H = normalize(out_), hit = spot; float flat_ = length(H.xy), layer_ = hit.z / size.y, far_ = smoothstep(.6, 1.4, fwidth(layer_));
+  vec3 along = flat_ > 1e-3 ? vec3(-H.y, H.x, 0.) / flat_ : vec3(1., 0., 0.), U = cross(H, along); vec2 half_ = size * vec2(.5, .65);
+  float bead = (fract(layer_) * 2. - 1.) / 1.3 * flat_; vec2 q = vec2(sqrt(1. - bead * bead), bead);
+  vec3 n = normalize(mix(normalize(H * q.x / half_.x + U * q.y / half_.y), H, far_)); q.y = mix(q.y, .42 * flat_, far_);
+#else
   // where this ray meets the rounded bead
   vec3 along = normalize(vDir);
   vec3 V = normalize(cameraPosition - spot), H = cross(vec3(0., 0., 1.), along); float hl = length(H); H = hl > 1e-3 ? H / hl : vec3(1., 0., 0.); vec3 U = cross(along, H);
@@ -158,6 +180,7 @@ void main() {
   float t = A < 1e-4 ? 0. : (-B + sqrt(disc)) / A;
   vec2 q = O + D * t; vec3 hit = spot + V * clamp(t, -2., 2.), n = normalize(H * q.x / half_.x + U * q.y / half_.y);
   vec4 clip = projectionMatrix * viewMatrix * vec4(hit, 1.); gl_FragDepth = clip.z / clip.w * .5 + .5;
+#endif
 #ifdef MIRROR
   vec3 Lp = vec3(lamp.xy, -lamp.z), at = vec3(hit.xy, 2. * ground - hit.z); // lit as the real piece is, seen in the floor
 #else
@@ -195,7 +218,7 @@ void main() {
   // a dark piece gets white cards close round it, as a photographer would, so its form reads instead of sinking into black
   lit *= 1. + 1.8 * (1. - smoothstep(.015, .25, dot(colors[slot], vec3(.3, .6, .1))));
 #ifdef MIRROR
-  float R = mirror * exp(-(ground - hit.z) / 45.); color = vec4(min(lit, vec3(9.)) * R, R); // fades as it goes deeper
+  float seen_ = mirror * exp(-(ground - hit.z) / 45.); color = vec4(min(lit, vec3(9.)) * seen_, seen_); // fades as it goes deeper
 #else
   color = vec4(min(lit, vec3(9.)), 1.);
 #endif
@@ -286,17 +309,18 @@ export class Studio {
 
   private gl: THREE.WebGLRenderer; private source: THREE.Mesh[]
 
-  constructor(gl: THREE.WebGLRenderer, shared: Record<string, THREE.IUniform>, glass: THREE.Mesh[]) {
+  /** mesh: the piece is a solid model with a filament number `tone` at each point, not a printed path. */
+  constructor(gl: THREE.WebGLRenderer, shared: Record<string, THREE.IUniform>, glass: THREE.Mesh[] = [], mesh = false) {
     this.gl = gl; this.source = glass
     if (!gl.extensions.has('EXT_color_buffer_float') && !gl.extensions.has('EXT_color_buffer_half_float')) throw new Error('This browser cannot make realistic pictures. Try a newer one.')
     const side = this.side = matchMedia('(pointer:coarse)').matches ? 2048 : 4096
     this.dark = new THREE.WebGLRenderTarget(side, side, { depthTexture: new THREE.DepthTexture(side, side, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
     const v = (value: any) => ({ value }), lamp = { dark: v(this.dark.depthTexture), toLamp: v(new THREE.Matrix4()), depth: v(1), lamp: v(new THREE.Vector3()), power: v(new THREE.Vector3()), bulb: v(new THREE.Vector4()), slack: v(0.12), veil: v(1) }
     const { size, extra, colors } = shared, real = v(false), mat = (vertexShader: string, fragmentShader: string, uniforms: any, more: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms, side: THREE.DoubleSide, ...more })
-    const flaws = v(0.5)
-    this.bead = mat(vert, frag, { ...lamp, size, extra, colors, flaws, real, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0), ground: v(0), mirror: v(0), room: { value: new THREE.Vector3() } })
-    this.seen = mat(vert, frag, this.bead.uniforms, { defines: { MIRROR: 1 }, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false })
-    this.cast = mat(vert, 'precision highp float; out vec4 color; void main() { color = vec4(1.); }', { size, extra, flaws, real, ground: v(0) }, { defines: { SHADE: 1 } })
+    const flaws = v(0.5), shape = mesh ? solid_ : vert, kind: Record<string, number> = mesh ? { MESH: 1 } : {}
+    this.bead = mat(shape, frag, { ...lamp, size, extra, colors, flaws, real, rough: v(0.4), tint: v(0), gleam: v(1), clear: v(0.4), sparkle: v(0), fill: v(0), ground: v(0), mirror: v(0), room: { value: new THREE.Vector3() } }, { defines: kind })
+    this.seen = mat(shape, frag, this.bead.uniforms, { defines: { ...kind, MIRROR: 1 }, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false })
+    this.cast = mat(shape, 'precision highp float; out vec4 color; void main() { color = vec4(1.); }', { size, extra, flaws, real, ground: v(0) }, { defines: { SHADE: 1 } })
     this.floor = mat(plane, ground, { ...lamp, even: v(1), reach: v(60), seed: v(0), soft: v(0), span: v(1), table: v(0), back: v(new THREE.Color()), shadow: v(true) })
     const over = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true, depthWrite: false }
     this.glass = mat(plane, pane, { power: lamp.power, lamp: lamp.lamp, sky: v(new THREE.Vector3()) }, over)
@@ -308,13 +332,14 @@ export class Studio {
     this.scene.matrixWorldAutoUpdate = true; this.set(this.look)
   }
 
-  setPath(g: THREE.BufferGeometry, height: number, reach: number, lh: number, real: boolean) {
+  /** Puts the piece on the table, which lies at z = floor. real: a path as its plastic settles. */
+  setPiece(g: THREE.BufferGeometry, height: number, reach: number, floor: number, real = false) {
     this.bead.uniforms.real.value = real
     if (this.lines) { this.scene.remove(this.lines, this.mirrored!); this.shade.remove(this.caster!) }
     this.lines = new THREE.Mesh(g, this.bead); this.caster = new THREE.Mesh(g, this.cast); this.lines.frustumCulled = this.caster.frustumCulled = false
     this.mirrored = new THREE.Mesh(g, this.seen); this.mirrored.frustumCulled = false; this.mirrored.renderOrder = 2
-    this.scene.add(this.lines, this.mirrored); this.shade.add(this.caster); this.bead.uniforms.ground.value = lh / 2
-    this.box = { height, reach, z: lh / 2 }; this.table.position.z = lh / 2; this.table.scale.setScalar(reach * 60); this.floor.uniforms.reach.value = reach
+    this.scene.add(this.lines, this.mirrored); this.shade.add(this.caster); this.bead.uniforms.ground.value = floor
+    this.box = { height, reach, z: floor }; this.table.position.z = floor; this.table.scale.setScalar(reach * 60); this.floor.uniforms.reach.value = reach
     this.set(this.look)
   }
   set(look: Look) {
@@ -412,6 +437,6 @@ export class Studio {
     } finally { this.busy = false; this.drafted = 0; film.dispose(); out.dispose() }
   }
   /** Gives the graphics memory back until the next picture, so the rest of the app keeps it. */
-  rest() { this.film.dispose(); this.film = new Film(1, 1); this.dark.dispose() }
+  rest() { this.gl.setRenderTarget(null) /* the last sample may still be its target */; this.film.dispose(); this.film = new Film(1, 1); this.dark.dispose() }
   dispose() { this.film.dispose(); this.dark.depthTexture?.dispose(); this.dark.dispose(); for (const m of [this.bead, this.seen, this.cast, this.floor, this.glass, this.add, this.out]) m.dispose(); this.table.geometry.dispose(); this.page.geometry.dispose() }
 }

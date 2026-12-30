@@ -16,17 +16,16 @@ import Engine from './engine/worker.ts?worker&inline'
 import type { Version } from './stitcher/pack.ts'
 import { type Order, orders } from './engine/versions.ts'
 import type { Variant } from './engine/variants.ts'
-import { unzip, saveFiles, savePack, savePicture, saveProject, to3mf } from './export.ts'
+import { unzip, saveFiles, savePack, saveProject, to3mf } from './export.ts'
 import { keepDesign } from './library.ts'
 import { sendPrint } from './link.ts'
 import { machine } from './machines/index.ts'
 import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFilaments, spoolsOf } from './store.ts'
 import { type Brush, type PrintTab, type SavePart, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
 import { Icon, type IconName, useKeys } from './ui/bits.tsx'
-import { RenderStep } from './ui/render.tsx'
+import { RenderButton, useRender, useView } from './ui/render.tsx'
 import { Part, Stlnex } from './ui/stlnex.tsx'
 import { extremePiece, testPiece, tiltPiece } from './engine/testpiece.ts'
-import { type Look, freshLook } from './studio.ts'
 import { Viewer } from './viewer.ts'
 import './style.css'
 
@@ -44,8 +43,6 @@ const MOD = /Mac|iP/.test(navigator.platform) ? '⌘' : 'Ctrl '
 
 /** Several processor cores share each path, with one left for the page itself. */
 const TOUCH = matchMedia('(pointer:coarse)').matches, CORES = Math.max(1, Math.min(TOUCH ? 4 : 6, (navigator.hardwareConcurrency || 4) - 1))
-/** Phones start with a picture size that fits their memory. */
-const startLook = (material: string): Look => ({ ...freshLook(material), ...(TOUCH && { size: 1080 }) })
 /** Keeps one question in flight and only the newest waiting, so dragging a slider never builds a queue. */
 function useEngine(design: Design) {
   const [path, setPath] = useState<Shown | null>(null), [error, setError] = useState('')
@@ -104,37 +101,24 @@ function useEngine(design: Design) {
 function App({ onPart }: { onPart: () => void }) {
   const d = useDesign(), { path, error, gcode, version, settled } = useEngine(d), [packing, setPacking] = useState('')
   const [step, setStep] = useState<Step | null>('design'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
-  const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
-  const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState<'File' | 'Edit' | 'View' | ''>(''), [wanted, setSize] = useState(startSize), [sizes, setSizes] = useState(sizesHere), size = Math.min(wanted, sizes[sizes.length - 1]), [fail, setFail] = useState('')
-  const [look, setLook] = useState<Look>(() => startLook(d.print.material)), [photo, setPhoto] = useState(false), [done, setDone] = useState(0)
-  const [shot, setShot] = useState<{ url: string; picture: Blob; solid: boolean; of: Design } | null>(null)
-  const [life, setLife] = useState(0), tries = useRef(0)
+  const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [working, setBusy] = useState(false)
+  const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState<'File' | 'Edit' | 'View' | ''>(''), [wanted, setSize] = useState(startSize), [sizes, setSizes] = useState(sizesHere), size = Math.min(wanted, sizes[sizes.length - 1])
+  const { host, view, life, fail } = useView(x => new Viewer(x))
+  const render = useRender({ view, life, design: d, piece: () => { const now = current(); return { name: now.name, file: fileName(now) } }, material: d.print.material, say }), photo = render.on, setPhoto = render.setOn, busy = working || render.busy
   const [printTab, setPrintTab] = useState<PrintTab>('save')
-  const host = useRef<HTMLDivElement>(null), view = useRef<Viewer>(null), file = useRef<HTMLInputElement>(null)
+  const file = useRef<HTMLInputElement>(null)
   const tab = STEPS.find(x => x[0] === step)
   const [wall, setWall] = useState<Wall>('parts'), [part, setPart] = useState(0), placing = !photo && step === 'pattern' && wall === 'parts', nth = STEPS.findIndex(x => x[0] === step), next = STEPS[nth + 1]
   const painting = !photo && step === 'pattern' && brush.on
 
   useEffect(() => {
-    let v: Viewer
-    // a phone may take the graphics away, from memory trouble or while another app is open: then the view is built again, by itself
-    const again = () => { tries.current++; const go = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', go); setLife(n => n + 1) }; document.addEventListener('visibilitychange', go); setTimeout(go, 300 * tries.current ** 2) }
-    try { v = view.current = new Viewer(host.current!) } catch {
-      view.current = null
-      if (life && tries.current < 6) again(); else setFail('This browser cannot show 3D. Turn on hardware acceleration, or try another browser.')
-      return
-    }
-    v.onLost = () => { if (tries.current > 5) return setFail('The 3D view stopped. Reload the page; your design is kept.'); setPhoto(false); again() }
-    const calm = setTimeout(() => { tries.current = 0 }, 20000)
+    const v = view.current; if (!v) return
     const theme = () => { const c = getComputedStyle(document.documentElement); v.setTheme(c.getPropertyValue('--table').trim(), c.getPropertyValue('--table-side').trim()) }
-    theme(); v.onProgress = setDone
-    // the angle set by hand is the shot
-    v.onAngle = x => setLook(l => ({ ...l, shots: l.shots.map((s, i) => (i === l.at ? { ...s, ...x, on: true } : s)) }))
+    theme()
     const q = matchMedia('(prefers-color-scheme: dark)'), mo = new MutationObserver(theme)
     q.addEventListener('change', theme); mo.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    return () => { q.removeEventListener('change', theme); mo.disconnect(); clearTimeout(calm); v.dispose() }
+    return () => { q.removeEventListener('change', theme); mo.disconnect() }
   }, [life])
-  useEffect(() => { try { view.current?.setStudio(photo ? look : null) } catch (e) { setPhoto(false); say((e as Error).message) } }, [photo, look, life])
   const shown = useRef(d); shown.current = d
   useEffect(() => { if (path) view.current?.setPath(path, shown.current) }, [path, life])
   useEffect(() => {
@@ -267,27 +251,6 @@ function App({ onPart }: { onPart: () => void }) {
     }, ([name, out, why]) => `Saved as ${name}.${out ? ` ${out} left out: ${why}` : ''}`)
     setPacking(''); setBusy(false)
   }
-  /** Every chosen shot in turn: one is shown to keep or not, more are each saved as soon as they are ready. */
-  const shoot = async (solid: boolean) => {
-    const v = view.current!, list = look.shots.filter(x => x.on), now = current(), many = list.length > 1
-    if (!list.length) return
-    let saved = 0, failed = '', saving = Promise.resolve()
-    setBusy(true); setDone(0)
-    await attempt(async () => {
-      for (const [k, x] of list.entries()) {
-        v.onProgress = f => setDone((k + f) / list.length); v.aim(x)
-        const picture = await v.shoot(look.size, solid); if (!picture) break
-        if (!many) { setShot({ url: URL.createObjectURL(picture), picture, solid, of: now }); return false }
-        // one save at a time, while the next picture is being made
-        saving = saving.then(() => savePicture(now, picture, solid, `${String(k + 1).padStart(2, '0')}-${x.id}`)).then(ok => { if (ok) saved++ }, e => { failed = (e as Error).message })
-      }
-      return many
-    }, () => '')
-    v.onProgress = setDone; v.aim(look.shots[look.at]); setBusy(false)
-    await saving; if (many) { if (failed || saved) say(failed || `Saved ${saved} of ${list.length} pictures.`) }
-  }
-  useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url) }, [shot])
-  useEffect(() => setShot(null), [d, photo]) // the picture shows a design as it was
   const keep = () => attempt(() => saveProject(d, toJSON(d)), file => `Saved as ${file}.`)
   /** Puts a copy in the person's own library, and gives the open design the name it got there. */
   const shelve = () => attempt(async () => { const now = current(), x = await keepDesign(now); if (x.fresh && x.name !== now.name && current() === now) commit({ ...now, name: x.name }); return x }, x => x.fresh ? `${x.name} is in My designs.` : `This is already in My designs, as ${x.name}.`)
@@ -314,7 +277,7 @@ function App({ onPart }: { onPart: () => void }) {
 
   return <div className={`app ${photo ? 'open photo' : step ? 'open' : ''} ${photo || step === 'print' ? 'right' : ''} ${innerWidth / size < 370 ? 'narrow' : ''}`} style={{ '--k': size } as CSSProperties}>
     <div className="stage" ref={host} aria-label="3D view of the piece" role="img" />
-    {shot && <div className="stage shot"><img className={shot.solid ? '' : 'clear'} src={shot.url} alt={`Rendered picture of ${shot.of.name}`} /></div>}
+    {render.picture}
     {fail && <p className="broken">{fail}</p>}
     {menu && <div className="veil" onClick={() => setMenu('')} />}
     <header inert={photo && busy}>
@@ -344,19 +307,14 @@ function App({ onPart }: { onPart: () => void }) {
         <button aria-label="Redo" title="Redo" disabled={!canRedo()} onClick={redo}><Icon name="redo" /></button>
         <button className="roll" aria-label="Surprise me" title="Surprise me" onClick={() => roll()}><Icon name="dice" /></button>
         <button className="go" data-step="print" aria-label="Print" aria-pressed={!photo && step === 'print'} onClick={() => { setPhoto(false); setStep(step === 'print' && !photo ? null : 'print') }}><Icon name="print" /><span>Print</span></button>
-        <button className="render" aria-label="Render" aria-pressed={photo} disabled={!path || busy} onClick={() => setPhoto(!photo)}><Icon name="camera" /><span>Render</span></button>
+        <RenderButton render={render} disabled={!path || working} />
       </nav>
       <input ref={file} type="file" accept=".json,application/json" hidden onChange={e => { open(e.target.files?.[0]); e.target.value = '' }} />
     </header>
     {!photo && <button className={`status ${stop || error ? 'bad' : ''}`} onClick={() => setStep('print')}>
       {error || !s ? error || 'Weaving…' : stop ? s.warnings.find(w => w.level === 'stop')!.text : `${clock(s.seconds)} · ${Math.round(s.grams.reduce((a, b) => a + b))} g`}</button>}
 
-    {photo && <aside data-step="print" aria-label="Render">
-      <div className="head"><Icon name="camera" /><h2>Render</h2>
-        <button aria-label="Reset Render" title="Reset Render" disabled={busy || !!shot} onClick={() => setLook(startLook(d.print.material))}><Icon name="reset" /></button>
-        <button aria-label="Close" title="Close" disabled={busy} onClick={() => setPhoto(false)}><Icon name="close" /></button></div>
-      <RenderStep look={look} set={x => setLook({ ...look, ...x })} aim={x => view.current?.aim(x)} busy={busy} done={done} onShoot={shoot} onStop={() => view.current?.stopShoot()} ready={!!shot} onBack={() => setShot(null)}
-        onSave={() => attempt(() => savePicture(shot!.of, shot!.picture, shot!.solid), file => `Saved as ${file}.`)} /></aside>}
+    {render.panel}
     {!photo && tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
       <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 && <small>Step {nth + 1} of 4</small>}{tab[1]}</h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>

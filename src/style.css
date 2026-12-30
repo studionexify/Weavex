@@ -248,3 +248,5 @@ input,select{font-size:16px}.value input,.pick select{font-size:14px}
 .shotlist{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.shotlist>div{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding-right:6px;min-width:0}
 .shotlist>div.on{border-color:var(--hot);background:color-mix(in srgb,var(--hot) 10%,var(--card))}.shotlist button{flex:1;min-width:0;min-height:36px;padding:2px 6px;font-size:12px;line-height:1.15;text-align:left;border:0;background:none}
 .shotlist input{width:20px;height:20px;accent-color:var(--hot);flex:none}
+.part{display:flex;flex:none;margin:0 8px;border:1px solid var(--line);border-radius:8px;overflow:hidden}.part button{min-height:26px;padding:0 9px;font-size:12px;font-weight:600;color:var(--ink);background:none;border-radius:0}.part [aria-pressed=true]{background:var(--hot);color:var(--on-hot)}
+.thumbwait{display:block;width:88px;max-width:100%;aspect-ratio:11/10;border-radius:6px;background:var(--line)}.choice.art img{width:100%;max-width:110px;height:auto;aspect-ratio:11/10;object-fit:contain}

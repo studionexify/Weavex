@@ -24,6 +24,7 @@ import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFila
 import { type Brush, type PrintTab, type SavePart, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
 import { Icon, type IconName, useKeys } from './ui/bits.tsx'
 import { RenderStep } from './ui/render.tsx'
+import { Part, Stlnex } from './ui/stlnex.tsx'
 import { extremePiece, testPiece, tiltPiece } from './engine/testpiece.ts'
 import { type Look, freshLook } from './studio.ts'
 import { Viewer } from './viewer.ts'
@@ -100,7 +101,7 @@ function useEngine(design: Design) {
   return { path, error, gcode, version, settled }
 }
 
-function App() {
+function App({ onPart }: { onPart: () => void }) {
   const d = useDesign(), { path, error, gcode, version, settled } = useEngine(d), [packing, setPacking] = useState('')
   const [step, setStep] = useState<Step | null>('design'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [busy, setBusy] = useState(false)
@@ -318,6 +319,7 @@ function App() {
     {menu && <div className="veil" onClick={() => setMenu('')} />}
     <header inert={photo && busy}>
       <h1>Weavex</h1>
+      <Part now="gcodnex" onPart={onPart} />
       <div className="menus" role="menubar" aria-label="Menu">{(['File', 'Edit', 'View'] as const).map(m => <div key={m}>
         <button role="menuitem" aria-haspopup="menu" aria-expanded={menu === m} onClick={() => setMenu(menu === m ? '' : m)} onPointerEnter={e => { if (menu && e.pointerType === 'mouse') setMenu(m) }}>{m}</button>
         {menu === m && <div className="menu" role="menu" aria-label={m}>
@@ -378,4 +380,10 @@ function App() {
     <p className="toast" role="status">{toast}</p>
   </div>
 }
-createRoot(document.getElementById('root')!).render(<App />)
+/** Gcodnex writes G-code itself; Stlnex saves models for any slicer. The one last open comes back. */
+function Root() {
+  const [part, setPart] = useState(() => { try { return localStorage.getItem('weavex.part') === 'stlnex' ? 'stlnex' : 'gcodnex' } catch { return 'gcodnex' } })
+  const flip = () => { const n = part === 'stlnex' ? 'gcodnex' : 'stlnex'; try { localStorage.setItem('weavex.part', n) } catch { /* kept for this visit only */ } setPart(n) }
+  return part === 'stlnex' ? <Stlnex onPart={flip} size={startSize()} /> : <App onPart={flip} />
+}
+createRoot(document.getElementById('root')!).render(<Root />)

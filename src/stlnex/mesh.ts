@@ -8,7 +8,7 @@ import { type Field, type Room, cells, deformAt, inset, noise, placeAt, textureA
 
 const TAU = Math.PI * 2, OVER = Math.tan((55 * Math.PI) / 180), LOGO_DEPTH = 0.6
 /** Steepest way the middle line may lean, mm per mm of height, and the widest flat top of a hole in mm that prints as a bridge. */
-const LEAN = Math.tan((28 * Math.PI) / 180), BRIDGE = 14
+const LEAN = Math.tan((28 * Math.PI) / 180), BRIDGE = 14, ROOF = Math.tan((50 * Math.PI) / 180)
 const fr = (x: number) => x - Math.floor(x)
 
 export interface Mesh {
@@ -61,7 +61,7 @@ export function sectionAt(m: Model, a: number, t = 0) {
 
 /** A mesh of the design with cells of about `cell` mm. More cells than `most` make the cells larger. It is always one closed solid: no gaps, no loose bits, no faces inside each other. */
 export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
-  const S = baseShape(m), H = m.height, shade = m.kind === 'shade', skin = m.wall === 'skin' && !shade, P = m.paint, thick = m.thick, floor = Math.max(1.6, thick)
+  const S = baseShape(m), H = m.height, shade = m.kind === 'shade', skin = m.wall === 'skin' && !shade, covered = m.cover && !shade && !skin, P = m.paint, thick = m.thick, floor = Math.max(1.6, thick)
   const LEVELS = 512, radius = Float64Array.from({ length: LEVELS + 1 }, (_, q) => Math.max(profile(S, q / LEVELS), 1)), rMax = Math.max(...radius), rMean = radius.reduce((a, b) => a + b) / (LEVELS + 1)
   const around = TAU * rMean, out = rMax * (m.sides >= 3 ? 1 / Math.cos(Math.PI / m.sides) : 1) * Math.max(1, ...m.ring) + m.deforms.reduce((s, d) => s + Math.abs(d.amount), 0) + m.textures.reduce((s, d) => s + d.depth, 0)
   // v for each height: the length of the wall so far, longer where the piece is narrow, so patterns keep their proportions
@@ -95,7 +95,7 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
   const over = OVER - most_
   // holes keep clear of the floor or flange, and of the open edge
   const solidEnd = floor + 4, bare = 2.5, room: Room = {
-    k: 1, off: 0, thin: 1, foot: a => read(V_, (shade ? low(a) + bare : solidEnd) / H), top: a => read(V_, (shade ? H - solidEnd : high(a) - bare) / H),
+    k: 1, off: 0, thin: 1, foot: a => read(V_, (shade ? low(a) + bare : solidEnd) / H), top: a => read(V_, (shade ? H - solidEnd : covered ? high(a) - floor - (0.9 * radius[LEVELS]) / ROOF : high(a) - bare) / H),
     from: 0, to: 0,
   }
   const strong = new Map([...m.deforms, ...m.textures].map(l => [l, table(l.curve)])), ends = m.textures.map(T => [read(V_, Math.max(T.from, 0)), read(V_, Math.min(T.to, 1))])
@@ -156,6 +156,10 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
     for (let j = 0; j <= N; j++) {
       const k = j * M + i, z = shade ? flange ? H - squeeze(H - Z[k]) : Z[k] : squeeze(Z[k]), x = Math.min(N, Math.max(0, (z - base) / dz)), q = Math.min(N - 1, Math.floor(x))
       Zi[k] = z; Ri[k] = Math.min(col[q] + (col[q + 1] - col[q]) * (x - q), Rc[k] - thick * 0.9)
+    }
+    if (covered) { // the inside ends in a point under the lid: no flatter than 50 degrees, so the lid needs no support
+      const top = Z[N * M + i], squeezeTop = (d: number) => d < solidEnd ? floor + (d * (solidEnd - floor)) / solidEnd : d
+      for (let j = 0; j <= N; j++) { const k = j * M + i; Zi[k] = top - squeezeTop(top - Zi[k]); Ri[k] = Math.min(Ri[k], Math.max(0.4, (top - floor - Zi[k]) * ROOF)) }
     }
   }
 
@@ -262,6 +266,12 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
       case 'zigzag': { const teeth = 2 * Math.max(2, Math.round((around * c) / H / 2)); return Math.sin(Math.PI * (c * t + (0.2 + 0.8 * q_) * Math.abs(2 * fr((teeth * a) / TAU) - 1))) }
       case 'waves': { const teeth = Math.max(1, Math.round((around * c) / H / 2)); return Math.sin(Math.PI * (c * t + (0.1 + 0.6 * q_) * Math.sin(teeth * a))) }
       case 'dots': { const Y = t * rows, j = Math.floor(Y), X = (even * a) / TAU + (j & 1) / 2; return Math.hypot(fr(X) - 0.5, fr(Y) - 0.5) - (0.12 + 0.3 * q_) }
+      case 'crease': case 'creasedots': { // second colour on one side of the form's crease (its angle 0); on the other, an upright grid whose shapes shrink round the piece away from the crease, following its twist
+        const X = (even * a) / TAU, Y = t * rows, reach = 0.15 + 0.35 * q_, fade = (x: number, y: number) => Math.min(1, Math.max(0, 1 - fr(((TAU * x) / even - twistAt(y / rows)) / TAU) / reach))
+        if (fr((a - twistAt(t)) / TAU) >= 0.5) return -1
+        if (mode === 'creasedots') { const j = Math.floor(Y), Z = X + (j & 1) / 2; return Math.hypot(fr(Z) - 0.5, fr(Y) - 0.5) - 0.72 * Math.sqrt(fade(Math.floor(Z) + 0.5 - (j & 1) / 2, j + 0.5)) + 0.004 }
+        const p = X + Y, q = X - Y, fp = Math.floor(p), fq = Math.floor(q); return Math.max(Math.abs(fr(p) - 0.5), Math.abs(fr(q) - 0.5)) - 0.5 * fade((fp + fq + 1) / 2, (fp - fq) / 2) * 1.02 + 0.004
+      }
       case 'harlequin': { const [p, q] = rhomb(a, t); return Math.sin(Math.PI * p) * Math.sin(Math.PI * q) }
       case 'bands': return Math.sin(Math.PI * t * c)
       case 'gradient': { const mid = ((Math.floor(z / period) + 0.5) * period) / H, share = Math.min(1, Math.max(0, (mid - 0.5) * (1 + 2 * q_) + 0.5)); return Math.abs(2 * fr(z / period) - 1) - share * 1.02 + 0.001 } // stripes that grow until they meet
@@ -360,7 +370,8 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
     centre(rim, z, 0, false, () => P.a)
   } else {
     if (shade) close(foot); else { under(P.a); centre(foot, floor, inner, true, () => within(P.a)) }
-    if (!flange) close(rim)
+    if (covered) { let z = 0, zi = 0; for (const [a] of rim) { z = Math.max(z, pos[3 * a + 2]); zi = Math.max(zi, pos[3 * (a + inner) + 2] + 0.6) } centre(rim, z, 0, false, own => own); centre(rim, zi, inner, true, () => within(P.a)) }
+    else if (!flange) close(rim)
     else { // a lamp shade prints upside down: its flange for the lamp holder lies on the bed
       const ring = (z: number) => rim.map(([a]) => { const l = hole / Math.hypot(pos[3 * a], pos[3 * a + 1]); return add(pos[3 * a] * l, pos[3 * a + 1] * l, z) }), hi = ring(H), lo = ring(H - floor)
       rim.forEach(([a, b, s], q) => { const e = (q + 1) % rim.length, t = within(P.a)

@@ -33,11 +33,12 @@ function steepest(m: Mesh) {
 }
 
 /** What is wrong with a mesh: numbers that are none, loose bits, or a line through it that enters twice before it leaves. Empty when all is well. */
-function broken(m: Mesh, rnd: () => number) {
+/** sealed: a covered piece may have one closed space inside it, its own shell. */
+function broken(m: Mesh, rnd: () => number, sealed = false) {
   const { pos: P, tri: T } = m, V = P.length / 3, up = Int32Array.from({ length: V }, (_, i) => i), root = (x: number) => { while (up[x] !== x) x = up[x] = up[up[x]]; return x }
   if (!P.every(Number.isFinite)) return 'not a number'
   for (let q = 0; q < T.length; q += 3) { const a = root(T[q]); up[root(T[q + 1])] = a; up[root(T[q + 2])] = root(a) }
-  for (let i = 1; i < V; i++) if (root(i) !== root(0)) return 'loose bits'
+  if (new Set(Array.from({ length: V }, (_, i) => root(i))).size > (sealed ? 2 : 1)) return 'loose bits'
   for (let k = 0; k < 20; k++) {
     const y = (rnd() - 0.5) * 0.96 * m.box[1], z = (0.002 + 0.996 * rnd()) * m.box[2], hits: [number, number][] = []
     for (let q = 0; q < T.length; q += 3) {
@@ -98,7 +99,7 @@ test('every ready design builds closed, standing up, within the bed', async () =
   assert.equal(new Set(LOOKS.map(l => l.label)).size, LOOKS.length); assert.equal(new Set(LOOKS.map(l => JSON.stringify({ ...l.model, name: '', paint: 0 }))).size, LOOKS.length)
   for (const l of LOOKS) {
     const m = build(l.model, 2.5, 60_000)
-    assert.equal(closed(m), 0, l.label); assert.ok(m.volume > 0, l.label); assert.equal(broken(m, rand), '', l.label)
+    assert.equal(closed(m), 0, l.label); assert.ok(m.volume > 0, l.label); assert.equal(broken(m, rand, l.model.cover), '', l.label)
     assert.ok(m.box.every(x => x <= 256), `${l.label} ${m.box}`)
     assert.ok(steepest(m) <= 57 || m.holes > 0, `${l.label} ${steepest(m)}`)
   }
@@ -112,13 +113,13 @@ test('no setting breaks a design: random ones over the whole range of every slid
     const height = r(30, 400), from = r(0, 0.6), m: Model = {
       ...f, kind: pick(KINDS).id, wall: rand() < 0.2 ? 'skin' : 'solid', thick: r(1.2, 6), height, width: r(30, 380), pts: Array.from({ length: 7 }, () => r(0.25, 1)), sides: rand() < 0.4 ? r(3, 12, true) : 0, soft: rand(), twist: r(-360, 360), organic: rand() < 0.3 ? rand() : 0,
       knots: rand() < 0.3 ? [0, 0.3, 0.6, 1].map(z => ({ z, r: r(0.2, 1.1), line: rand() < 0.3 })) : null, ring: rand() < 0.5 ? f.ring : f.ring.map(() => r(0.4, 1.3)), repeat: r(1, 24, true), morph: curve(), swirl: rand() < 0.5 ? 0 : r(-360, 360), turning: curve(), flow: { amount: rand() < 0.6 ? 0 : r(0, 45), count: r(1, 12, true) }, bend: { path: Array.from({ length: 5 }, () => rand() < 0.5 ? 0 : r(-0.35, 0.35)), turn: r(-3, 3) },
-      rim: { slant: rand() < 0.4 ? r(0, height * 0.4) : 0, waves: r(0, 12, true), wave: rand() < 0.3 ? r(0, 40) : 0 }, zig: { count: rand() < 0.5 ? r(0, 48, true) : 0, depth: r(2, 20) }, socket: r(0, 60),
+      cover: rand() < 0.4, rim: { slant: rand() < 0.4 ? r(0, height * 0.4) : 0, waves: r(0, 12, true), wave: rand() < 0.3 ? r(0, 40) : 0 }, zig: { count: rand() < 0.5 ? r(0, 48, true) : 0, depth: r(2, 20) }, socket: r(0, 60),
       deforms: some(() => freshDeform({ type: key(DEFORMS), amount: r(-12, 16), count: r(2, 40, true), up: r(1, 30, true), turn: r(-2, 2), seed: r(1, 99, true), holes: rand() < 0.6, ...layer() })),
       textures: some(() => freshTexture({ type: key(TEXTURES), size: r(3, 30), depth: r(0.2, 4), holes: rand() < 0.7, from, to: Math.min(1, from + r(0.05, 1)), tile: motif(n), drop: rand() < 0.5, ...layer() })),
       paint: { ...f.paint, mode: key(PAINTS), count: r(1, 40, true), amount: rand(), where: where(), accent: { mode: rand() < 0.5 ? 'solid' : pick(ACCENTS), c: r(0, 3, true), count: r(1, 40, true), amount: rand() } },
       section: freshSection({ type: key(SECTIONS), n: r(1, 24, true), depth: r(0, 0.85), pinch: r(-1, 1), skew: r(-0.9, 0.9), aspect: r(0.4, 1), n1: r(0.3, 40), n2: r(0.3, 40), n3: r(0.3, 40), top: rand() < 0.5, depth2: r(0, 0.85), pinch2: r(-1, 1), skew2: r(-0.9, 0.9), aspect2: r(0.4, 1) }),
     }
-    const x = build(m, 2.5, 20_000); assert.equal(closed(x), 0, JSON.stringify(m)); assert.ok(x.volume > 0); assert.equal(broken(x, rand), '', JSON.stringify(m))
+    const x = build(m, 2.5, 20_000); assert.equal(closed(x), 0, JSON.stringify(m)); assert.ok(x.volume > 0); assert.equal(broken(x, rand, m.cover), '', JSON.stringify(m))
   }
 })
 
@@ -152,9 +153,9 @@ test('remixes: the same number gives the same design, only the parts asked for c
   const { LOOKS } = await import('../src/stlnex/looks.ts'), all = Object.keys(PARTS) as Part[]
   for (let n = 0; n < LOOKS.length; n += 2) {
     const base = LOOKS[n].model, m = vary(base, n, 1, all), x = build(m, 2.5, 20_000)
-    assert.deepEqual(m, vary(base, n, 1, all)); assert.equal(closed(x), 0); assert.equal(broken(x, rand), '', JSON.stringify(m)); assert.ok(x.box.every(b => b < 330), String(x.box))
+    assert.deepEqual(m, vary(base, n, 1, all)); assert.equal(closed(x), 0); assert.equal(broken(x, rand, m.cover), '', JSON.stringify(m)); assert.ok(x.box.every(b => b < 330), String(x.box))
     const c = vary(base, n, 1, ['colour']); assert.deepEqual({ ...c, name: '', paint: 0 }, { ...base, name: '', paint: 0 })
-    const b = build(mix(base, LOOKS[(n + 7) % LOOKS.length].model, 0.5), 2.5, 20_000); assert.equal(closed(b), 0); assert.equal(broken(b, rand), '')
+    const b = build(mix(base, LOOKS[(n + 7) % LOOKS.length].model, 0.5), 2.5, 20_000); assert.equal(closed(b), 0); assert.equal(broken(b, rand, base.cover), '')
   }
 })
 
@@ -183,4 +184,12 @@ test('cross-sections from numbers and a second paint pattern keep every piece cl
     assert.ok(steepest(x) <= 57, `${type} ${accent} ${steepest(x)}`)
     if (!['solid', 'tips'].includes(accent)) assert.ok(x.slot.includes(2), `${type} ${accent} has the accent colour`)
   }
+})
+
+test('a covered trophy is one closed solid with a sealed, pointed space inside and nothing that needs a support', () => {
+  const f = freshModel(), m: Model = { ...f, kind: 'trophy', height: 120, width: 70, twist: 90, section: freshSection({ type: 'points', n: 3, depth: 0.4 }) }
+  const open = build(m, 2), shut = build({ ...m, cover: true }, 2)
+  assert.equal(closed(shut), 0); assert.ok(steepest(shut) <= 57, `${steepest(shut)}`)
+  assert.ok(shut.volume > open.volume && shut.volume < open.volume * 1.6, `${open.volume} ${shut.volume}`)
+  const slanted = build({ ...m, cover: true, rim: { slant: 25, waves: 0, wave: 0 } }, 2); assert.equal(closed(slanted), 0)
 })

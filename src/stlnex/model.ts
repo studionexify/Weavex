@@ -1,8 +1,8 @@
 // Stlnex: designs saved as solid models (STL or painted 3MF) for any slicer. A design is a base shape, a deform, a texture and paint.
 import type { Knot } from '../engine/design.ts'
 
-export type Kind = 'shade' | 'vase' | 'planter' | 'bowl'
-export const KINDS: { id: Kind; label: string }[] = [{ id: 'shade', label: 'Lamp shades' }, { id: 'vase', label: 'Vases' }, { id: 'planter', label: 'Planters' }, { id: 'bowl', label: 'Bowls' }]
+export type Kind = 'shade' | 'vase' | 'planter' | 'bowl' | 'trophy'
+export const KINDS: { id: Kind; label: string }[] = [{ id: 'shade', label: 'Lamp shades' }, { id: 'vase', label: 'Vases' }, { id: 'planter', label: 'Planters' }, { id: 'bowl', label: 'Bowls' }, { id: 'trophy', label: 'Trophies' }]
 
 /** solid: a real wall that can have holes. skin: one closed surface for the slicer's spiral vase mode. */
 export type Wall = 'solid' | 'skin'
@@ -30,7 +30,7 @@ export const HOLED: TextureType[] = ['lace', 'stars', 'diamondholes', 'honeycomb
 export const PAINTS = {
   solid: 'One colour', bands: 'Bands', gradient: 'Fade up', relief: 'Raised parts', tips: 'Texture tips', stripes: 'Stripes around',
   spiral: 'Spiral stripes', checks: 'Checks', speckle: 'Speckles', rims: 'Hole edges and rim', area: 'An area',
-  twisted: 'Stripes with the twist', diamonds: 'Diamond fade', dither: 'Dotted fade', marble: 'Marble', zigzag: 'Zigzag bands', waves: 'Wavy bands', dots: 'Polka dots', harlequin: 'Harlequin',
+  twisted: 'Stripes with the twist', diamonds: 'Diamond fade', dither: 'Dotted fade', marble: 'Marble', zigzag: 'Zigzag bands', waves: 'Wavy bands', dots: 'Polka dots', harlequin: 'Harlequin', crease: 'Fade from the crease', creasedots: 'Dots from the crease',
 } as const
 /** Patterns a second colour can lay over the first: every one but those that need the whole piece to themselves. */
 export const ACCENTS = (Object.keys(PAINTS) as PaintMode[]).filter(k => !['rims', 'area'].includes(k))
@@ -77,6 +77,8 @@ export interface Model {
   zig: { count: number; depth: number }
   /** A lamp shade's hole for the lamp holder, mm across. */
   socket: number
+  /** A solid wall closed on top, over a pointed roof inside that prints without supports. */
+  cover: boolean
   deforms: Deform[]; textures: Texture[]
   /** Four filament colours, the paint mode, the two colours it uses, how many and how much, a colour for the inside, or -1, and the area for that mode. */
   paint: { colors: string[]; mode: PaintMode; a: number; b: number; count: number; amount: number; inside: number; where: Where
@@ -91,7 +93,7 @@ export const ROUND = Array.from({ length: 12 }, () => 1)
 export const freshModel = (): Model => ({
   v: 1, name: 'Stlnex design', kind: 'vase', wall: 'solid', thick: 2, height: 200, width: 110, pts: [0.8, 0.95, 1, 0.95, 0.85, 0.8, 0.85], knots: null,
   sides: 0, soft: 0.3, ring: ROUND, repeat: 1, morph: [1, 1, 1, 1, 1], section: freshSection(), twist: 0, swirl: 0, turning: [0, 0.25, 0.5, 0.75, 1], flow: { amount: 0, count: 3 }, bend: { path: [0, 0, 0, 0, 0], turn: 0 }, organic: 0,
-  rim: { slant: 0, waves: 0, wave: 0 }, zig: { count: 0, depth: 0 }, socket: 40, deforms: [], textures: [],
+  rim: { slant: 0, waves: 0, wave: 0 }, zig: { count: 0, depth: 0 }, socket: 40, cover: false, deforms: [], textures: [],
   paint: { colors: ['#f2efe9', '#c8201c', '#1c1c1f', '#c9a23c'], mode: 'solid', a: 0, b: 1, count: 6, amount: 0.5, inside: -1, where: { ...freshWhere(), type: 'windows' }, accent: { mode: 'solid', c: 2, count: 8, amount: 0.5 } },
 })
 

@@ -138,6 +138,7 @@ export function ShapeStep({ m, set }: { m: Model; set: Set_ }) {
         {m.zig.count > 0 && <Slider label="Point height" value={m.zig.depth} min={2} max={20} unit=" mm" onChange={depth => zig({ depth })} />}
         <Slider label="Lamp holder hole" value={m.socket} min={0} max={60} unit=" mm" onChange={socket => set({ socket })} /></>}
       <Title icon="base">Wall</Title>
+      {m.kind !== 'shade' && m.wall === 'solid' && <Toggle label="Covered top" on={m.cover} onChange={cover => set({ cover })} />}
       {m.kind !== 'shade' && <Choice label="Wall" value={m.wall} options={[{ id: 'solid', label: 'Solid wall' }, { id: 'skin', label: 'Vase mode' }]} onPick={v => set({ wall: v as Model['wall'] })} />}
       {m.wall === 'solid' && <Slider label="Wall thickness" value={m.thick} min={1.2} max={6} step={0.1} unit=" mm" onChange={thick => set({ thick })} />}
     </Pages>}
@@ -193,8 +194,8 @@ export function LayerStep({ what, m, set, say }: { what: 'deform' | 'texture'; m
   </>
 }
 
-const COUNTED: PaintMode[] = ['bands', 'stripes', 'spiral', 'checks', 'twisted', 'diamonds', 'dither', 'marble', 'zigzag', 'waves', 'dots', 'harlequin']
-const MUCH: PaintMode[] = ['gradient', 'relief', 'tips', 'spiral', 'speckle', 'diamonds', 'dither', 'marble', 'zigzag', 'waves', 'dots']
+const COUNTED: PaintMode[] = ['bands', 'stripes', 'spiral', 'checks', 'twisted', 'diamonds', 'dither', 'marble', 'zigzag', 'waves', 'dots', 'harlequin', 'crease', 'creasedots']
+const MUCH: PaintMode[] = ['gradient', 'relief', 'tips', 'spiral', 'speckle', 'diamonds', 'dither', 'marble', 'zigzag', 'waves', 'dots', 'crease', 'creasedots']
 export function ColourStep({ m, set }: { m: Model; set: Set_ }) {
   const P = m.paint, A = P.accent, acc = (x: Partial<Model['paint']['accent']>) => put({ accent: { ...A, ...x } }), put = (x: Partial<Model['paint']>) => set({ paint: { ...P, ...x } }), slot = (label: string, v: number, f: (i: number) => void, first?: { id: string; label: string }) => <><b className="which-spool">{label}</b><div className="choice spool-pick" role="group" aria-label={label}>{first && <button aria-pressed={v < 0} onClick={() => f(-1)}>{first.label}</button>}{P.colors.map((c, i) => <button key={i} aria-label={`${label}: filament ${i + 1}`} aria-pressed={v === i} style={{ '--c': c } as any} onClick={() => f(i)}><i />{i + 1}</button>)}</div></>
   const [tab, setTab] = useState<'main' | 'accent'>('main')

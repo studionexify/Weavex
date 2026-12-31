@@ -104,7 +104,7 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
           <button className={sure === x.id ? 'sure' : ''} aria-label={sure === x.id ? `Tap again to remove ${x.name}` : `Remove ${x.name}`} onBlur={() => setSure('')} onClick={() => { if (sure !== x.id) return setSure(x.id); setSure(''); attempt(async () => { await dropDesign(x.id); return `${x.name} is removed.` }) }}>{sure === x.id ? 'Remove?' : <Icon name="bin" />}</button></li>)}</ul>}
       </Pages>}
       {step === 'design' && !mine && <>
-        <div className="kinds" style={{ gridTemplateColumns: 'repeat(4,1fr)' }} role="group" aria-label="What you are making">{KINDS.map(k => <button key={k.id} aria-pressed={!made && k.id === m.kind} onClick={() => { setMade(false); if (k.id !== m.kind) { const first = LOOKS.find(l => l.model.kind === k.id && !l.by); if (first) set(first.model); else set({ kind: k.id }) } }}>{k.label}</button>)}
+        <div className="kinds" style={{ gridTemplateColumns: 'repeat(3,1fr)' }} role="group" aria-label="What you are making">{KINDS.map(k => <button key={k.id} aria-pressed={!made && k.id === m.kind} onClick={() => { setMade(false); if (k.id !== m.kind) { const first = LOOKS.find(l => l.model.kind === k.id && !l.by); if (first) set(first.model); else set({ kind: k.id }) } }}>{k.label}</button>)}
           <button aria-pressed={made} onClick={() => setMade(true)}>Creators</button></div>
         <Gallery key={made ? 'creators' : m.kind} find dense all={made ? 'All creators' : `All ${kind.label.toLowerCase()}`} label="Ready designs" value={BY_LABEL.has(m.name) ? m.name : null} groups={groups}
           options={id => ({ label: id, art: <SolidThumb m={BY_LABEL.get(id)!.model} /> })} onPick={id => set(BY_LABEL.get(id)!.model)} />
@@ -123,6 +123,7 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
         <ul className="notes">
           <li>{mesh.box.map(x => Math.round(x)).join(' × ')} mm, about {grams} g of PLA. {m.wall === 'skin' ? 'Slice it with spiral vase mode on.' : `A solid wall ${m.thick} mm thick: slice with at least ${Math.ceil(m.thick / 0.45)} walls and no infill needed.`}</li>
           <li>Nothing looks down more steeply than 55°, so it needs no supports.{mesh.holes ? ' Holes are pointed on top or small enough to bridge.' : ''}</li>
+          {m.cover && m.wall === 'solid' && m.kind !== 'shade' && <li>Closed on top: inside, the hollow ends in a point no flatter than 50° under the lid, so the lid prints without supports.</li>}
           {mesh.flipped && <li>It prints upside down, standing on the flange for the lamp holder.</li>}
           <li>{mesh.logo ? 'The Nexify logo is sunk 0.6 mm into the underside.' : 'There is no flat underside here for the Nexify logo.'}</li>
           <li>The 3MF opens painted in Bambu Studio (checked), Orca Slicer and PrusaSlicer, with filament {[...new Set([P.a, ...(P.mode === "solid" ? [] : [P.b]), P.inside, ...(P.accent.mode === "solid" ? [] : [P.accent.c])].filter(x => x >= 0))].map(x => x + 1).join(', ')} in use.</li>

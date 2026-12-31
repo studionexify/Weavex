@@ -1,6 +1,6 @@
 // Stlnex: new designs out of one. vary() changes a design as far as asked, mix() goes from one design to another, motif() draws a pattern.
 import { PALETTES } from '../engine/surprise.ts'
-import { type Blend, type Deform, type DeformType, type Model, type PaintMode, type Texture, type TextureType, type Where, HOLED, MOST_LAYERS, OPENS, ROUND, TILE, freshDeform, freshTexture, freshWhere } from './model.ts'
+import { type Blend, type Deform, type DeformType, type Model, type PaintMode, type Section, type Texture, type TextureType, type Where, ACCENTS, DEFORMS, HOLED, MOST_LAYERS, OPENS, ROUND, TEXTURES, TILE, freshDeform, freshSection, freshTexture, freshWhere } from './model.ts'
 import { rand } from './fields.ts'
 import { outlineAt } from './mesh.ts'
 
@@ -18,6 +18,14 @@ export const RINGS: Record<string, { ring: number[]; repeat: number }> = {
   Round: { ring: ROUND, repeat: 1 }, Oval: { ring: around(a => 0.86 + 0.14 * Math.cos(2 * a)), repeat: 1 }, Peanut: { ring: around(a => 0.8 + 0.2 * Math.cos(2 * a) + 0.05 * Math.cos(4 * a)), repeat: 1 }, Pebble: { ring: around(a => 0.88 + 0.08 * Math.cos(a + 1) + 0.06 * Math.sin(2 * a) + 0.03 * Math.cos(3 * a)), repeat: 1 },
   Heart: { ring: [0.6, 0.86, 1, 0.96, 0.86, 0.84, 0.9, 0.84, 0.86, 0.96, 1, 0.86], repeat: 1 }, Clover: { ring: around(a => 0.82 + 0.18 * Math.cos(a)), repeat: 3 }, Flower: { ring: around(a => 0.88 + 0.12 * Math.cos(a)), repeat: 6 }, Star: { ring: [1, 0.9, 0.82, 0.76, 0.7, 0.67, 0.65, 0.67, 0.7, 0.76, 0.82, 0.9], repeat: 5 },
   Gear: { ring: [1, 1, 1, 0.99, 0.94, 0.89, 0.88, 0.88, 0.88, 0.89, 0.94, 0.99], repeat: 12 }, Petals: { ring: [0.78, 0.9, 0.96, 0.99, 1, 1, 1, 1, 1, 0.99, 0.96, 0.9], repeat: 7 }, Blades: { ring: [1, 0.98, 0.96, 0.94, 0.92, 0.9, 0.88, 0.86, 0.84, 0.82, 0.8, 0.86], repeat: 8 }, Cross: { ring: [1, 0.98, 0.9, 0.76, 0.68, 0.64, 0.63, 0.64, 0.68, 0.76, 0.9, 0.98], repeat: 4 },
+}
+
+/** Cross-sections from numbers, ready to start from. */
+export const SECTION_LOOKS: Record<string, Partial<Section>> = {
+  Star: { type: 'points', n: 5, depth: 0.45, pinch: -0.8 }, Cusps: { type: 'points', n: 4, depth: 0.5, pinch: -1 }, 'Figure eight': { type: 'points', n: 2, depth: 0.4, pinch: 1, aspect: 0.75 }, Clover: { type: 'points', n: 3, depth: 0.35, pinch: 0.6 },
+  Teardrop: { type: 'points', n: 1, depth: 0.35, pinch: -0.6 }, Pinwheel: { type: 'points', n: 6, depth: 0.3, pinch: 0, skew: 0.7 }, Ribbon: { type: 'points', n: 2, depth: 0.05, pinch: 0, aspect: 0.45 }, Lobes: { type: 'points', n: 7, depth: 0.2, pinch: 0.8 },
+  Blades: { type: 'blades', n: 4, depth: 0.6, pinch: -0.5 }, Fluted: { type: 'blades', n: 14, depth: 0.1, pinch: 0.4 }, Ratchet: { type: 'blades', n: 9, depth: 0.25, pinch: 0.2, skew: 0.8 },
+  Squircle: { type: 'super', n: 4, n1: 4, n2: 4, n3: 4, depth: 0.85 }, 'Soft star': { type: 'super', n: 5, n1: 2, n2: 7, n3: 7, depth: 0.85 }, Bloom: { type: 'super', n: 6, n1: 1, n2: 7, n3: 8, depth: 0.85 }, 'Round triangle': { type: 'super', n: 3, n1: 4.5, n2: 10, n3: 10, depth: 0.85 },
 }
 
 /** A drawing of a few dots, rings and strokes, mirrored so that it joins up on every side. The same seed always draws the same. For holes there are only dots, so that no piece of wall is left hanging inside a ring. */
@@ -43,12 +51,14 @@ export function vary(m: Model, seed: number, wild: number, parts: readonly Part[
     const pts = Array.from({ length: n + 1 }, (_, i) => { const own = outlineAt(m, i / n), hold = m.kind === 'shade' && i > n - 2 ? 0.1 : 1; return clamp((own + ((to ? to[i] : own) - own) * far * hold) * (1 + 0.28 * wild * hold * Math.sin(phase + i * 1.7) * r()), 0.2, 1.1) })
     x = { ...x, knots: null, pts, height: Math.round(clamp(near(m.height, 0.3), 40, 250)), width: Math.round(clamp(near(m.width, 0.25), 50, 230)) }
     if (yes(wild * 0.55)) { const c = pick(Object.entries(RINGS).filter(([id]) => id !== 'Round')); x = { ...x, sides: 0, ...c[1], repeat: c[1].repeat > 2 ? Math.max(3, c[1].repeat + Math.round(between(-2, 3))) : c[1].repeat, morph: yes(0.45) ? graph() : m.morph } } else if (yes(wild * 0.25)) x = { ...x, sides: pick([3, 4, 5, 6, 8]), soft: between(0.1, 0.7), ring: ROUND }
+    if (yes(wild * 0.5)) { const s = pick(Object.values(SECTION_LOOKS)); x = { ...x, ring: ROUND, repeat: 1, sides: 0, section: freshSection({ ...s, n: s.type === 'super' || (s.n ?? 4) < 3 ? s.n : Math.max(3, (s.n ?? 4) + Math.round(between(-2, 2))), skew: yes(0.3) ? between(-0.7, 0.7) : s.skew ?? 0, top: yes(0.3), depth2: between(0, 0.5), pinch2: between(-1, 1), skew2: between(-0.6, 0.6), aspect2: between(0.6, 1) }) } }
+    else if (yes(wild * 0.3)) x.section = freshSection()
     if (yes(wild * 0.5)) x.twist = Math.round(between(-24, 24)) * 5
     if (yes(wild * 0.3) && m.kind !== 'bowl') x.bend = pick([{ path: [0, 0.06, 0.12, 0.06, 0], turn: 0 }, { path: [0, 0.08, 0, -0.08, 0], turn: 0 }, { path: [0, 0.04, 0.07, 0.09, 0.1], turn: 1 }, { path: [0, 0.02, 0.07, 0.14, 0.2], turn: 0 }])
     if (yes(wild * 0.3) && m.kind !== 'shade') x.rim = pick([{ slant: Math.round(x.height * between(0.08, 0.25)), waves: 0, wave: 0 }, { slant: 0, waves: Math.round(between(2, 6)), wave: Math.round(x.height * between(0.04, 0.12)) }])
   }
   if (parts.includes('deform')) {
-    const kinds: DeformType[] = ['spiral', 'pleats', 'waves', 'rings', 'diamonds', 'facets', 'crumple', 'bubbles', 'scales', 'cells', 'lattice', 'pores', 'dunes', 'moire', 'steps'], big = Math.min(1, x.width / 110)
+    const kinds = (Object.keys(DEFORMS) as DeformType[]).filter(k => k !== 'none'), big = Math.min(1, x.width / 110)
     const fresh = (): Deform => { const type = pick(kinds); return freshDeform({ type, amount: Math.round(between(2.5, 6.5) * big * 2) / 2, count: Math.round(type === 'lattice' || type === 'pores' || type === 'crumple' ? between(3, 6) : between(5, 16)), up: Math.round(between(2, 9)), turn: type === 'lattice' ? 1.3 : pick([0, 0, 0.5, 1, -0.5]), seed: seedOf(), holes: OPENS.includes(type) && yes(0.6) }) }
     let l = m.deforms.map(d => layer(yes(wild * 0.45) ? { ...fresh(), where: d.where, curve: d.curve, blend: d.blend } : { ...d, amount: Math.round(clamp(near(d.amount, 0.7), -10, 12) * 2) / 2, count: Math.round(clamp(near(d.count, 0.6), 3, 30)), up: Math.round(clamp(near(d.up, 0.6), 1, 16)), turn: yes(wild * 0.5) ? pick([0, 0.5, 1, -0.5, -1]) || (d.type === 'lattice' ? 1.2 : 0) : d.turn, seed: yes(wild + 0.2) ? seedOf() : d.seed }))
     if (l.length < 2 && yes(l.length ? wild * 0.35 : 0.35 + wild * 0.5)) l = [...l, { ...layer(fresh()), blend: l.length ? pick<Blend>(['add', 'over', 'cut']) : 'add' }]
@@ -57,7 +67,7 @@ export function vary(m: Model, seed: number, wild: number, parts: readonly Part[
     if (yes(wild * 0.25)) x.flow = { amount: Math.round(between(4, 16)), count: Math.round(between(1, 4)) }
   }
   if (parts.includes('texture')) {
-    const kinds: TextureType[] = ['knit', 'herring', 'basket', 'ribs', 'grain', 'fishscale', 'bricks', 'topo', 'drawn', 'drawn', 'drawn', 'lace', 'stars', 'diamondholes', 'honeycomb', 'dots']
+    const kinds: TextureType[] = [...(Object.keys(TEXTURES) as TextureType[]).filter(k => k !== 'none'), 'drawn', 'drawn']
     const fresh = (): Texture => { const type = pick(kinds), holes = type !== 'drawn' || yes(0.25); return freshTexture({ type, size: Math.round(type === 'drawn' ? between(18, 45) : between(6, 14)), depth: Math.round(between(0.8, 1.8) * 10) / 10, holes, tile: motif(seed, holes), drop: yes(0.4) }) }
     let l = m.textures.map(d => layer(yes(wild * 0.55) ? { ...fresh(), where: d.where, curve: d.curve } : { ...d, size: Math.round(clamp(near(d.size, 0.6), d.type === 'drawn' ? 12 : 4, 60) * 2) / 2, depth: Math.round(clamp(near(d.depth, 0.5), 0.4, 3) * 10) / 10, tile: d.type === 'drawn' && yes(wild) ? motif(seed, d.holes) : d.tile }))
     if (!l.length && yes(0.3 + wild * 0.4)) l = [layer(fresh())]
@@ -65,8 +75,8 @@ export function vary(m: Model, seed: number, wild: number, parts: readonly Part[
   }
   if (parts.includes('colour')) {
     const colors = pick(PALETTES).slice(), turn = Math.floor(r() * 4), relief = x.deforms.some(d => d.amount > 1), tips = x.textures.some(t => !HOLED.includes(t.type) && !(t.type === 'drawn' && t.holes))
-    const mode = pick<PaintMode>(['solid', 'solid', 'bands', 'gradient', 'stripes', 'spiral', 'speckle', 'area', ...(relief ? ['relief', 'relief'] as const : []), ...(tips ? ['tips', 'tips'] as const : [])])
-    x.paint = { ...m.paint, colors: [...colors.slice(turn), ...colors.slice(0, turn)], mode, a: 0, b: 1, count: Math.round(between(3, 10)), amount: between(0.35, 0.65), inside: yes(0.3) ? 2 : -1, where: where() }
+    const mode = pick<PaintMode>(['solid', 'solid', 'bands', 'gradient', 'stripes', 'spiral', 'speckle', 'area', 'twisted', 'diamonds', 'dither', 'marble', 'zigzag', 'waves', 'dots', 'harlequin', ...(relief ? ['relief', 'relief'] as const : []), ...(tips ? ['tips', 'tips'] as const : [])])
+    x.paint = { ...m.paint, colors: [...colors.slice(turn), ...colors.slice(0, turn)], mode, a: 0, b: 1, count: Math.round(between(3, 10)), amount: between(0.35, 0.65), inside: yes(0.3) ? 2 : -1, where: where(), accent: yes(0.3) ? { mode: pick(ACCENTS.filter(k => !['solid', 'relief', 'tips'].includes(k))), c: 2, count: Math.round(between(3, 12)), amount: between(0.3, 0.7) } : { ...m.paint.accent, mode: 'solid' } }
   }
   return x
 }
@@ -81,7 +91,7 @@ export function mix(a: Model, b: Model, t: number): Model {
   return {
     ...a, name: `${a.name} x ${b.name}`.slice(0, 60), height: Math.round(at(a.height, b.height)), width: Math.round(at(a.width, b.width)),
     pts: a.pts, knots: Array.from({ length: 13 }, (_, i) => ({ z: i / 12, r: Math.round(at(outlineAt(a, i / 12), outlineAt(b, i / 12)) * 1000) / 1000, line: false })),
-    sides: main.sides, repeat: main.repeat, soft: like ? at(a.soft, b.soft) : main.soft, ring: like ? all(a.ring, b.ring) : main.ring, morph: like ? all(a.morph, b.morph) : main.morph.map(c => c * part),
+    sides: main.sides, repeat: main.repeat, section: a.section.type === b.section.type && a.section.n === b.section.n ? { ...main.section, depth: at(a.section.depth, b.section.depth), pinch: at(a.section.pinch, b.section.pinch), skew: at(a.section.skew, b.section.skew), aspect: at(a.section.aspect, b.section.aspect) } : { ...main.section, depth: main.section.depth * part, depth2: main.section.depth2 * part }, soft: like ? at(a.soft, b.soft) : main.soft, ring: like ? all(a.ring, b.ring) : main.ring, morph: like ? all(a.morph, b.morph) : main.morph.map(c => c * part),
     twist: Math.round(at(a.twist, b.twist)), swirl: Math.round(at(a.swirl, b.swirl)), turning: all(a.turning, b.turning), flow: { amount: at(a.flow.amount, b.flow.amount), count: main.flow.count }, bend: { path: all(a.bend.path, b.bend.path), turn: at(a.bend.turn, b.bend.turn) }, organic: at(a.organic, b.organic),
     rim: { slant: Math.round(at(a.rim.slant, b.rim.slant)), waves: main.rim.waves, wave: Math.round(a.rim.waves === b.rim.waves ? at(a.rim.wave, b.rim.wave) : main.rim.wave * Math.abs(1 - 2 * t)) },
     deforms: join(fade(a.deforms, 1 - t), fade(b.deforms, t)), textures: join(fade(a.textures, 1 - t), fade(b.textures, t)), paint: main.paint,

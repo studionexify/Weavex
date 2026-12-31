@@ -90,13 +90,33 @@ export function deformAt(D: Deform, a: number, v: number, t: number, around: num
     case 'dunes': { const k = Math.max(2, Math.round(D.count / 3)), n = noise((a / TAU) * k, v / (around / k), k, D.seed); return { d: A * (0.5 + 0.5 * Math.sin(TAU * (D.up * t + 0.9 * n) + Math.round(D.turn * 2) * a)), open: SOLID } }
     case 'moire': { const p = TAU * D.up * 0.5 * t; return { d: A * 0.25 * (2 + Math.sin(D.count * a + p) + Math.sin((D.count + 2) * a - p)), open: SOLID } }
     case 'steps': { const x = fr(D.up * t + (Math.round(D.turn * 2) * a) / TAU); return { d: A * (1 - x) * sm(0, 0.12, x), open: SOLID } }
+    case 'ripples': { // rings spreading from scattered drops, adding up where they meet
+      const lambda = size / (1 + D.up / 3), j0 = Math.floor(v / size), n = Math.max(3, D.count), su = around / n, i0 = Math.floor(u / su); let s = 0, w = 0
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+        const i = i0 + di, j = j0 + dj, k = ((i % n) + n) % n, x = (i + 0.2 + 0.6 * rand(k, j, D.seed)) * su, y = (j + 0.2 + 0.6 * rand(k, j, D.seed + 5)) * size, r = Math.hypot(u - x, v - y), g = Math.exp(-((r / size) ** 2) * 1.5)
+        s += g * Math.cos((TAU * r) / lambda); w += g
+      }
+      return { d: A * 0.5 * (1 + s / (w || 1)), open: SOLID }
+    }
+    case 'swirls': { // ridges that flow round each other like water
+      const k = Math.max(2, Math.round(D.count / 2)), x = (a / TAU) * k, y = (v / around) * k * Math.max(1, D.up / 4), q = noise(x, y, k, D.seed) * 0.7 + noise(2 * x, 2 * y, 2 * k, D.seed + 4) * 0.3
+      return { d: A * 0.5 * (1 + Math.sin(D.count * a + TAU * D.turn * t + 5 * q)), open: SOLID }
+    }
+    case 'knots': { const x = fr(D.up * t), bulge = (0.5 - 0.5 * Math.cos(TAU * x)) ** 2; return { d: A * bulge * (0.75 + 0.25 * Math.cos(D.count * a + TAU * D.turn * Math.floor(D.up * t) * 0.5)), open: SOLID } }
+    case 'braid': { // two sets of bands winding round each other, over and under in turn
+      const k = Math.max(2, D.count), lean = D.turn || 1, p = (a / TAU) * k, q = (v / around) * k * lean, b1 = 1 - Math.abs(2 * fr(p + q) - 1), b2 = 1 - Math.abs(2 * fr(p - q) - 1)
+      return { d: A * Math.max(sm(0.35, 0.95, b1) * (0.7 + 0.3 * Math.cos(Math.PI * (p - q))), sm(0.35, 0.95, b2) * (0.7 - 0.3 * Math.cos(Math.PI * (p + q)))), open: SOLID }
+    }
+    case 'drapes': { const k = Math.max(2, Math.round(D.count / 2)), w = noise((a / TAU) * k, v / around * 2, k, D.seed); return { d: A * 0.5 * (1 + Math.cos(D.count * a + 2.2 * w)), open: SOLID } }
+    case 'chevron': { const x = Math.abs(2 * fr((D.count * a) / TAU) - 1); return { d: A * 0.5 * (1 + Math.cos(TAU * (D.up * t + (0.5 + 0.5 * D.turn) * x))), open: SOLID } }
+    case 'hammer': { const c = cells(u, v, size, around, D.seed + 40); return { d: A * (1 - Math.max(0, 1 - (c.f1 / (0.62 * size)) ** 2)), open: SOLID } }
   }
 }
 
 /** Rows as high as their columns are wide times this. */
 const PITCH: Partial<Record<Texture['type'], number>> = { honeycomb: 0.866, lace: 0.866, stars: 0.866, dots: 0.866, diamondholes: 0.8 }
 /** Smallest repeat in mm that still leaves holes and the walls between them wide enough to print. */
-const LEAST: Partial<Record<Texture['type'], number>> = { drawn: 8, bricks: 4, honeycomb: 4.5, lace: 9, stars: 9, dots: 4, diamondholes: 5 }
+const LEAST: Partial<Record<Texture['type'], number>> = { crackle: 4, studs: 2.5, waffle: 2.5, drawn: 8, bricks: 4, honeycomb: 4.5, lace: 9, stars: 9, dots: 4, diamondholes: 5 }
 
 /** The texture at a point: up to `depth` mm out, and holes for the open kinds. */
 export function textureAt(T: Texture, a: number, v: number, t: number, around: number, skin: boolean, R = ANY): Field {
@@ -145,6 +165,13 @@ export function textureAt(T: Texture, a: number, v: number, t: number, around: n
       return { d: 0, open: ((0.5 - h) * 1.5 * w) / TILE, deep: (0.75 * w) / TILE }
     }
     case 'fishscale': return up(scales(u, v, w / 2, around, Math.max(0.8, w * 0.1), 0.2))
+    case 'waffle': return up(sm(0.06, 0.2, 0.5 - Math.max(Math.abs(fx - 0.5), Math.abs(fy - 0.5))))
+    case 'studs': return up(Math.sqrt(Math.max(0, 1 - (Math.hypot(fx - 0.5, fy - 0.5) / 0.38) ** 2)))
+    case 'zigzag': return up(sm(0.25, 0.85, Math.abs(2 * fr(fy * 2 + Math.abs(2 * fx - 1)) - 1)))
+    case 'linen': return up(0.35 * Math.abs(Math.sin(TAU * x)) + 0.35 * Math.abs(Math.sin(TAU * y)) + 0.3 * (0.5 + 0.5 * noise(x * 3, y * 3, n * 3, 8)))
+    case 'wavy': return up(sm(0.3, 0.9, 1 - Math.abs(2 * fr(y + 0.25 * Math.sin(TAU * fx)) - 1)))
+    case 'triangles': { const b = fr(x + (iy & 1) / 2), c = fy, lo = b + c < 1, e = lo ? Math.min(b, c, 1 - b - c) : Math.min(1 - b, 1 - c, b + c - 1); return up(Math.min(1, e * 3)) }
+    case 'crackle': { const c = cells(u, v, w, around, 21); return up(sm(0, 0.12 * w, c.f2 - c.f1)) }
   }
   return { d: 0, open: SOLID }
 }

@@ -1,14 +1,14 @@
 // Stlnex ready designs. Groups marked creators are made from pictures people sent in; the rest are Weavex's own.
-import { type Deform, type Kind, type Model, type Texture, type Where, TILE, fromAny } from './model.ts'
+import { type Deform, type Kind, type Model, type Section, type Texture, type Where, TILE, freshSection, fromAny } from './model.ts'
 import { RINGS } from './remix.ts'
 
 export interface Look { label: string; by?: 'creators'; model: Model }
 type Part<T> = Partial<Omit<T, 'where'>> & { where?: Partial<Where> }
 /** What differs from a fresh design. A single deform or texture needs no list. */
-type Some = Partial<Omit<Model, 'paint' | 'rim' | 'zig' | 'deforms' | 'textures'>> & { deform?: Part<Deform>; texture?: Part<Texture>; deforms?: Part<Deform>[]; textures?: Part<Texture>[]; paint?: Part<Model['paint']>; rim?: Partial<Model['rim']>; zig?: Partial<Model['zig']> }
+type Some = Partial<Omit<Model, 'paint' | 'rim' | 'zig' | 'deforms' | 'textures' | 'section'>> & { section?: Partial<Section> } & { deform?: Part<Deform>; texture?: Part<Texture>; deforms?: Part<Deform>[]; textures?: Part<Texture>[]; paint?: Part<Model['paint']>; rim?: Partial<Model['rim']>; zig?: Partial<Model['zig']> }
 
 const WHITE = '#f4f2ee', RED = '#c8201c', BLACK = '#1c1c1f'
-const mk = (label: string, kind: Kind, x: Some, by?: 'creators'): Look => ({ label, by, model: fromAny({ ...x, name: label, kind }) })
+const mk = (label: string, kind: Kind, x: Some, by?: 'creators'): Look => ({ label, by, model: fromAny({ ...x, section: freshSection(x.section), name: label, kind }) })
 const shade = (label: string, width: number, height: number, pts: number[], texture: Some['texture'], more: Some = {}) =>
   mk(label, 'shade', { width, height, pts, thick: 1.8, socket: 40, texture: { holes: true, ...texture }, paint: { colors: [WHITE, RED, BLACK, '#5fb7c9'] }, ...more })
 /** black, white and red, the creators' colours */
@@ -99,5 +99,18 @@ export const LOOKS: Look[] = [
   mk('Nest bowl', 'bowl', { width: 200, height: 95, pts: [0.56, 0.84, 0.97, 1], thick: 3, deform: { type: 'cells', count: 16, amount: 3, holes: true }, paint: { colors: ['#2a2a2e', '#e3b23c', BLACK, WHITE], inside: 1 } }),
   mk('Star bowl', 'bowl', { width: 220, height: 80, pts: [0.48, 0.76, 0.92, 1], ...RINGS.Star, repeat: 7, morph: RISING, twist: 35, paint: { colors: ['#24505a', '#e8c35a', BLACK, WHITE], inside: 1 } }),
   mk('Pebble bowl', 'bowl', { width: 200, height: 80, pts: [0.6, 0.9, 1, 0.94], ...RINGS.Pebble, organic: 0.5, texture: { type: 'grain', size: 4, depth: 0.6 }, paint: { colors: ['#cfc8bb', '#5b5750', BLACK, WHITE], mode: 'speckle', b: 1, amount: 0.35 } }),
+  // forms from the pictures of 31 December: blades, figure eights, folded sheets, cusps, creases, ripples, flowing ridges and braids, made from numbers so every one can be pushed further
+  mk('Twisted blades', 'vase', { width: 110, height: 230, pts: [1, 0.8, 0.64, 0.58, 0.62, 0.72, 0.82], section: { type: 'blades', n: 4, depth: 0.55, pinch: -0.6 }, twist: 90, paint: { colors: ['#9a4a33', '#c9c9cc', BLACK, WHITE], a: 0 } }, 'creators'),
+  mk('Twin trophy', 'vase', { width: 100, height: 220, pts: [1, 0.84, 0.66, 0.58, 0.66, 0.84, 1], section: { type: 'points', n: 2, depth: 0.45, pinch: 1, aspect: 0.72 }, twist: 180, texture: { type: 'ribs', size: 2.5, depth: 0.5 }, paint: { colors: ['#127a6b', '#c9a23c', BLACK, WHITE], a: 0 } }, 'creators'),
+  mk('Slotted twin', 'vase', { width: 100, height: 220, pts: [1, 0.84, 0.66, 0.58, 0.66, 0.84, 1], section: { type: 'blades', n: 2, depth: 0.42, pinch: -0.3, aspect: 0.75 }, twist: -180, texture: { type: 'ribs', size: 2.5, depth: 0.5 }, paint: { colors: ['#c9a23c', '#127a6b', BLACK, WHITE], a: 0 } }, 'creators'),
+  mk('Folded cones', 'vase', { width: 120, height: 200, pts: [0.55, 0.62, 0.7, 0.78, 0.86, 0.93, 1], organic: 0.15, section: { type: 'points', n: 3, depth: 0.35, pinch: -0.9, skew: 0.7 }, twist: 70, texture: { type: 'grain', size: 3, depth: 0.6 }, paint: { colors: ['#2b2d2f', '#8b8f93', BLACK, WHITE], a: 0 } }, 'creators'),
+  mk('Cusp vase', 'vase', { width: 110, height: 230, pts: [0.62, 0.66, 0.72, 0.78, 0.86, 0.93, 1], section: { type: 'points', n: 4, depth: 0.45, pinch: -1 }, paint: { colors: [WHITE, '#c9c9cc', BLACK, RED], a: 0 } }, 'creators'),
+  mk('Waffle twist', 'vase', { width: 110, height: 230, pts: [0.62, 0.7, 0.78, 0.86, 0.93, 1, 1], section: { type: 'points', n: 4, depth: 0.22, pinch: -0.3, aspect: 0.7 }, twist: 120, turning: [0, 0.5, 0.8, 0.95, 1], rim: { waves: 2, wave: 16 }, texture: { type: 'waffle', size: 3, depth: 0.8, from: 0.45, to: 1 }, paint: { colors: [WHITE, '#c9c9cc', BLACK, RED], a: 0 } }, 'creators'),
+  mk('Indigo crease', 'vase', { width: 120, height: 240, pts: [0.62, 0.8, 0.94, 1, 0.95, 0.84, 0.72], section: { type: 'points', n: 1, depth: 0.22, pinch: -1 }, twist: 300, paint: { colors: ['#1f4f8a', '#e3ecf5', BLACK, WHITE], mode: 'twisted', count: 2, a: 0, b: 1, accent: { mode: 'diamonds', c: 0, count: 16, amount: 0.4 } } }, 'creators'),
+  mk('Indigo dots', 'vase', { width: 130, height: 250, pts: [0.55, 0.8, 0.95, 1, 0.95, 0.82, 0.62], section: { type: 'points', n: 1, depth: 0.2, pinch: -1 }, twist: 200, paint: { colors: ['#1f4f8a', WHITE, BLACK, '#c9c9cc'], mode: 'twisted', count: 2, a: 0, b: 1, accent: { mode: 'dither', c: 0, count: 20, amount: 0.3 } } }, 'creators'),
+  mk('Wrung column', 'vase', { width: 70, height: 240, pts: [0.9, 0.9, 0.95, 1, 0.95, 0.9, 0.9], section: { type: 'blades', n: 1, depth: 0.45, pinch: 0.7 }, twist: 360, turning: [0, 0, 0.5, 1, 1], paint: { colors: ['#9fb3c4', WHITE, BLACK, '#c9c9cc'], a: 0 } }, 'creators'),
+  mk('Ripple spindle', 'vase', { width: 90, height: 240, pts: [0.36, 0.6, 0.9, 1, 0.9, 0.6, 0.36], deform: { type: 'ripples', count: 4, up: 26, amount: 1.6, seed: 3, curve: [0, 0.6, 1, 0.6, 0] }, paint: { colors: ['#f6a21a', '#e2561b', BLACK, WHITE], mode: 'relief', a: 0, b: 1, amount: 0.5 } }, 'creators'),
+  mk('Flow spindle', 'vase', { width: 90, height: 240, pts: [0.36, 0.6, 0.9, 1, 0.9, 0.6, 0.36], deform: { type: 'swirls', count: 10, up: 8, amount: 2.5, turn: 0.6, seed: 7, curve: [0, 0.6, 1, 0.6, 0] }, paint: { colors: ['#f5cf2c', '#5a5ec8', BLACK, WHITE], mode: 'relief', a: 1, b: 0, amount: 0.25 } }, 'creators'),
+  mk('Braided bottle', 'vase', { width: 100, height: 250, pts: [0.8, 0.95, 1, 0.8, 0.5, 0.42, 0.42], section: { type: 'points', n: 6, depth: 0.3, pinch: 0.2, skew: 0.6, top: true, depth2: 0.12, pinch2: 0.2, skew2: 0, aspect2: 1 }, twist: 240, turning: [0, 0.6, 0.95, 1, 1], paint: { colors: [WHITE, '#c9c9cc', BLACK, RED], a: 0 } }, 'creators'),
 ]
 export const BY_LABEL = new Map(LOOKS.map(l => [l.label, l]))

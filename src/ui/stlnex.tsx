@@ -125,7 +125,7 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
           <li>Nothing looks down more steeply than 55°, so it needs no supports.{mesh.holes ? ' Holes are pointed on top or small enough to bridge.' : ''}</li>
           {mesh.flipped && <li>It prints upside down, standing on the flange for the lamp holder.</li>}
           <li>{mesh.logo ? 'The Nexify logo is sunk 0.6 mm into the underside.' : 'There is no flat underside here for the Nexify logo.'}</li>
-          <li>The 3MF opens painted in Bambu Studio, Orca Slicer and PrusaSlicer, with filament {[...new Set([P.a, P.b, P.inside].filter(x => x >= 0))].map(x => x + 1).join(', ')} in use.</li>
+          <li>The 3MF opens painted in Bambu Studio (checked), Orca Slicer and PrusaSlicer, with filament {[...new Set([P.a, ...(P.mode === "solid" ? [] : [P.b]), P.inside, ...(P.accent.mode === "solid" ? [] : [P.accent.c])].filter(x => x >= 0))].map(x => x + 1).join(', ')} in use.</li>
         </ul>
       </Pages>}
 

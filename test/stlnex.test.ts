@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { type Model, BLENDS, DEFORMS, KINDS, PAINTS, PLACES, TEXTURES, TILE, freshDeform, freshModel, freshTexture, freshWhere, fromAny } from '../src/stlnex/model.ts'
+import { type Model, ACCENTS, BLENDS, DEFORMS, KINDS, PAINTS, PLACES, SECTIONS, TEXTURES, TILE, freshDeform, freshSection, freshModel, freshTexture, freshWhere, fromAny } from '../src/stlnex/model.ts'
 import { type Mesh, build } from '../src/stlnex/mesh.ts'
 import { PARTS, type Part, mix, motif, vary } from '../src/stlnex/remix.ts'
 import { corners, printed, printedMesh } from '../src/stlnex/photo.ts'
@@ -115,7 +115,8 @@ test('no setting breaks a design: random ones over the whole range of every slid
       rim: { slant: rand() < 0.4 ? r(0, height * 0.4) : 0, waves: r(0, 12, true), wave: rand() < 0.3 ? r(0, 40) : 0 }, zig: { count: rand() < 0.5 ? r(0, 48, true) : 0, depth: r(2, 20) }, socket: r(0, 60),
       deforms: some(() => freshDeform({ type: key(DEFORMS), amount: r(-12, 16), count: r(2, 40, true), up: r(1, 30, true), turn: r(-2, 2), seed: r(1, 99, true), holes: rand() < 0.6, ...layer() })),
       textures: some(() => freshTexture({ type: key(TEXTURES), size: r(3, 30), depth: r(0.2, 4), holes: rand() < 0.7, from, to: Math.min(1, from + r(0.05, 1)), tile: motif(n), drop: rand() < 0.5, ...layer() })),
-      paint: { ...f.paint, mode: key(PAINTS), count: r(1, 40, true), amount: rand(), where: where() },
+      paint: { ...f.paint, mode: key(PAINTS), count: r(1, 40, true), amount: rand(), where: where(), accent: { mode: rand() < 0.5 ? 'solid' : pick(ACCENTS), c: r(0, 3, true), count: r(1, 40, true), amount: rand() } },
+      section: freshSection({ type: key(SECTIONS), n: r(1, 24, true), depth: r(0, 0.85), pinch: r(-1, 1), skew: r(-0.9, 0.9), aspect: r(0.4, 1), n1: r(0.3, 40), n2: r(0.3, 40), n3: r(0.3, 40), top: rand() < 0.5, depth2: r(0, 0.85), pinch2: r(-1, 1), skew2: r(-0.9, 0.9), aspect2: r(0.4, 1) }),
     }
     const x = build(m, 2.5, 20_000); assert.equal(closed(x), 0, JSON.stringify(m)); assert.ok(x.volume > 0); assert.equal(broken(x, rand), '', JSON.stringify(m))
   }
@@ -169,5 +170,17 @@ test('a hard bend under a rim with tall waves never makes the piece cut through 
   for (const x of [{ wall: 'skin' }, { wall: 'solid' }, { kind: 'shade' }] as Partial<Model>[]) {
     const m = build(small({ height: 34, width: 53, pts: [0.9, 0.55, 0.4, 0.98, 0.45, 0.84, 0.37], ring: freshModel().ring.map((_, i) => i % 3 ? 0.6 : 1), repeat: 11, rim: { slant: 0, waves: 12, wave: 34 }, bend: { path: [0, 0.35, -0.13, 0.39, 0.28], turn: 1.86 }, ...x }), 1.2)
     assert.equal(closed(m), 0); for (let n = 0; n < 5; n++) assert.equal(broken(m, rand), '', JSON.stringify(x))
+  }
+})
+
+test('cross-sections from numbers and a second paint pattern keep every piece closed and printable', () => {
+  const f = freshModel()
+  for (const type of Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]) for (const accent of ACCENTS) {
+    const m: Model = { ...f, height: 90, width: 70, twist: 120, section: freshSection({ type, n: 3, depth: 0.5, pinch: 0.4, skew: 0.5, aspect: 0.7, top: true, depth2: 0.2 }), deforms: [freshDeform({ type: 'knots', amount: 3 })],
+      paint: { ...f.paint, mode: 'diamonds', count: 6, accent: { mode: accent, c: 2, count: 5, amount: 0.5 } } }
+    const x = build(m, 2.5, 20_000)
+    assert.equal(closed(x), 0, `${type} ${accent}`); assert.ok(x.volume > 0)
+    assert.ok(steepest(x) <= 57, `${type} ${accent} ${steepest(x)}`)
+    if (!['solid', 'tips'].includes(accent)) assert.ok(x.slot.includes(2), `${type} ${accent} has the accent colour`)
   }
 })

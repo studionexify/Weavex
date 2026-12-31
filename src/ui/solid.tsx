@@ -1,12 +1,12 @@
 // The steps of Stlnex's editor: Remix, Shape, Deform, Texture and Colour.
 import { type ReactNode, memo, useEffect, useMemo, useRef, useState } from 'react'
-import { type Blend, type Deform, type DeformType, type Model, type PaintMode, type Place, type Texture, type TextureType, type Where, BLENDS, DEFORMS, HOLED, MOST_LAYERS, OPENS, PAINTS, PLACES, TEXTURES, freshDeform, freshTexture } from '../stlnex/model.ts'
+import { type Blend, type Deform, type DeformType, type Model, type PaintMode, type Place, type Section, type SectionType, type Texture, type TextureType, type Where, ACCENTS, BLENDS, DEFORMS, HOLED, MOST_LAYERS, OPENS, PAINTS, PLACES, SECTIONS, TEXTURES, freshDeform, freshSection, freshTexture } from '../stlnex/model.ts'
 import { deformAt, placeAt, textureAt } from '../stlnex/fields.ts'
 import { LOOKS } from '../stlnex/looks.ts'
 import { baseShape, build } from '../stlnex/mesh.ts'
-import { type Part, OUTLINES, PARTS, RINGS, mix, motif, vary } from '../stlnex/remix.ts'
+import { type Part, OUTLINES, PARTS, RINGS, SECTION_LOOKS, mix, motif, vary } from '../stlnex/remix.ts'
 import { picture } from '../stlnex/view.ts'
-import { AMOUNTS, BENDS, Curve, OutlineArt, Pad, RUNS, Ring, RingArt } from './curves.tsx'
+import { AMOUNTS, BENDS, Curve, OutlineArt, Pad, RUNS, Ring, RingArt, SectionArt } from './curves.tsx'
 import { ShapeGraph } from './graph.tsx'
 import { Choice, Dye, Gallery, Icon, Pages, Slider, Tabs, Title, Toggle } from './bits.tsx'
 
@@ -82,15 +82,36 @@ export function RemixStep({ m, set, own }: { m: Model; set: Set_; own: { id: str
 }
 
 export function ShapeStep({ m, set }: { m: Model; set: Set_ }) {
-  const [tab, setTab] = useState<'side' | 'above' | 'turn' | 'rim'>('side'), rim = (x: Partial<Model['rim']>) => set({ rim: { ...m.rim, ...x } }), zig = (x: Partial<Model['zig']>) => set({ zig: { ...m.zig, ...x } })
+  const [tab, setTab] = useState<'side' | 'form' | 'above' | 'turn' | 'rim'>('side'), S = m.section, sec = (x: Partial<Section>) => set({ section: { ...S, ...x } }), rim = (x: Partial<Model['rim']>) => set({ rim: { ...m.rim, ...x } }), zig = (x: Partial<Model['zig']>) => set({ zig: { ...m.zig, ...x } })
   const ring = Object.entries(RINGS).find(([, c]) => c.ring.join() === m.ring.join())?.[0] ?? null
   return <>
-    <Tabs label="Shape" value={tab} onPick={setTab} options={[{ id: 'side', icon: 'shape', label: 'Side' }, { id: 'above', icon: 'above', label: 'Above' }, { id: 'turn', icon: 'turn', label: 'Bend' }, { id: 'rim', icon: 'base', label: 'Edges' }]} />
+    <Tabs label="Shape" value={tab} onPick={setTab} options={[{ id: 'side', icon: 'shape', label: 'Side' }, { id: 'form', icon: 'form', label: 'Form' }, { id: 'above', icon: 'above', label: 'Drawn' }, { id: 'turn', icon: 'turn', label: 'Bend' }, { id: 'rim', icon: 'base', label: 'Edges' }]} />
     {tab === 'side' && <><ShapeGraph shape={baseShape(m)} bed={[256, 256, 256]} onChange={x => set({ ...(x.knots !== undefined ? { knots: x.knots } : {}), ...(x.height ? { height: x.height } : {}) })} />
       <Pages>
         <Slider label="Height" value={m.height} min={30} max={400} unit=" mm" onChange={height => set({ height })} /><Slider label="Width" value={m.width} min={30} max={380} unit=" mm" onChange={width => set({ width })} />
         <div className="choice art tiles sets" role="group" aria-label="Outlines">{Object.entries(OUTLINES).map(([id, pts]) => <button key={id} aria-pressed={!m.knots && m.pts.join() === pts.join()} onClick={() => set({ pts, knots: null })}><OutlineArt pts={pts} /><span>{id}</span></button>)}</div>
       </Pages></>}
+    {tab === 'form' && <Pages key="form" start>
+      <div className="choice art tiles sets" role="group" aria-label="Ready forms">{Object.entries(SECTION_LOOKS).map(([id, x]) => { const s = freshSection(x); return <button key={id} aria-pressed={S.type === s.type && S.n === s.n && S.depth === s.depth && S.pinch === s.pinch && S.n1 === s.n1} onClick={() => sec({ ...s, top: S.top, depth2: S.depth2, pinch2: S.pinch2, skew2: S.skew2, aspect2: S.aspect2 })}><SectionArt s={s} /><span>{id}</span></button> })}</div>
+      <Choice label="Form seen from above" value={S.type} options={(Object.keys(SECTIONS) as SectionType[]).map(id => ({ id, label: SECTIONS[id], art: <SectionArt s={freshSection({ ...S, type: id, depth: id === 'super' ? 0.85 : Math.max(0.3, S.depth) })} /> }))} onPick={type => sec({ type, ...(type === 'super' && S.depth < 0.5 ? { depth: 0.85 } : {}) })} />
+      {S.type !== 'none' && <>
+        <Slider label="How many round" value={S.n} min={1} max={24} onChange={n => sec({ n })} />
+        <Slider label={S.type === 'super' ? 'How much of it' : 'How deep'} value={S.depth} min={0} max={0.85} step={0.01} scale={100} unit="%" onChange={depth => sec({ depth })} />
+        {S.type !== 'super' && <Slider label={S.type === 'blades' ? 'Slot width' : 'Sharp points to round lobes'} value={S.pinch} min={-1} max={1} step={0.05} onChange={pinch => sec({ pinch })} />}
+        {S.type === 'super' && <><Slider label="Roundness" value={S.n1} min={0.3} max={20} step={0.1} onChange={n1 => sec({ n1 })} /><Slider label="Corner one" value={S.n2} min={0.3} max={20} step={0.1} onChange={n2 => sec({ n2 })} /><Slider label="Corner two" value={S.n3} min={0.3} max={20} step={0.1} onChange={n3 => sec({ n3 })} /></>}
+        <Slider label="Pinwheel lean" value={S.skew} min={-0.9} max={0.9} step={0.05} onChange={skew => sec({ skew })} />
+        <Slider label="Squash to an oval" value={S.aspect} min={0.4} max={1} step={0.01} scale={100} unit="%" onChange={aspect => sec({ aspect })} />
+        <Toggle label="Changes towards the rim" on={S.top} onChange={top => sec({ top, ...(top ? { depth2: S.depth2 || 0, pinch2: S.pinch, skew2: S.skew, aspect2: S.aspect } : {}) })} />
+        {S.top && <>
+          <Slider label="Depth at the rim" value={S.depth2} min={0} max={0.85} step={0.01} scale={100} unit="%" onChange={depth2 => sec({ depth2 })} />
+          {S.type !== 'super' && <Slider label="Points or lobes at the rim" value={S.pinch2} min={-1} max={1} step={0.05} onChange={pinch2 => sec({ pinch2 })} />}
+          <Slider label="Lean at the rim" value={S.skew2} min={-0.9} max={0.9} step={0.05} onChange={skew2 => sec({ skew2 })} />
+          <Slider label="Oval at the rim" value={S.aspect2} min={0.4} max={1} step={0.01} scale={100} unit="%" onChange={aspect2 => sec({ aspect2 })} />
+        </>}
+        <Slider label="Twist the form" value={m.twist} min={-720} max={720} step={5} unit="°" onChange={twist => set({ twist })} />
+        {m.twist !== 0 && <Curve label="How the twist runs" value={m.turning} ready={RUNS} onChange={turning => set({ turning })} />}
+      </>}
+    </Pages>}
     {tab === 'above' && <Pages key="above" start>
       <Ring m={m} onChange={ring => set({ ring })} />
       <Slider label="Repeats round" value={m.repeat} min={1} max={24} onChange={repeat => set({ repeat })} />
@@ -102,7 +123,7 @@ export function ShapeStep({ m, set }: { m: Model; set: Set_ }) {
     {tab === 'turn' && <Pages key="turn">
       <Curve label="Bend, seen from the front" value={m.bend.path} min={-0.35} max={0.35} ready={BENDS} onChange={path => set({ bend: { ...m.bend, path } })} />
       <Slider label="Wind the bend round" value={m.bend.turn} min={-3} max={3} step={0.05} unit=" turns" onChange={turn => set({ bend: { ...m.bend, turn } })} />
-      <Slider label="Twist the shape" value={m.twist} min={-360} max={360} step={5} unit="°" onChange={twist => set({ twist })} />
+      <Slider label="Twist the shape" value={m.twist} min={-720} max={720} step={5} unit="°" onChange={twist => set({ twist })} />
       <Slider label="Twist the pattern" value={m.swirl} min={-360} max={360} step={5} unit="°" onChange={swirl => set({ swirl })} />
       {(m.twist !== 0 || m.swirl !== 0) && <Curve label="How the twist runs" value={m.turning} ready={RUNS} onChange={turning => set({ turning })} />}
       <Slider label="Waves in the pattern" value={m.flow.amount} min={0} max={45} unit="°" onChange={amount => set({ flow: { ...m.flow, amount } })} />
@@ -123,8 +144,8 @@ export function ShapeStep({ m, set }: { m: Model; set: Set_ }) {
   </>
 }
 
-const DEFORM_GROUPS: { label: string; items: DeformType[] }[] = [{ label: 'Geometric', items: ['spiral', 'pleats', 'waves', 'rings', 'steps', 'diamonds', 'facets', 'moire'] }, { label: 'Organic', items: ['crumple', 'bubbles', 'scales', 'cells', 'lattice', 'pores', 'dunes'] }]
-const TEXTURE_GROUPS: { label: string; items: TextureType[] }[] = [{ label: 'Surface', items: ['drawn', 'knit', 'herring', 'basket', 'bricks', 'ribs', 'grain', 'topo', 'fishscale'] }, { label: 'Holes and lace', items: ['lace', 'stars', 'diamondholes', 'honeycomb', 'dots'] }]
+const DEFORM_GROUPS: { label: string; items: DeformType[] }[] = [{ label: 'Geometric', items: ['spiral', 'pleats', 'waves', 'rings', 'knots', 'steps', 'chevron', 'diamonds', 'facets', 'braid', 'moire'] }, { label: 'Organic', items: ['crumple', 'drapes', 'swirls', 'ripples', 'bubbles', 'hammer', 'scales', 'cells', 'lattice', 'pores', 'dunes'] }]
+const TEXTURE_GROUPS: { label: string; items: TextureType[] }[] = [{ label: 'Surface', items: ['drawn', 'knit', 'herring', 'basket', 'linen', 'bricks', 'waffle', 'studs', 'triangles', 'zigzag', 'wavy', 'ribs', 'grain', 'crackle', 'topo', 'fishscale'] }, { label: 'Holes and lace', items: ['lace', 'stars', 'diamondholes', 'honeycomb', 'dots'] }]
 
 /** Deforms or textures as layers: pick one, tune it, and say where it goes. */
 export function LayerStep({ what, m, set, say }: { what: 'deform' | 'texture'; m: Model; set: Set_; say: (s: string) => void }) {
@@ -148,9 +169,11 @@ export function LayerStep({ what, m, set, say }: { what: 'deform' | 'texture'; m
       {isD ? <>
         <Slider label="How far" value={D.amount} min={-12} max={16} step={0.5} unit=" mm" onChange={amount => put({ amount })} />
         {!['rings', 'steps'].includes(D.type) && <Slider label="How many round" value={D.count} min={2} max={40} onChange={count => put({ count })} />}
-        {['waves', 'rings', 'diamonds', 'dunes', 'moire', 'steps'].includes(D.type) && <Slider label="How many up" value={D.up} min={1} max={30} onChange={up => put({ up })} />}
-        {['spiral', 'pleats', 'waves', 'diamonds', 'lattice', 'dunes', 'steps'].includes(D.type) && <Slider label="Turn" value={D.turn} min={-2} max={2} step={['dunes', 'steps'].includes(D.type) ? 0.5 : 0.05} onChange={turn => put({ turn })} />}
-        {['facets', 'crumple', 'cells', 'pores', 'dunes'].includes(D.type) && <Slider label="Variation" value={D.seed} min={1} max={99} onChange={seed => put({ seed })} />}
+        {['waves', 'rings', 'diamonds', 'dunes', 'moire', 'steps', 'knots', 'chevron', 'swirls'].includes(D.type) && <Slider label="How many up" value={D.up} min={1} max={30} onChange={up => put({ up })} />}
+        {D.type === 'ripples' && <Slider label="Rings in each ripple" value={D.up} min={1} max={30} onChange={up => put({ up })} />}
+        {['spiral', 'pleats', 'waves', 'diamonds', 'lattice', 'dunes', 'steps', 'knots', 'braid', 'swirls'].includes(D.type) && <Slider label="Turn" value={D.turn} min={-2} max={2} step={['dunes', 'steps'].includes(D.type) ? 0.5 : 0.05} onChange={turn => put({ turn })} />}
+        {D.type === 'chevron' && <Slider label="Point height" value={D.turn} min={-1} max={1} step={0.05} onChange={turn => put({ turn })} />}
+        {['facets', 'crumple', 'cells', 'pores', 'dunes', 'ripples', 'swirls', 'drapes', 'hammer'].includes(D.type) && <Slider label="Variation" value={D.seed} min={1} max={99} onChange={seed => put({ seed })} />}
       </> : <>
         {T.type === 'drawn' && <Pad tile={T.tile} holes={T.holes && m.wall === 'solid'} say={say} onChange={tile => put({ tile })} />}
         <Slider label="Size" value={T.size} min={T.type === 'drawn' ? 8 : 3} max={T.type === 'drawn' ? 120 : 30} step={0.5} unit=" mm" onChange={size => put({ size })} />
@@ -170,16 +193,30 @@ export function LayerStep({ what, m, set, say }: { what: 'deform' | 'texture'; m
   </>
 }
 
+const COUNTED: PaintMode[] = ['bands', 'stripes', 'spiral', 'checks', 'twisted', 'diamonds', 'dither', 'marble', 'zigzag', 'waves', 'dots', 'harlequin']
+const MUCH: PaintMode[] = ['gradient', 'relief', 'tips', 'spiral', 'speckle', 'diamonds', 'dither', 'marble', 'zigzag', 'waves', 'dots']
 export function ColourStep({ m, set }: { m: Model; set: Set_ }) {
-  const P = m.paint, put = (x: Partial<Model['paint']>) => set({ paint: { ...P, ...x } }), slot = (label: string, v: number, f: (i: number) => void, first?: { id: string; label: string }) => <><b className="which-spool">{label}</b><div className="choice spool-pick" role="group" aria-label={label}>{first && <button aria-pressed={v < 0} onClick={() => f(-1)}>{first.label}</button>}{P.colors.map((c, i) => <button key={i} aria-label={`${label}: filament ${i + 1}`} aria-pressed={v === i} style={{ '--c': c } as any} onClick={() => f(i)}><i />{i + 1}</button>)}</div></>
-  return <Pages>
+  const P = m.paint, A = P.accent, acc = (x: Partial<Model['paint']['accent']>) => put({ accent: { ...A, ...x } }), put = (x: Partial<Model['paint']>) => set({ paint: { ...P, ...x } }), slot = (label: string, v: number, f: (i: number) => void, first?: { id: string; label: string }) => <><b className="which-spool">{label}</b><div className="choice spool-pick" role="group" aria-label={label}>{first && <button aria-pressed={v < 0} onClick={() => f(-1)}>{first.label}</button>}{P.colors.map((c, i) => <button key={i} aria-label={`${label}: filament ${i + 1}`} aria-pressed={v === i} style={{ '--c': c } as any} onClick={() => f(i)}><i />{i + 1}</button>)}</div></>
+  const [tab, setTab] = useState<'main' | 'accent'>('main')
+  return <Pages key={tab} start>
     <div className="spools" role="group" aria-label="Filaments">{P.colors.map((c, i) => <Dye key={i} label={`Filament ${i + 1}`} value={c} onChange={x => put({ colors: P.colors.map((y, k) => k === i ? x : y) })}><b>{i + 1}</b></Dye>)}</div>
+    <Tabs label="Pattern" value={tab} onPick={setTab} options={[{ id: 'main', icon: 'colour', label: 'Pattern' }, { id: 'accent', icon: 'layers', label: A.mode === 'solid' ? 'Second pattern' : `Second: ${PAINTS[A.mode]}` }]} />
+    {tab === 'main' && <>
     <Choice label="Paint" value={P.mode} options={(Object.keys(PAINTS) as PaintMode[]).map(id => ({ id, label: PAINTS[id] }))} onPick={mode => put({ mode })} />
     {slot('Main', P.a, a => put({ a }))}
     {P.mode !== 'solid' && slot('Second', P.b, b => put({ b }))}
     {m.wall === 'solid' && slot('Inside', P.inside, inside => put({ inside }), { id: '-1', label: 'As outside' })}
-    {['bands', 'stripes', 'spiral', 'checks'].includes(P.mode) && <Slider label="How many" value={P.count} min={1} max={40} onChange={count => put({ count })} />}
-    {['gradient', 'relief', 'tips', 'spiral', 'speckle'].includes(P.mode) && <Slider label="How much" value={P.amount} min={0} max={1} step={0.05} onChange={amount => put({ amount })} />}
+    {COUNTED.includes(P.mode) && <Slider label="How many" value={P.count} min={1} max={40} onChange={count => put({ count })} />}
+    {MUCH.includes(P.mode) && <Slider label="How much" value={P.amount} min={0} max={1} step={0.05} onChange={amount => put({ amount })} />}
     {P.mode === 'area' && <Area w={P.where} onChange={where => put({ where })} />}
+    </>}
+    {tab === 'accent' && <>
+    <Choice label="Second pattern" value={A.mode} options={ACCENTS.map(id => ({ id, label: id === 'solid' ? 'None' : PAINTS[id] }))} onPick={mode => acc({ mode })} />
+    {A.mode !== 'solid' && <>
+      {slot('In', A.c, c => acc({ c }))}
+      {COUNTED.includes(A.mode) && <Slider label="How many" value={A.count} min={1} max={40} onChange={count => acc({ count })} />}
+      {MUCH.includes(A.mode) && <Slider label="How much" value={A.amount} min={0} max={1} step={0.05} onChange={amount => acc({ amount })} />}
+    </>}
+    </>}
   </Pages>
 }

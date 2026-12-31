@@ -1,8 +1,8 @@
 // Stlnex's drawn settings: a graph from foot to rim, the cross-section seen from above, and a pad to draw a pattern on.
 import { type PointerEvent, useEffect, useRef, useState } from 'react'
 import { clamp } from '../engine/clamp.ts'
-import { curveAt, ringAt, sectionAt } from '../stlnex/mesh.ts'
-import { type Model, TILE } from '../stlnex/model.ts'
+import { curveAt, ringAt, sectionAt, shapeAt } from '../stlnex/mesh.ts'
+import { type Model, type Section, TILE } from '../stlnex/model.ts'
 import { motif } from '../stlnex/remix.ts'
 import { Icon, Slider, Toggle } from './controls.tsx'
 
@@ -45,6 +45,8 @@ export function Ring({ m, onChange }: { m: Model; onChange: (ring: number[]) => 
       onKeyDown={e => { const d = ({ ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 } as Record<string, number>)[e.key]; if (d) { e.preventDefault(); onChange(m.ring.map((o, k) => k === i ? r2(clamp(o + d * 0.03, 0.4, 1.3)) : o)) } }} /> })}
   </svg>
 }
+/** A small cross-section from numbers. */
+export const SectionArt = ({ s }: { s: Section }) => <svg viewBox="0 0 48 48" aria-hidden="true" className="line"><polygon points={Array.from({ length: 180 }, (_, i) => { const a = (i / 90) * Math.PI, r = 21 * shapeAt(s, a); return `${(24 + r * Math.cos(a)).toFixed(1)},${(24 - r * Math.sin(a)).toFixed(1)}` }).join(' ')} /></svg>
 /** A small cross-section, for the ready ones. */
 export const RingArt = ({ ring, repeat }: { ring: number[]; repeat: number }) => <svg viewBox="0 0 48 48" aria-hidden="true" className="line"><polygon points={Array.from({ length: 120 }, (_, i) => { const a = (i / 60) * Math.PI, r = 20 * ringAt(ring, (a * repeat) / (2 * Math.PI)); return `${(24 + r * Math.cos(a)).toFixed(1)},${(24 - r * Math.sin(a)).toFixed(1)}` }).join(' ')} /></svg>
 export const OutlineArt = ({ pts }: { pts: number[] }) => { const side = Array.from({ length: 25 }, (_, i) => [17 * curveAt(pts, i / 24), 44 - (i / 24) * 40]); return <svg viewBox="0 0 48 48" aria-hidden="true" className="line"><polygon points={[...side.map(([x, y]) => `${(24 + x).toFixed(1)},${y.toFixed(1)}`), ...side.reverse().map(([x, y]) => `${(24 - x).toFixed(1)},${y.toFixed(1)}`)].join(' ')} /></svg> }

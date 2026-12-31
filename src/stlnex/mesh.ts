@@ -3,7 +3,7 @@ import { ShapeUtils, Vector2 } from 'three'
 import { presetShape } from '../engine/design.ts'
 import { knotAt, profile } from '../engine/shape.ts'
 import { around as logoLoops, HIGH, LOGO_MAX, LOGO_MIN, WIDE } from '../engine/logo.ts'
-import { type Model, type Texture, type Deform } from './model.ts'
+import { type Model, type PaintMode, type Section, type Texture, type Deform } from './model.ts'
 import { type Field, type Room, cells, deformAt, inset, noise, placeAt, textureAt } from './fields.ts'
 
 const TAU = Math.PI * 2, OVER = Math.tan((55 * Math.PI) / 180), LOGO_DEPTH = 0.6
@@ -35,9 +35,27 @@ export function ringAt(c: number[], x: number) {
   return Math.max(0.3, b + 0.5 * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a))))
 }
 
-/** The cross-section at an angle, as a share of the outline: the drawn one on top of the sides. */
-export function sectionAt(m: Model, a: number) {
-  const s = ringAt(m.ring, (a * m.repeat) / TAU); if (m.sides < 3) return s
+const peaks = new Map<string, number>()
+/** A cross-section from numbers, at an angle and height t: 1 at its widest, never under 0.2. */
+export function shapeAt(S: Section, a: number, t = 0) {
+  if (S.type === 'none') return 1
+  const k = S.top ? t : 0, depth = S.depth + (S.depth2 - S.depth) * k, pinch = S.pinch + (S.pinch2 - S.pinch) * k, skew = S.skew + (S.skew2 - S.skew) * k, aspect = S.aspect + (S.aspect2 - S.aspect) * k
+  const b = a + (skew / S.n) * Math.sin(S.n * a), oval = 1 / Math.hypot(Math.cos(a), Math.sin(a) / aspect) // the lean never turns a repeat back on itself, as |skew| < 1
+  let r = 1
+  if (S.type === 'points') r = 1 - depth * Math.abs(Math.sin((S.n * b) / 2)) ** (4 ** pinch)
+  else if (S.type === 'blades') { const w = 0.06 + 0.17 * (pinch + 1), d = Math.abs(fr((S.n * b) / TAU + 0.5) - 0.5); r = 1 - depth * (1 - sm_(w * 0.35, w, d)) }
+  else {
+    const g = (x: number) => (Math.abs(Math.cos((S.n * x) / 4)) ** S.n2 + Math.abs(Math.sin((S.n * x) / 4)) ** S.n3) ** (-1 / S.n1), key = `${S.n},${S.n1},${S.n2},${S.n3}`
+    let top = peaks.get(key); if (top === undefined) { top = 0; for (let q = 0; q < 720; q++) top = Math.max(top, g((q / 720) * TAU)); if (peaks.size > 200) peaks.clear(); peaks.set(key, top) }
+    r = 1 + (Math.min(1, g(b) / top) - 1) * Math.min(1, depth / 0.85)
+  }
+  return Math.max(0.2, r * oval)
+}
+const sm_ = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
+
+/** The cross-section at an angle and height, as a share of the outline: the drawn one and the one from numbers, on top of the sides. */
+export function sectionAt(m: Model, a: number, t = 0) {
+  const s = ringAt(m.ring, (a * m.repeat) / TAU) * shapeAt(m.section, a, t); if (m.sides < 3) return s
   const seg = TAU / m.sides, x = fr(a / seg) * seg - seg / 2; return s * (1 + (Math.cos(seg / 2) / Math.cos(x) - 1) * (1 - m.soft))
 }
 
@@ -61,10 +79,10 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
   const edge = (a: number) => Math.min(H * 0.6, m.rim.slant * (1 + Math.cos(a)) / 2 + m.rim.wave * (0.5 + 0.5 * Math.sin(Math.round(m.rim.waves) * a)))
   const low = (a: number) => shade ? edge(a) + (zig ? m.zig.depth * (1 - Math.abs(2 * fr((zig * a) / TAU) - 1)) : 0) : 0, high = (a: number) => shade ? H : H - edge(a)
   const heightAt = (i: number, j: number) => { const a = angle(i), z = low(a); return z + ((high(a) - z) * j) / N }
-  const table = (c: number[]) => Float64Array.from({ length: LEVELS + 1 }, (_, q) => curveAt(c, q / LEVELS)), turning = table(m.turning), morph = table(m.morph), plain = m.sides < 3 && m.ring.every(x => x === 1)
+  const table = (c: number[]) => Float64Array.from({ length: LEVELS + 1 }, (_, q) => curveAt(c, q / LEVELS)), turning = table(m.turning), morph = table(m.morph), plain = m.sides < 3 && m.ring.every(x => x === 1) && m.section.type === 'none'
   const cross = (a: number, t: number) => {
     if (plain) return 1
-    return 1 + (sectionAt(m, a - (m.twist * read(turning, t) * Math.PI) / 180) - 1) * read(morph, t)
+    return 1 + (sectionAt(m, a - (m.twist * read(turning, t) * Math.PI) / 180, t) - 1) * read(morph, t)
   }
   // the pattern turns and waves with height
   const off = Float64Array.from({ length: LEVELS + 1 }, (_, q) => (-Math.PI / 180) * (m.swirl * turning[q] + m.flow.amount * Math.sin((TAU * m.flow.count * q) / LEVELS))), turned = off.some(x => x !== 0)
@@ -152,7 +170,7 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
   const pair = (a: number, b: number) => a < b ? a * 2 ** 26 + b : b * 2 ** 26 + a
   /** Cuts the sheet along the line where a field passes 0, exactly: `f` has its value at every point, `exact` anywhere. Gives the parts above and below, and the points made on the cut. */
   const cut = (T: number[], f: ArrayLike<number>, exact: ((i: number, j: number) => number) | null, not?: Uint8Array | null) => {
-    const made = new Map<number, number>(), above: number[] = [], below: number[] = [], line: number[] = []
+    const made = new Map<number, number>(), above: number[] = [], below: number[] = [], line: number[] = [], aboveFrom: number[] = [], belowFrom: number[] = []
     const point = (a: number, b: number) => {
       const key = pair(a, b), had = made.get(key); if (had !== undefined) return had
       if (a > b) [a, b] = [b, a]
@@ -164,13 +182,14 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
     }
     for (let q = 0; q < T.length; q += 3) {
       const up = (f[T[q]] >= 0 ? 1 : 0) + (f[T[q + 1]] >= 0 ? 1 : 0) + (f[T[q + 2]] >= 0 ? 1 : 0)
-      if (up === 3 || !up) { (up ? above : below).push(T[q], T[q + 1], T[q + 2]); continue }
+      if (up === 3 || !up) { (up ? above : below).push(T[q], T[q + 1], T[q + 2]); (up ? aboveFrom : belowFrom).push(q); continue }
       let a = T[q], b = T[q + 1], c = T[q + 2]; const lone = up === 1 // a is the point alone on its side
       if (f[b] >= 0 === lone) [a, b, c] = [b, c, a]; else if (f[c] >= 0 === lone) [a, b, c] = [c, a, b]
       const p = point(a, b), r = point(a, c), one = lone ? above : below, two = lone ? below : above
       one.push(a, p, r); two.push(p, b, c, p, c, r); lone ? line.push(p, r) : line.push(r, p)
+      ;(lone ? aboveFrom : belowFrom).push(q); (lone ? belowFrom : aboveFrom).push(q, q)
     }
-    return { above, below, line, made }
+    return { above, below, line, made, aboveFrom, belowFrom }
   }
 
   /** Wide holes, built up the way they print: over more than a bridge, the wall comes in from both sides, no flatter than any other overhang, so nothing starts in mid-air. A hole that would run into the rim that way gets smaller until it does not. */
@@ -227,11 +246,23 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
   }
 
   // paint: above 0 the main filament, below 0 the second. Stripes come in pairs, so they meet themselves round the piece
-  const c = Math.max(1, P.count), even = 2 * Math.ceil(c / 2), q_ = P.amount, period = Math.max(3, H / 36)
+  const period = Math.max(3, H / 36), twistAt = (t: number) => (m.twist * read(turning, t) * Math.PI) / 180
   const tall = m.deforms.reduce((s, d) => s + (d.blend === 'add' ? Math.max(0, d.amount) : 0), 0), high_ = m.textures.reduce((s, d) => s + (d.blend === 'add' ? d.depth : 0), 0)
-  const paint = (a: number, z: number, d1: number, d2: number): number => {
+  const pattern = (mode: PaintMode, count: number, q_: number) => {
+  const c = Math.max(1, count), even = 2 * Math.ceil(c / 2), rows = Math.max(1, Math.round((even * H) / around)), share = (t: number) => Math.min(1, Math.max(0, (t - 0.5) * (1 + 2 * q_) + 0.5))
+  /** Diamonds round the piece: a whole number of them, so they meet themselves. */
+  const rhomb = (a: number, t: number) => { const X = (even * a) / TAU, Y = t * rows; return [X + Y, X - Y] }
+  return (a: number, z: number, d1: number, d2: number): number => {
     const t = z / H
-    switch (P.mode) {
+    switch (mode) {
+      case 'twisted': return Math.sin((even * (a - twistAt(t))) / 2)
+      case 'diamonds': { const [p, q] = rhomb(a, t), rowT = Math.min(1, Math.max(0, (Math.floor(p) - Math.floor(q)) / (2 * rows))); return Math.max(Math.abs(fr(p) - 0.5), Math.abs(fr(q) - 0.5)) - 0.5 * share(rowT) * 1.02 + 0.004 }
+      case 'dither': { const Y = t * rows, j = Math.floor(Y), X = (even * a) / TAU + (j & 1) / 2, rowT = (j + 0.5) / rows; return Math.hypot(fr(X) - 0.5, fr(Y) - 0.5) - 0.72 * Math.sqrt(share(rowT)) + 0.004 }
+      case 'marble': { const k = 4, x = (a / TAU) * k, y = read(V_, t) / (around / k), n = noise(x, y, k, 31) * 0.7 + noise(2 * x, 2 * y, 2 * k, 32) * 0.3; return Math.abs(Math.sin(Math.PI * (t * c * 0.5 + 1.6 * n))) - 0.08 - 0.3 * q_ }
+      case 'zigzag': { const teeth = 2 * Math.max(2, Math.round((around * c) / H / 2)); return Math.sin(Math.PI * (c * t + (0.2 + 0.8 * q_) * Math.abs(2 * fr((teeth * a) / TAU) - 1))) }
+      case 'waves': { const teeth = Math.max(1, Math.round((around * c) / H / 2)); return Math.sin(Math.PI * (c * t + (0.1 + 0.6 * q_) * Math.sin(teeth * a))) }
+      case 'dots': { const Y = t * rows, j = Math.floor(Y), X = (even * a) / TAU + (j & 1) / 2; return Math.hypot(fr(X) - 0.5, fr(Y) - 0.5) - (0.12 + 0.3 * q_) }
+      case 'harlequin': { const [p, q] = rhomb(a, t); return Math.sin(Math.PI * p) * Math.sin(Math.PI * q) }
       case 'bands': return Math.sin(Math.PI * t * c)
       case 'gradient': { const mid = ((Math.floor(z / period) + 0.5) * period) / H, share = Math.min(1, Math.max(0, (mid - 0.5) * (1 + 2 * q_) + 0.5)); return Math.abs(2 * fr(z / period) - 1) - share * 1.02 + 0.001 } // stripes that grow until they meet
       case 'relief': return q_ * Math.max(0.1, tall) - d1
@@ -244,10 +275,22 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
     }
     return 1
   }
+  }
+  const paint = pattern(P.mode, P.count, P.amount)
   const flat = !['solid', 'rims'].includes(P.mode) && P.a !== P.b, F: number[] = [], own = P.mode === 'relief' || P.mode === 'tips'
   const mix = (A: Float32Array, k: number) => { if (k < V) return A[k]; const i = at[2 * k], j = at[2 * k + 1], i0 = Math.floor(i), j0 = Math.min(N - 1, Math.floor(j)), f = i - i0, g = j - j0, p = j0 * M + ((i0 % M) + M) % M, q = j0 * M + (((i0 + 1) % M) + M) % M; return (A[p] * (1 - f) + A[q] * f) * (1 - g) + (A[p + M] * (1 - f) + A[q + M] * f) * g }
   if (flat) for (let k = 0; k < at.length / 2; k++) F.push(paint(angle(at[2 * k]), heightAt(at[2 * k], at[2 * k + 1]), mix(D1, k), mix(D2, k)))
   const parts = flat ? cut(sheet, F, own ? null : (i, j) => paint(angle(i), heightAt(i, j), 0, 0)) : { above: sheet, below: [] as number[], made: new Map<number, number>() }
+  // a second pattern over the first, cut into both at once so the two never part
+  const ac = P.accent, accent = ac.mode !== 'solid', G: number[] = []; let made2 = new Map<number, number>()
+  let painted: [number[], number][] = [[parts.above, P.a], [parts.below, P.b]]
+  if (accent) {
+    const g = pattern(ac.mode, ac.count, ac.amount), ownG = ac.mode === 'relief' || ac.mode === 'tips'
+    for (let k = 0; k < at.length / 2; k++) G.push(g(angle(at[2 * k]), heightAt(at[2 * k], at[2 * k + 1]), mix(D1, k), mix(D2, k)))
+    const first = parts.above.length, c2 = cut([...parts.above, ...parts.below], G, ownG ? null : (i, j) => g(angle(i), heightAt(i, j), 0, 0))
+    const split = (T: number[], from: number[], main: boolean) => T.filter((_, q) => (from[Math.floor(q / 3)] < first) === main)
+    made2 = c2.made; painted = [[split(c2.above, c2.aboveFrom, true), P.a], [split(c2.above, c2.aboveFrom, false), P.b], [c2.below, ac.c]]
+  }
 
   // from here on, outside points keep their number and inside points follow them
   const inner = X.length / 3, pos = skin ? X : X.concat(Y), tri: number[] = [], slot: number[] = [], within = (s: number) => P.inside >= 0 ? P.inside : s
@@ -259,12 +302,14 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
     const d = (uy * vz - uz * vy) * wx + (uz * vx - ux * vz) * wy + (ux * vy - uy * vx) * wz
     d < 0 ? face(a, c, b, s) : face(a, b, c, s)
   }
-  for (const [T, s] of [[parts.above, P.a], [parts.below, P.b]] as const) for (let q = 0; q < T.length; q += 3) { face(T[q], T[q + 1], T[q + 2], s); if (!skin) face(T[q] + inner, T[q + 2] + inner, T[q + 1] + inner, within(s)) }
+  for (const [T, s] of painted) for (let q = 0; q < T.length; q += 3) { face(T[q], T[q + 1], T[q + 2], s); if (!skin) face(T[q] + inner, T[q + 2] + inner, T[q + 1] + inner, within(s)) }
   /** An edge of the sheet in the pieces that paint cut it into, each with its filament. */
   const along = (a: number, b: number): [number, number, number][] => {
-    if (!flat) return [[a, b, P.a]]
-    const p = parts.made.get(pair(a, b)), s = (k: number) => F[k] >= 0 ? P.a : P.b
-    return p === undefined ? [[a, b, s(a)]] : [[a, p, s(a)], [p, b, s(b)]]
+    const s = (k: number) => !flat || F[k] >= 0 ? P.a : P.b, p = flat ? parts.made.get(pair(a, b)) : undefined
+    const first: [number, number, number][] = p === undefined ? [[a, b, s(a)]] : [[a, p, s(a)], [p, b, s(b)]]
+    if (!accent) return first
+    // and again where the second pattern cut it; each piece takes its colour from an end that was there before
+    return first.flatMap(([x, y, c]) => { const q = made2.get(pair(x, y)), of = (k: number): [number, number, number] => [k === y ? q! : x, k === y ? y : q!, G[k] < 0 ? ac.c : c]; return q === undefined ? [[x, y, G[x] < 0 ? ac.c : c]] : [of(x), of(y)] })
   }
   /** Joins the outside to the inside along edges of the sheet. */
   const close = (list: [number, number, number][]) => { for (const [a, b, s] of list) { const t = P.mode === 'rims' ? P.b : s; face(b, a, a + inner, t); face(b, a + inner, b + inner, t) } }

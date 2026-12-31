@@ -193,3 +193,18 @@ test('a covered trophy is one closed solid with a sealed, pointed space inside a
   assert.ok(shut.volume > open.volume && shut.volume < open.volume * 1.6, `${open.volume} ${shut.volume}`)
   const slanted = build({ ...m, cover: true, rim: { slant: 25, waves: 0, wave: 0 } }, 2); assert.equal(closed(slanted), 0)
 })
+
+test('a plinth is its own closed block with a plate recess and the logo underneath, and saves beside the trophy', async () => {
+  const { plinthMesh, onPlinth } = await import('../src/stlnex/plinth.ts'), { threeMF } = await import('../src/stlnex/files.ts'), { unzipSync, strFromU8 } = await import('fflate')
+  const f = freshModel(), m: Model = { ...f, kind: 'trophy', cover: true, height: 120, width: 60 }
+  assert.equal(plinthMesh(m), null)
+  for (const sides of [0, 4, 6, 8]) {
+    const on = { ...m, plinth: { ...f.plinth, on: true, sides } }, base = plinthMesh(on, 1.5)!, plain = plinthMesh({ ...on, plinth: { ...on.plinth, plate: false } }, 1.5)!
+    assert.equal(closed(base), 0); assert.equal(broken(base, rand, true), ''); assert.ok(base.logo, 'logo under the plinth'); assert.ok(steepest(base) <= 57, `${sides} ${steepest(base)}`)
+    assert.ok(base.volume < plain.volume, 'the plate is sunk in')
+    const piece = build(on, 2), both = onPlinth(on, piece)
+    assert.ok(Math.abs(both.box[2] - piece.box[2] - 40) < 0.01)
+    const model = strFromU8(unzipSync(threeMF(piece, 'x', f.paint.colors, [128, 128], [{ mesh: base, name: 'x plinth' }]))['3D/3dmodel.model'])
+    assert.equal(model.match(/<object /g)!.length, 2); assert.equal(model.match(/<item /g)!.length, 2)
+  }
+})

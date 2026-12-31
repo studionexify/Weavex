@@ -90,6 +90,10 @@ export function deformAt(D: Deform, a: number, v: number, t: number, around: num
     case 'dunes': { const k = Math.max(2, Math.round(D.count / 3)), n = noise((a / TAU) * k, v / (around / k), k, D.seed); return { d: A * (0.5 + 0.5 * Math.sin(TAU * (D.up * t + 0.9 * n) + Math.round(D.turn * 2) * a)), open: SOLID } }
     case 'moire': { const p = TAU * D.up * 0.5 * t; return { d: A * 0.25 * (2 + Math.sin(D.count * a + p) + Math.sin((D.count + 2) * a - p)), open: SOLID } }
     case 'steps': { const x = fr(D.up * t + (Math.round(D.turn * 2) * a) / TAU); return { d: A * (1 - x) * sm(0, 0.12, x), open: SOLID } }
+    case 'panel': { // one flat panel, raised or sunk, centred at turn half-turns round, as wide as one of `count` parts of the way round
+      const da = (Math.abs((((a - D.turn * Math.PI) % TAU) + TAU + Math.PI) % TAU - Math.PI) * around) / TAU, w = (around / Math.max(2, D.count)) * 0.36, h = Math.min(0.45, D.up / 40)
+      return { d: A * sm(w, w - 1.2, da) * sm(h, h - 0.02, Math.abs(t - 0.5)), open: SOLID }
+    }
     case 'ripples': { // rings spreading from scattered drops, adding up where they meet
       const lambda = size / (1 + D.up / 3), j0 = Math.floor(v / size), n = Math.max(3, D.count), su = around / n, i0 = Math.floor(u / su); let s = 0, w = 0
       for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {

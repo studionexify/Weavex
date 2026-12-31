@@ -7,6 +7,7 @@ import { build, surface } from '../stlnex/mesh.ts'
 import { type Part as Change, PARTS, vary } from '../stlnex/remix.ts'
 import { dropDesign, keepSolid, useSolids } from '../library.ts'
 import { stl, threeMF } from '../stlnex/files.ts'
+import { onPlinth, plinthMesh } from '../stlnex/plinth.ts'
 import { BY_LABEL, LOOKS } from '../stlnex/looks.ts'
 import { printed, printedMesh } from '../stlnex/photo.ts'
 import { MeshView } from '../stlnex/view.ts'
@@ -38,11 +39,11 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(m)) } catch { /* private mode: the design still works, it is only not kept */ } }, [m])
   const later = useDeferredValue(m), [still, setStill] = useState(m), fine = still === later // light while something moves, full once it rests
   useEffect(() => { const t = setTimeout(() => setStill(later), 220); return () => clearTimeout(t) }, [later])
-  const mesh = useMemo(() => build(later, (holed(later) ? 1.1 : later.textures.length ? 1.3 : 1.8) * (fine ? 1 : 1.5), fine ? 260_000 : TOUCH ? 50_000 : 110_000), [later, fine])
+  const mesh = useMemo(() => onPlinth(later, build(later, (holed(later) ? 1.1 : later.textures.length ? 1.3 : 1.8) * (fine ? 1 : 1.5), fine ? 260_000 : TOUCH ? 50_000 : 110_000), fine ? 1.2 : 2), [later, fine])
   const shownName = useRef('')
   useEffect(() => {
     // a picture shows more detail than the working area, and a vase-mode skin as the open wall it prints as
-    const make = (whole: boolean) => whole ? printedMesh(later, holed(later) ? 0.6 : 0.8, TOUCH ? 250_000 : 600_000) : printed(later) === later ? mesh : printedMesh(later, 1.8, 260_000)
+    const make = (whole: boolean) => whole ? onPlinth(later, printedMesh(later, holed(later) ? 0.6 : 0.8, TOUCH ? 250_000 : 600_000), 0.8) : printed(later) === later ? mesh : onPlinth(later, printedMesh(later, 1.8, 260_000))
     view.current?.show(mesh, later.paint.colors, make, shownName.current !== later.name); shownName.current = later.name
   }, [mesh, life])
   const say = (s: string) => { setToast(s); setTimeout(() => setToast(t => t === s ? '' : t), 4000) }
@@ -53,7 +54,8 @@ export function Stlnex({ onPart, size }: { onPart: () => void; size: number }) {
     setTimeout(() => {
       try {
         const fine = build(m, holed(m) ? 0.5 : m.textures.length ? 0.6 : 0.8, 1_600_000), name = fileName(m)
-        saveFiles(name, { [`${name}.${kind}`]: kind === 'stl' ? stl(fine, m.name) : threeMF(fine, m.name, m.paint.colors) })
+        const base = plinthMesh(m, 0.8, 400_000), more = base ? [{ mesh: base, name: `${m.name} plinth` }] : []
+        saveFiles(name, kind === 'stl' ? { [`${name}.stl`]: stl(fine, m.name), ...(base ? { [`${name}-plinth.stl`]: stl(base, `${m.name} plinth`) } : {}) } : { [`${name}.3mf`]: threeMF(fine, m.name, m.paint.colors, [128, 128], more) })
         say(`Saved as ${name}.${kind}, ${Math.round(fine.tri.length / 3).toLocaleString()} triangles.`)
       } catch (e) { say(e instanceof Error ? e.message : String(e)) }
       setBusy('')

@@ -11,7 +11,7 @@ export const DEFORMS = {
   none: 'None', spiral: 'Spiral fins', pleats: 'Pleats', waves: 'Waves', rings: 'Rings', diamonds: 'Pyramids', facets: 'Low-poly facets',
   crumple: 'Crumpled', bubbles: 'Bubbles', scales: 'Scales', cells: 'Cells', lattice: 'Twisted lattice', pores: 'Pumice',
   dunes: 'Dunes', moire: 'Interference', steps: 'Terraces',
-  ripples: 'Ripples', swirls: 'Swirls', knots: 'Knots', braid: 'Braid', drapes: 'Drapes', chevron: 'Chevrons', hammer: 'Hammered',
+  panel: 'Flat panel', ripples: 'Ripples', swirls: 'Swirls', knots: 'Knots', braid: 'Braid', drapes: 'Drapes', chevron: 'Chevrons', hammer: 'Hammered',
 } as const
 export type DeformType = keyof typeof DEFORMS
 /** Deforms that can open holes through the wall. */
@@ -79,6 +79,8 @@ export interface Model {
   socket: number
   /** A solid wall closed on top, over a pointed roof inside that prints without supports. */
   cover: boolean
+  /** A block for a trophy to stand on, printed on its own: sides (0 round), mm across (0: sized to the trophy) and high, how much narrower on top, a recess for a name plate, and its filament. */
+  plinth: { on: boolean; sides: number; width: number; height: number; taper: number; plate: boolean; slot: number }
   deforms: Deform[]; textures: Texture[]
   /** Four filament colours, the paint mode, the two colours it uses, how many and how much, a colour for the inside, or -1, and the area for that mode. */
   paint: { colors: string[]; mode: PaintMode; a: number; b: number; count: number; amount: number; inside: number; where: Where
@@ -93,7 +95,7 @@ export const ROUND = Array.from({ length: 12 }, () => 1)
 export const freshModel = (): Model => ({
   v: 1, name: 'Stlnex design', kind: 'vase', wall: 'solid', thick: 2, height: 200, width: 110, pts: [0.8, 0.95, 1, 0.95, 0.85, 0.8, 0.85], knots: null,
   sides: 0, soft: 0.3, ring: ROUND, repeat: 1, morph: [1, 1, 1, 1, 1], section: freshSection(), twist: 0, swirl: 0, turning: [0, 0.25, 0.5, 0.75, 1], flow: { amount: 0, count: 3 }, bend: { path: [0, 0, 0, 0, 0], turn: 0 }, organic: 0,
-  rim: { slant: 0, waves: 0, wave: 0 }, zig: { count: 0, depth: 0 }, socket: 40, cover: false, deforms: [], textures: [],
+  rim: { slant: 0, waves: 0, wave: 0 }, zig: { count: 0, depth: 0 }, socket: 40, cover: false, plinth: { on: false, sides: 4, width: 0, height: 40, taper: 0.06, plate: true, slot: 2 }, deforms: [], textures: [],
   paint: { colors: ['#f2efe9', '#c8201c', '#1c1c1f', '#c9a23c'], mode: 'solid', a: 0, b: 1, count: 6, amount: 0.5, inside: -1, where: { ...freshWhere(), type: 'windows' }, accent: { mode: 'solid', c: 2, count: 8, amount: 0.5 } },
 })
 
@@ -118,6 +120,7 @@ export function fromAny(x: any): Model {
   if (!ACCENTS.includes(m.paint.accent.mode)) m.paint.accent.mode = 'solid'
   if (!(m.section.type in SECTIONS)) m.section.type = 'none'
   const S = m.section, slot = (v: number) => Math.min(3, Math.max(0, Math.round(v)))
+  const B = m.plinth; B.sides = B.sides >= 3 ? within(Math.round(B.sides), 3, 8) : 0; B.width = B.width ? within(B.width, 30, 250) : 0; B.height = within(B.height, 10, 120); B.taper = within(B.taper, 0, 0.4); B.slot = slot(B.slot)
   m.paint.accent.c = slot(m.paint.accent.c); m.paint.a = slot(m.paint.a); m.paint.b = slot(m.paint.b)
   S.n = within(Math.round(S.n), 1, 24); S.n1 = within(S.n1, 0.3, 40); S.n2 = within(S.n2, 0.3, 40); S.n3 = within(S.n3, 0.3, 40)
   for (const k of ['depth', 'depth2'] as const) S[k] = within(S[k], 0, 0.85)

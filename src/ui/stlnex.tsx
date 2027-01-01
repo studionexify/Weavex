@@ -11,6 +11,8 @@ import { onPlinth, plinthMesh } from '../stlnex/plinth.ts'
 import { BY_LABEL, LOOKS } from '../stlnex/looks.ts'
 import { printed, printedMesh } from '../stlnex/photo.ts'
 import { type Display, type Side, MeshView } from '../stlnex/view.ts'
+import type { Mesh } from '../stlnex/mesh.ts'
+import Fine from '../stlnex/worker.ts?worker&inline'
 import { TOUCH } from '../strand.ts'
 import { RenderButton, useRender, useView } from './render.tsx'
 import { ColourStep, LayerStep, RemixStep, ShapeStep, type ShapeTab, SolidThumb, holed } from './solid.tsx'
@@ -50,7 +52,18 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(m)) } catch { /* private mode: the design still works, it is only not kept */ } }, [m])
   const later = useDeferredValue(m), [still, setStill] = useState(m), fine = still === later // light while something moves, full once it rests
   useEffect(() => { const t = setTimeout(() => setStill(later), 220); return () => clearTimeout(t) }, [later])
-  const mesh = useMemo(() => onPlinth(later, build(later, (holed(later) ? 1.1 : later.textures.length ? 1.3 : 1.8) * (fine ? 1 : 1.5), fine ? 260_000 : TOUCH ? 50_000 : 110_000), fine ? 1.2 : 2), [later, fine])
+  // the light model follows every move at once; once the piece rests, a fine one with triangles under a millimetre is made in the worker and takes its place
+  const quick = useMemo(() => onPlinth(later, build(later, (holed(later) ? 1.1 : later.textures.length ? 1.3 : 1.8) * (fine ? 1 : 1.5), fine ? 260_000 : TOUCH ? 50_000 : 110_000), fine ? 1.2 : 2), [later, fine])
+  const worker = useRef<Worker | null>(null), asked = useRef(0), [detail, setDetail] = useState<{ of: Model; mesh: Mesh } | null>(null)
+  useEffect(() => { let w: Worker; try { w = worker.current = new Fine() } catch { return /* no workers: the light model stays */ } return () => w.terminate() }, [])
+  const stillRef = useRef(still); stillRef.current = still
+  useEffect(() => {
+    const w = worker.current; if (!w || !fine) return
+    const id = ++asked.current, of = still
+    w.onmessage = (e: MessageEvent<{ id: number; mesh?: Mesh }>) => { if (e.data.id === asked.current && e.data.mesh && stillRef.current === of) setDetail({ of, mesh: e.data.mesh }) }
+    w.postMessage({ id, model: of, cell: TOUCH ? 0.9 : 0.7, most: TOUCH ? 350_000 : 1_000_000 })
+  }, [still, fine])
+  const mesh = detail && detail.of === later ? detail.mesh : quick
   const shownName = useRef('')
   useEffect(() => {
     // a picture shows more detail than the working area, and a vase-mode skin as the open wall it prints as

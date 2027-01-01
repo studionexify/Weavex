@@ -5,16 +5,11 @@ import { Studio } from '../studio.ts'
 import type { Mesh } from './mesh.ts'
 import { corners } from './photo.ts'
 
-/** Flat triangles coloured by their filament, for a view or a thumbnail. */
+/** Triangles coloured by their filament, for a view or a thumbnail, shaded smooth across the surface and sharp only at real edges (over about 50 degrees), so no facets show. */
 export function geometry(m: Mesh, colors: string[]) {
-  const n = m.tri.length, p = new Float32Array(n * 3), c = new Float32Array(n * 3), cs = colors.map(x => new THREE.Color(x))
-  for (let q = 0; q < n; q++) {
-    const v = m.tri[q], col = cs[m.slot[Math.floor(q / 3)]] ?? cs[0]
-    p[3 * q] = m.pos[3 * v]; p[3 * q + 1] = m.pos[3 * v + 1]; p[3 * q + 2] = m.pos[3 * v + 2]
-    c[3 * q] = col.r; c[3 * q + 1] = col.g; c[3 * q + 2] = col.b
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals()
-  if (m.flipped) { g.rotateX(Math.PI); g.translate(0, 0, m.box[2]) }
+  const { place, normal } = corners(m, true), n = m.tri.length, c = new Float32Array(n * 3), cs = colors.map(x => new THREE.Color(x))
+  for (let q = 0; q < n; q++) { const col = cs[m.slot[Math.floor(q / 3)]] ?? cs[0]; c[3 * q] = col.r; c[3 * q + 1] = col.g; c[3 * q + 2] = col.b }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(place, 3)); g.setAttribute('normal', new THREE.BufferAttribute(normal, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3))
   return g
 }
 

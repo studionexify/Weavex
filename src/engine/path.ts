@@ -233,7 +233,8 @@ export const makePath = (d: Design): Toolpath => join(d, [makePart(d)])
  *  With skip above 1 it is a quick preview, never to be printed: groups of layers are left out, and the others spread over their place. */
 export function makePart(d: Design, share = 0, shares = 1, skip = 1): Part {
   if (d.shape.solid) return solidPart(d, share, shares)
-  if (d.trial) return tilted(d, makeTrial(d, share, shares, skip))
+  // one-line walls use the engine proven on the test prints of January 2027; walls with loops inside keep this one, as no print has proven that one's level rings and scarfs yet
+  if (d.trial || d.print.loops < 2) return tilted(d, makeTrial(d, share, shares, skip))
   const { shape: S, print: P } = d, T = steadied(d), drawing = d.pattern.image && { ...d.pattern, image: mended(d.pattern, (Math.PI * S.width) / Math.max(1, Math.round(d.pattern.size / 4)), S.height) }, pattern = drawing || d.pattern
   const printer = PRINTERS[P.printer], lh = P.lh, lw = P.lw
   const layers = plan(d, skip > 1), { L, H, top, mid } = layers, plump = (h: number) => beadArea(lw, h) / beadArea(lw, lh)

@@ -1,5 +1,5 @@
-// The wall engine that is being proven on test prints: one connected line for each layer, with every stop hidden on the loop inside. Only designs marked `trial` use it.
-// shortcut: a second copy of makePart, until a test print comes out the best. Then it takes the place of the one in path.ts, and this file goes.
+// The wall engine proven on the test prints of January 2027: one line from floor to rim, a foot under the stitches, long stitches stacked straight, joins hidden in scarfs and stitches. Every one-line wall and every test print uses it.
+// shortcut: walls with loops inside still use makePart in path.ts, as their level rings and scarfs here were never printed; once a print proves them, this takes its place and path.ts loses its copy.
 import { type Design, clamp, hash, lerp, smooth, takesTurns } from './design.ts'
 import { outlines, placeAround, plain } from './shape.ts'
 import { plan } from './support.ts'
@@ -412,24 +412,34 @@ export function makeTrial(d: Design, share = 0, shares = 1, skip = 1): Part {
         const share = push && crowded ? (slimmer[Math.round(push * most * 20)] ??= slimBy(shape, push * most)) : 1
         let path = shape === unit ? whole : straight ? bare : follow(shape)
         // Where a long strand only touches the wall at a point, the nozzle pulls it off again as it turns. So it runs along the wall for a bit, pressed into the loop inside.
-        if (long && !straight && far > FREE) { const e = Math.min(0.2, 0.7 / pitch), y0 = inside ? (-0.2 * lw) / far : 0; path = [[0, y0], [e, y0], ...path.slice(1).map(([x, y]): [number, number] => [e + (1 - 2 * e) * x, y]), [1 - e, y0]] }
-        return { path, straight, far, most, push, share, seen, deep, both, merged, rests: bearing < reachOut }
+        if (long && !straight && far > FREE / 2) { const e = Math.min(0.2, 0.7 / pitch) * Math.min(1, (2 * far) / FREE - 1), /* eased in as the stitch grows, or the loop would step sideways off the one below */ y0 = inside ? (-0.2 * lw) / far : 0; path = [[0, y0], [e, y0], ...path.slice(1).map(([x, y]): [number, number] => [e + (1 - 2 * e) * x, y]), [1 - e, y0]] }
+        const tip = Math.max(0, ...path.map(([, y]) => y)) // how far the stitch's own shape leaves the wall: nothing for a plain one
+        return { path, straight, far, reach: push * reachOut, flat: tip < 0.05, most, push, share, seen, deep, both, merged, rests: bearing < reachOut }
       }
       const known = new Map<number, ReturnType<typeof stitchAt>>(), stitch = (c: number) => { let s = known.get(c); if (!s) known.set(c, s = stitchAt(c)); return s }
       // With no loop inside, the wall would stand open behind the stitches. So where a patch of them starts, the line first goes along the wall to the end of the patch and back, in two narrower lines, and then stitches onto that.
-      const half = Math.max(lw / 2, 0.9 * P.tip), foot = 2 * half - 0.15 * lw, covers = (c: number) => { if (!spiral || skip > 1 || c >= steps) return false; const s = stitch(c); return !s.straight && s.far > 0.6 * lw }
+      // The test prints proved a foot under every stitch, all of which grew to reach at least 1 mm. A stitch that never reaches as far as the foot is wide would only be pushed out over nothing: it closes the wall by itself.
+      const half = Math.max(lw / 2, 0.9 * P.tip), foot = 2 * half - 0.15 * lw, covers = (c: number) => { if (!spiral || skip > 1 || c >= steps) return false; const s = stitch(c); return !s.straight && !s.flat && s.far > 0.6 * lw && s.reach > foot }
       const along = (from: number, to: number, off: number) => {
-        for (let i = 0, n = Math.max(1, Math.ceil((Math.abs(to - from) * pitch) / stride)); i <= n; i++) {
-          const x = lerp(from, to, i / n), q = clamp(x / steps, 0, 1), raw = place0(x), s = comb(raw, time(x)), [px, py] = at(s, off, 0), [h, more] = level(s, raw, q)
+        // points as far apart along the wall as anywhere else, also where a raised form makes it bulge out
+        const xy = (x: number) => at(comb(place0(x), time(x)), off, 0), m = 2 * Math.max(1, Math.ceil((Math.abs(to - from) * pitch) / stride)), xs = [from]
+        let [ax, ay] = xy(from), run = 0
+        const walk = (x: number, last: boolean) => { const [bx, by] = xy(x); run += Math.hypot(bx - ax, by - ay); ax = bx; ay = by; if (run >= stride * 0.999 || last) { xs.push(x); run = 0 } }
+        for (let i = 1; i <= m; i++) {
+          const x0 = lerp(from, to, (i - 1) / m), x1 = lerp(from, to, i / m), [bx, by] = xy(x1), fine = Math.ceil(Math.hypot(bx - ax, by - ay) / (stride / 2)) // finer only where the wall bulges
+          for (let f = 1; f <= fine; f++) walk(lerp(x0, x1, f / fine), i === m && f === fine)
+        }
+        for (const x of xs) {
+          const q = clamp(x / steps, 0, 1), raw = place0(x), s = comb(raw, time(x)), [px, py] = at(s, off, 0), [h, more] = level(s, raw, q)
           p.scale = lap * plump(lerp(j ? z0 - (top[j - 2] ?? 0) : high, high, q)); seenAt.set(p.n, at(s, 0, 0)); // the two melt into one wall, and are drawn as one line
           p.add(px, py, base0 + high * q + h, placeAround(k, s, loops.length), V, slot, 0, Math.max(0.03, (more * half) / lw))
         }
       }
       let covered = 0
       stitching: for (let c = 0; c < (spiral ? steps : N * last + 1); c++) {
-        const { path, most: sole, push, share, seen, deep, both, merged, rests } = stitch(c)
+        const { path, most: sole, push, share, seen, deep, both, merged, far } = stitch(c)
         if (c >= covered && covers(c)) { covered = c + 1; while (covers(covered)) covered++; along(c, covered + (0.3 * lw) / pitch, (half - lw) / 2); along(covered, c, (3 * half - lw) / 2) }
-        const step = c < covered ? foot : 0, most = step ? Math.max((long || rests ? 0.4 : 0.7) * sole, sole - step / push) : sole // where little lies below, the foot counts as part of the reach
+        const step = c < covered ? foot * Math.min(1, 0.35 + (0.65 * (far - 0.6 * lw)) / (3 * hold)) : 0, most = step ? Math.max(0.4 * sole, sole - step / push) : sole // the foot counts as part of the reach; a stitch that keeps more of its own on top of it steps out over nothing where the foot begins
         for (const [x, y] of path) {
           const q = (c + x) / (spiral ? steps : N), raw = place0(c + x), s = comb(raw, time(c + x)), w = second && !both && !merged ? push : push * y
           rise = spiral ? q : 1

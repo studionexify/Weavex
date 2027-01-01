@@ -151,7 +151,7 @@ import type { Tilt } from './tilt.ts'
 export interface Glass { on: boolean; width: number; height: number; foot: number; sides: number; gap: number; loops: number; slot: number }
 export interface Design {
   v: 1; name: string; section: Section; shape: Shape; stitch: Stitch; pattern: Pattern; color: Color; bands: Band[]; print: Print; glass: Glass; candle: Candle | null; lamp: Lamp | null
-  /** A test print, made by the engine in trial.ts. */
+  /** A test print: made by the engine in trial.ts also with loops inside. */
   trial?: true
   /** Non-planar layers on a test print, made in tilt.ts. */
   tilt?: Tilt

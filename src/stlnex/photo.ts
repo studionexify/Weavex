@@ -8,7 +8,7 @@ export const printed = (m: Model): Model => m.wall === 'skin' && m.kind !== 'sha
 export const printedMesh = (m: Model, cell: number, most: number) => build(printed(m), cell, most)
 
 /** Every corner on its own, with a normal that is smooth over gentle bends and sharp at edges over about 50 degrees. Standing the way it is used: a lamp shade is turned back over. */
-export function corners(m: Mesh) {
+export function corners(m: Mesh, exact = false) {
   const { pos, tri } = m, n = tri.length, F = n / 3, V = pos.length / 3, face = new Float32Array(n), unit = new Float32Array(n)
   const from = new Uint32Array(V + 1), at = new Uint32Array(n), up = m.flipped ? -1 : 1, lift = m.flipped ? m.box[2] : 0
   for (let f = 0; f < F; f++) {
@@ -19,12 +19,12 @@ export function corners(m: Mesh) {
   for (let q = 0; q < n; q++) from[tri[q] + 1]++
   for (let v = 0; v < V; v++) from[v + 1] += from[v]
   const next = from.slice(); for (let q = 0; q < n; q++) at[next[tri[q]]++] = (q / 3) | 0
-  const place = new Float32Array(n * 3), normal = new Int8Array(n * 3), tone = new Uint8Array(n); let reach = 0
+  const place = new Float32Array(n * 3), normal = exact ? new Float32Array(n * 3) : new Int8Array(n * 3), k = exact ? 1 : 127, tone = new Uint8Array(n); let reach = 0
   for (let q = 0; q < n; q++) {
     const v = tri[q], f = 3 * ((q / 3) | 0); let x = 0, y = 0, z = 0
     for (let k = from[v]; k < from[v + 1]; k++) { const g = 3 * at[k]; if (unit[f] * unit[g] + unit[f + 1] * unit[g + 1] + unit[f + 2] * unit[g + 2] > 0.64) { x += face[g]; y += face[g + 1]; z += face[g + 2] } }
     const l = Math.hypot(x, y, z) || 1
-    normal[3 * q] = Math.round((127 * x) / l); normal[3 * q + 1] = Math.round((127 * up * y) / l); normal[3 * q + 2] = Math.round((127 * up * z) / l)
+    if (exact) { normal[3 * q] = x / l; normal[3 * q + 1] = (up * y) / l; normal[3 * q + 2] = (up * z) / l } else { normal[3 * q] = Math.round((k * x) / l); normal[3 * q + 1] = Math.round((k * up * y) / l); normal[3 * q + 2] = Math.round((k * up * z) / l) }
     place[3 * q] = pos[3 * v]; place[3 * q + 1] = up * pos[3 * v + 1]; place[3 * q + 2] = lift + up * pos[3 * v + 2]; tone[q] = m.slot[(q / 3) | 0]
     reach = Math.max(reach, Math.hypot(pos[3 * v], pos[3 * v + 1]))
   }

@@ -330,3 +330,14 @@ body{background:var(--wall)}
 .sides{grid-template-columns:repeat(5,1fr)}
 @media(min-width:761px){.app.open.right :is(.viewbar,.legend){right:calc(var(--panel)*var(--k))}.app:not(.solid) .viewbar{padding-right:56px}}
 @media(max-width:760px){.viewbar .seg:first-child{display:none}.viewbar{justify-content:flex-start;left:10px}.app:not(.solid) .viewbar{top:calc(var(--bar)*var(--k) + 44px)}}
+/* Panels read apart from the studio-white working area: tool panels in light graphite with a clear edge, the top bar darker still, and controls in white on them */
+:root{--chrome:light-dark(#e9ecf0,#1a1d22);--chrome-head:light-dark(#dde1e7,#15181c);--line:light-dark(#d3d8df,#343941);--press:light-dark(#dde1e7,#2a2e35)}
+header{background:var(--chrome-head);border-bottom:1px solid var(--line)}
+footer,aside,.walk{background:var(--chrome)}
+footer{border-right:1px solid var(--line);box-shadow:2px 0 8px #1c1f2412}
+aside{border-left:1px solid var(--line);box-shadow:-2px 0 8px #1c1f2412}
+.app:not(.right) aside{box-shadow:2px 0 8px #1c1f2412}
+.head{background:var(--chrome-head)}
+aside :is(.choice button,.soft,button.group,.pick select,.word input,.sections button,.walk button,.gallery button){background:var(--card)}
+aside .sections [aria-pressed=true]{background:var(--hot)}
+.tree footer .node>button[aria-pressed=true]{background:var(--card);box-shadow:inset 3px 0 0 var(--plum),0 1px 3px #1c1f2418}

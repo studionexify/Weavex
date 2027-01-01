@@ -27,7 +27,7 @@ const material = () => new THREE.MeshStandardMaterial({ vertexColors: true, roug
 
 /** How the working view shows the piece: its paint, one clay colour, how steeply each face looks down, cut in half, or its triangles. */
 export type Display = 'colour' | 'clay' | 'slope' | 'section' | 'wire'
-export type Side = 'home' | 'front' | 'side' | 'top'
+export type Side = 'home' | 'front' | 'side' | 'top' | 'under'
 const CLAY = new THREE.Color('#c9ccd1'), FINE = new THREE.Color('#c6cad0'), NEAR = new THREE.Color('#e8b04a'), OVER = new THREE.Color('#d2452f')
 
 /** Each triangle coloured by how far it leans out over the layer below, as it stands on the printer (a shade shown hanging prints the other way up): grey up to 45°, amber to 55°, red past 55°. Flat undersides stand on the bed or the plinth and stay grey. */
@@ -50,17 +50,17 @@ export class MeshView extends Stage {
   /** The inside of a cut, seen through the open half, and the triangles' edges. */
   private inside = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x2757d6, side: THREE.BackSide }))
   private edges = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x1c1f24, wireframe: true, transparent: true, opacity: 0.18 }))
-  private cut = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); private mode: Display = 'colour'; private last: { m: Mesh; colors: string[] } | null = null
+  private ring: THREE.Object3D; private cut = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); private mode: Display = 'colour'; private last: { m: Mesh; colors: string[] } | null = null
   private plate = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 4, 96).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xeceef1, roughness: 0.9 }))
   private uniforms = { size: { value: new THREE.Vector2(LINE, LAYER) }, extra: { value: 0 }, colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) } }
   /** The piece for the studio, made when it is first asked for. */
   private make = (_whole: boolean): Mesh | null => null; private photos: { draft?: THREE.BufferGeometry; whole?: THREE.BufferGeometry } = {}
   constructor(host: HTMLElement) {
     super(host, 2, Math.PI)
-    lit(this.scene); this.scene.add(this.shown, this.plate, this.inside, this.edges); this.begin()
+    lit(this.scene); this.scene.add(this.shown, this.plate, this.inside, this.edges); this.ring = this.outline(this.plate, 2); this.begin()
     this.gl.localClippingEnabled = true; this.inside.visible = this.edges.visible = false
   }
-  protected tick() { if (this.dirty) { this.dirty = false; this.gl.render(this.scene, this.cam) } }
+  protected tick() { if (this.dirty) { this.dirty = false; this.seeThrough(this.plate, this.ring, 0); this.gl.render(this.scene, this.cam) } }
   protected makeStudio() { return new Studio(this.gl, this.uniforms, [], true) }
   protected stage(whole = false) {
     if (!this.frameShape || !this.size) return
@@ -102,7 +102,7 @@ export class MeshView extends Stage {
   look(side: Side) {
     const s = this.size, z = this.height / 2, far = s * 3.3; this.goal = null; this.orbit.target.set(0, 0, z)
     if (side === 'home') return this.home()
-    this.cam.position.set(side === 'side' ? far : 0, side === 'front' ? -far : side === 'top' ? -0.001 : 0, side === 'top' ? z + far : z); this.orbit.update(); this.dirty = true
+    this.cam.position.set(side === 'side' ? far : 0, side === 'front' ? -far : side === 'top' || side === 'under' ? -0.001 : 0, side === 'top' ? z + far : side === 'under' ? z - far : z); this.orbit.update(); this.dirty = true
   }
   dispose() { this.forget(); this.shown.geometry.dispose(); this.plate.geometry.dispose(); super.dispose() }
 }

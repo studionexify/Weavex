@@ -19,8 +19,9 @@ import { Gallery, Icon, type IconName, Pages, Tabs, Title, useKeys } from './bit
 type Step = 'design' | 'shape' | 'deform' | 'texture' | 'colour' | 'plinth' | 'remix' | 'save'
 /** The model tree, top to bottom: where the piece comes from, what builds it, and what is done with it. */
 const STEPS: [Step, string, IconName][] = [['design', 'Library', 'design'], ['shape', 'Shape', 'shape'], ['deform', 'Deform', 'form'], ['texture', 'Texture', 'pattern'], ['colour', 'Colour', 'colour'], ['plinth', 'Plinth', 'base'], ['remix', 'Variations', 'shuffle'], ['save', 'Export', 'save']]
-const DISPLAYS: [Display, string, IconName][] = [['colour', 'Colour', 'colour'], ['clay', 'Clay', 'shape'], ['slope', 'Overhang check', 'limit'], ['section', 'Section', 'cut'], ['wire', 'Wireframe', 'grid']]
-const SIDES: [Side, string][] = [['home', '3D'], ['front', 'Front'], ['side', 'Side'], ['top', 'Top']]
+/** Display and view keys, the same in Gcodnex: 1 to 5 look from a side, 6 to 0 change how the piece is shown. */
+const DISPLAYS: [Display, string, IconName, string][] = [['colour', 'Colour', 'colour', '6'], ['clay', 'Clay', 'shape', '7'], ['slope', 'Overhang check', 'limit', '8'], ['section', 'Section', 'cut', '9'], ['wire', 'Wireframe', 'grid', '0']]
+const SIDES: [Side, string][] = [['home', '3D'], ['front', 'Front'], ['side', 'Side'], ['top', 'Top'], ['under', 'Under']]
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 const Item = ({ icon, keys, children, ...rest }: { icon: IconName; keys?: string; children: ReactNode; disabled?: boolean; onClick: () => void }) => <button role="menuitem" {...rest}><Icon name={icon} /><span>{children}</span>{keys && <kbd>{keys}</kbd>}</button>
 const KEY = 'stlnex.model', KEPT_IN = { looking: 'Loading…', account: 'Kept in your account', browser: 'Kept in this browser only' }
@@ -42,7 +43,7 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
     if (render.busy || (e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox]),textarea,select')) return
     const k = e.key.toLowerCase(), n = Number(e.key), mod = e.ctrlKey || e.metaKey
     const f = mod ? ({ z: e.shiftKey ? redo : undo, y: redo, s: keep, e: () => go('save') } as Record<string, () => void>)[k]
-      : e.altKey || e.shiftKey ? undefined : n >= 1 && n <= 4 ? () => view.current?.look(SIDES[n - 1][0]) : n >= 5 && n <= 9 ? () => setShown(DISPLAYS[n - 5][0])
+      : e.altKey || e.shiftKey ? undefined : n >= 1 && n <= 5 ? () => view.current?.look(SIDES[n - 1][0]) : DISPLAYS.some(x => x[3] === e.key) ? () => setShown(DISPLAYS.find(x => x[3] === e.key)![0])
       : ({ h: hideAt, d: () => go('deform', { adding: true }), t: () => go('texture', { adding: true }), r: roll, escape: () => menu ? setMenu('') : setStep(null) } as Record<string, () => void>)[k]
     if (f) { e.preventDefault(); f() }
   })
@@ -85,7 +86,7 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
   /** Opens a part of the model in the properties panel; pressing the open one again closes it. */
   const go = (id: Step, x: Omit<typeof sub, 'n'> = {}) => { setMenu(''); const same = id === step && x.tab === sub.tab && x.at === sub.at && !x.adding; setStep(same ? null : id); setSub({ ...x, n: sub.n + 1 }) }
   const pick = (f: () => void) => () => { setMenu(''); f() }
-  useEffect(() => { view.current?.display(shown) }, [shown, life])
+  useEffect(() => { view.current?.display(photo ? 'colour' : shown) }, [shown, life, photo])
   const layer = (what: 'deform' | 'texture') => {
     const list = what === 'deform' ? m.deforms : m.textures, key = what === 'deform' ? 'deforms' : 'textures'
     return <>{list.map((l, k) => <div key={k} className={`sub ${l.off ? 'off' : ''}`} role="treeitem" aria-selected={step === what && sub.at === k && !sub.adding}>
@@ -121,7 +122,7 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
             <Item icon="plus" keys="D" onClick={pick(() => go('deform', { adding: true }))}>Add a deform</Item><Item icon="plus" keys="T" onClick={pick(() => go('texture', { adding: true }))}>Add a texture</Item><Item icon="hide" keys="H" disabled={!(step === 'deform' || step === 'texture')} onClick={pick(hideAt)}>Hide or show this layer</Item><hr />
             <Item icon="dice" keys="R" disabled={!(step && step in PARTS)} onClick={pick(roll)}>{step && step in PARTS ? `Surprise me: ${tab![1].toLowerCase()}` : 'Surprise me'}</Item><Item icon="shuffle" onClick={pick(() => go('remix'))}>Variations</Item></>}
           {w === 'View' && <><div className="sides">{SIDES.map(([v, label], i) => <button key={v} role="menuitem" title={`${label} (${i + 1})`} onClick={pick(() => view.current?.look(v))}>{label}</button>)}</div>
-            {DISPLAYS.map(([d, label, icon], i) => <Item key={d} icon={icon} keys={String(i + 5)} onClick={pick(() => setShown(d))}>{label}{shown === d ? ' ✓' : ''}</Item>)}<hr />
+            {DISPLAYS.map(([d, label, icon, key]) => <Item key={d} icon={icon} keys={key} onClick={pick(() => setShown(d))}>{label}{shown === d ? ' ✓' : ''}</Item>)}<hr />
             <Item icon={step ? 'close' : 'tune'} onClick={pick(() => setStep(step ? null : 'shape'))}>{step ? 'Hide properties' : 'Show properties'}</Item>
             <div className="scale" role="group" aria-label="Interface size"><span>Interface size</span>
               <button aria-label="Smaller interface" disabled={size === sizes[0]} onClick={() => setSize(sizes[sizes.indexOf(size) - 1])}>−</button><button aria-label="Normal size" onClick={() => setSize(1)}>{Math.round(size * 100)}%</button><button aria-label="Larger interface" disabled={size === sizes[sizes.length - 1]} onClick={() => setSize(sizes[sizes.indexOf(size) + 1])}>+</button></div></>}
@@ -139,7 +140,7 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
 
     {!photo && <div className="viewbar" role="toolbar" aria-label="View">
       <div className="seg" role="group" aria-label="Look from">{SIDES.map(([v, label], i) => <button key={v} title={`${label} view (${i + 1})`} onClick={() => view.current?.look(v)}>{v === 'home' ? <Icon name="cube" /> : null}{label}</button>)}</div>
-      <div className="seg" role="group" aria-label="Show as">{DISPLAYS.map(([d, label, icon]) => <button key={d} aria-pressed={shown === d} aria-label={label} title={`${label} (${DISPLAYS.findIndex(x => x[0] === d) + 5})`} onClick={() => setShown(d)}><Icon name={icon} /><span>{label === 'Overhang check' ? 'Overhang' : label}</span></button>)}</div>
+      <div className="seg" role="group" aria-label="Show as">{DISPLAYS.map(([d, label, icon]) => <button key={d} aria-pressed={shown === d} aria-label={label} title={`${label} (${DISPLAYS.find(x => x[0] === d)![3]})`} onClick={() => setShown(d)}><Icon name={icon} /><span>{label === 'Overhang check' ? 'Overhang' : label}</span></button>)}</div>
     </div>}
     {!photo && shown === 'slope' && <p className="legend"><i className="ok" />Up to 45°<i className="near" />45–55°<i className="over" />Needs support</p>}
 

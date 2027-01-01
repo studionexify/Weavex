@@ -29,6 +29,9 @@ import { extremePiece, testPiece, tiltPiece } from './engine/testpiece.ts'
 import { Viewer } from './viewer.ts'
 import './style.css'
 
+/** The view keys match Stlnex: 1 to 5 look from a side, 6, 7 and 9 change how the path is shown. */
+const VIEWS = [['home', '3D', '1'], ['side', 'Front', '2'], ['right', 'Side', '3'], ['top', 'Top', '4'], ['under', 'Under', '5']] as const
+const SHOWS = [['colour', 'Colour', 'colour', '6'], ['clay', 'Clay', 'shape', '7'], ['section', 'Section', 'cut', '9']] as const
 const STEPS = [
   ['design', 'Design'], ['shape', 'Shape'], ['stitch', 'Stitch'], ['pattern', 'Pattern'],
   ['colour', 'Colour'], ['layers', 'Layers'], ['print', 'Print'],
@@ -102,7 +105,7 @@ function App({ onPart }: { onPart: () => void }) {
   const d = useDesign(), { path, error, gcode, version, settled } = useEngine(d), [packing, setPacking] = useState('')
   const [step, setStep] = useState<Step | null>('design'), [brush, setBrush] = useState<Brush>({ on: false, tool: 1, size: 10 })
   const [band, setBand] = useState<number | null>(null), [upto, setUpto] = useState(1), [playing, setPlaying] = useState(false), [working, setBusy] = useState(false)
-  const [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState<'File' | 'Edit' | 'View' | ''>(''), [wanted, setSize] = useState(startSize), [sizes, setSizes] = useState(sizesHere), size = Math.min(wanted, sizes[sizes.length - 1])
+  const [look, setLook] = useState<'colour' | 'clay' | 'section'>('colour'), [toast, say] = useState(''), [resets, setResets] = useState(0), [menu, setMenu] = useState<'File' | 'Edit' | 'View' | ''>(''), [wanted, setSize] = useState(startSize), [sizes, setSizes] = useState(sizesHere), size = Math.min(wanted, sizes[sizes.length - 1])
   const { host, view, life, fail } = useView(x => new Viewer(x))
   const render = useRender({ view, life, design: d, piece: () => { const now = current(); return { name: now.name, file: fileName(now) } }, material: d.print.material, say }), photo = render.on, setPhoto = render.setOn, busy = working || render.busy
   const [printTab, setPrintTab] = useState<PrintTab>('save')
@@ -265,11 +268,12 @@ function App({ onPart }: { onPart: () => void }) {
     setBrush({ ...brush, on: false }); setBand(null); setPart(0); setResets(resets + 1); say(`${tab![1]} is reset. Undo brings your settings back.`)
   }
   const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(inFilaments(surprise(n, current()))); setBand(null); setUpto(1) }
+  useEffect(() => { view.current?.display(photo ? 'colour' : look) }, [look, life, photo])
   useKeys(e => {
     if (photo && busy) return // the picture being saved must not change
     if ((e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox])')) return
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
-    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (mod && k === 's') { e.preventDefault(); shelve() } else if (mod && k === 'o') { e.preventDefault(); file.current!.click() } else if (k === 'escape') { if (menu) setMenu(''); else setStep(null) } else if (!mod && !e.altKey && !e.shiftKey && ['1', '2', '3', '4'].includes(k)) { e.preventDefault(); view.current?.view((['home', 'side', 'top', 'under'] as const)[Number(k) - 1]) }
+    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (mod && k === 's') { e.preventDefault(); shelve() } else if (mod && k === 'o') { e.preventDefault(); file.current!.click() } else if (k === 'escape') { if (menu) setMenu(''); else setStep(null) } else if (!mod && !e.altKey && !e.shiftKey && VIEWS.some(x => x[2] === k)) { e.preventDefault(); view.current?.view(VIEWS.find(x => x[2] === k)![0]) } else if (!mod && !e.altKey && !e.shiftKey && SHOWS.some(x => x[3] === k)) { e.preventDefault(); setLook(SHOWS.find(x => x[3] === k)![0]) }
   })
   const fresh = () => { commit(inFilaments({ ...defaultDesign(), print: current().print })); setStep('design'); setBand(null); setPart(0); setUpto(1); setPhoto(false) }
   const pick = (f: () => void) => () => { setMenu(''); f() }, bambu = PRINTERS[d.print.printer].flavor === 'bambu'
@@ -295,7 +299,8 @@ function App({ onPart }: { onPart: () => void }) {
             <Item icon="dice" onClick={pick(() => roll())}>Surprise me</Item>
             <form onSubmit={e => { e.preventDefault(); const n = Number(new FormData(e.currentTarget).get('n')); if (n > 0) { roll(Math.floor(n)); setMenu('') } }}>
               <label htmlFor="design-number">Surprise number</label><input id="design-number" name="n" inputMode="numeric" placeholder="48213" /><button>Go</button></form></>}
-          {m === 'View' && <><div className="sides">{(['home', 'side', 'top', 'under'] as const).map((v, i) => <button key={v} role="menuitem" title={`${{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]} (${i + 1})`} onClick={pick(() => view.current?.view(v))}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}</div>
+          {m === 'View' && <><div className="sides">{VIEWS.map(([v, label, key]) => <button key={v} role="menuitem" title={`${label} (${key})`} onClick={pick(() => view.current?.view(v))}>{label}</button>)}</div>
+            {SHOWS.map(([x, label, icon, key]) => <Item key={x} icon={icon} keys={key} onClick={pick(() => setLook(x))}>{label}{look === x ? ' ✓' : ''}</Item>)}<hr />
             <Item icon={playing ? 'pause' : 'play'} disabled={photo} onClick={pick(() => setPlaying(!playing))}>{playing ? 'Pause' : 'Watch it print'}</Item>
             <Item icon={step ? 'close' : 'tune'} disabled={photo} onClick={pick(() => setStep(step ? null : 'design'))}>{step ? 'Hide the panel' : 'Show the panel'}</Item>
             <Item icon="camera" disabled={photo && busy} onClick={pick(() => { setPhoto(false); setStep('print'); setPrintTab('live') })}>Printers</Item><hr />
@@ -316,6 +321,10 @@ function App({ onPart }: { onPart: () => void }) {
       {error || !s ? error || 'Weaving…' : stop ? s.warnings.find(w => w.level === 'stop')!.text : `${clock(s.seconds)} · ${Math.round(s.grams.reduce((a, b) => a + b))} g`}</button>}
 
     {render.panel}
+    {!photo && <div className="viewbar" role="toolbar" aria-label="View">
+      <div className="seg" role="group" aria-label="Look from">{VIEWS.map(([v, label, key]) => <button key={v} title={`${label} view (${key})`} onClick={() => view.current?.view(v)}>{v === 'home' ? <Icon name="cube" /> : null}{label}</button>)}</div>
+      <div className="seg" role="group" aria-label="Show as">{SHOWS.map(([x, label, icon, key]) => <button key={x} aria-pressed={look === x} aria-label={label} title={`${label} (${key})`} onClick={() => setLook(x)}><Icon name={icon} /><span>{label}</span></button>)}</div>
+    </div>}
     {!photo && tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
       <div className="head"><Icon name={tab[0]} /><h2>{tab[1]}<small>{step === 'colour' ? (PRINTERS[d.print.printer].multi ? 'Filaments' : 'One colour') : summary[step!]}</small></h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>

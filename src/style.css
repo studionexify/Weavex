@@ -327,3 +327,6 @@ body{background:var(--wall)}
 .stage,.app.photo .stage{background:#fff}
 .seg{box-shadow:0 1px 6px #1c1f2414}
 .legend .ok{background:#c6cad0}
+.sides{grid-template-columns:repeat(5,1fr)}
+@media(min-width:761px){.app.open.right :is(.viewbar,.legend){right:calc(var(--panel)*var(--k))}.app:not(.solid) .viewbar{padding-right:56px}}
+@media(max-width:760px){.viewbar .seg:first-child{display:none}.viewbar{justify-content:flex-start;left:10px}.app:not(.solid) .viewbar{top:calc(var(--bar)*var(--k) + 44px)}}

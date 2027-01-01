@@ -39,6 +39,19 @@ export abstract class Stage {
   /** Starts drawing, once the view has all its parts. */
   protected begin() { this.ro.observe(this.host); this.resize(); this.loop() }
 
+  /** The plate's edge, drawn when the camera goes under it. top: its top face in the plate's own units. */
+  protected outline(plate: THREE.Mesh, top: number) {
+    const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 128 }, (_, i) => new THREE.Vector3(Math.cos((i / 128) * Math.PI * 2), Math.sin((i / 128) * Math.PI * 2), top))), new THREE.LineBasicMaterial({ color: 0x5b626d }))
+    ring.visible = false; plate.add(ring); return ring
+  }
+  /** Seen from below, as in a slicer, the plate turns see-through and only its edge stays, so the underside of the piece shows. */
+  protected seeThrough(plate: THREE.Mesh, ring: THREE.Object3D, top: number) {
+    if (!ring) return // not made yet: the view draws once as it starts
+    const under = plate.visible && this.cam.position.z < top, mats = ([] as THREE.Material[]).concat(plate.material)
+    if (ring.visible === under) return
+    ring.visible = under; for (const m of mats) { m.transparent = under; m.opacity = under ? 0.08 : 1; m.depthWrite = !under; m.needsUpdate = true }
+  }
+
   /** One screen frame outside Render. */
   protected abstract tick(): void
   /** A studio for this view's kind of piece. */

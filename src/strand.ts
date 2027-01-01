@@ -50,7 +50,7 @@ void main() {
 }`
 export const frag = /* glsl */ `
 precision highp float;
-uniform vec3 colors[4]; uniform vec2 focus; uniform bool focusOn; uniform bool pick; uniform sampler2D paint; uniform bool painting;
+uniform vec3 colors[4]; uniform vec2 focus; uniform bool focusOn; uniform bool pick; uniform bool cut; uniform sampler2D paint; uniform bool painting;
 uniform float hollowAt; uniform vec4 duo; // two-tone: stitch colour, background colour, 1 if both stitch, 2 if they stand side by side, 3 if they cross
 in float vx; in float face; in vec2 vUV; flat in int slot; in float push; flat in int piece; flat in float rise; in vec3 world;
 #ifdef ROUND
@@ -62,6 +62,7 @@ void main() {
   // flat strips cut through each other where lines lie side by side, which shows as ticks; round ones meet in the groove between them
   gl_FragDepth = gl_FragCoord.z + bulge * sqrt(max(0., 1. - vx * vx));
 #endif
+  if (cut && world.y < 0.) discard; // the section view: the front half is taken away
   if (pick) {
     if (piece == 0) discard;
     float u = floor(vUV.x * 65535.), v = floor(vUV.y * 65535.);

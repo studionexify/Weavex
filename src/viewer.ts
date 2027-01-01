@@ -26,14 +26,14 @@ export class Viewer extends Stage {
   private real: { of: Shown; fine: Shown; draft: Shown } | null = null; private plain?: Shown
   private upto = 1
   constructor(host: HTMLElement) {
-    super(host, STEPS[step][1], Math.PI * 0.56)
+    super(host, STEPS[step][1], Math.PI)
     this.orbit.addEventListener('change', () => { this.turned = true; this.moved = performance.now() })
     this.gl.outputColorSpace = THREE.LinearSRGBColorSpace // the shader does its own gamma
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, side: THREE.DoubleSide,
       uniforms: {
         size: { value: new THREE.Vector2(0.6, 0.3) }, pick: { value: false }, px: { value: 800 }, tower: { value: false }, extra: { value: 0 },
-        colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, focus: { value: new THREE.Vector2(0, 1) }, focusOn: { value: false },
+        colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) }, focus: { value: new THREE.Vector2(0, 1) }, focusOn: { value: false }, cut: { value: false },
         paint: { value: this.paintTex }, painting: { value: false }, duo: { value: new THREE.Vector4() }, hollowAt: { value: 1 },
       },
     })
@@ -44,7 +44,7 @@ export class Viewer extends Stage {
     this.bed.position.z = -0.1; this.bed.visible = false
     const pane = new THREE.MeshBasicMaterial({ color: 0xcfe6ea, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), edge = new THREE.MeshBasicMaterial({ color: 0xf4ffff, transparent: true, opacity: 0.75 })
     this.glass.add(new THREE.Mesh(new THREE.BufferGeometry(), pane), new THREE.Mesh(new THREE.BufferGeometry(), edge), new THREE.Mesh(new THREE.BufferGeometry(), edge)); this.glass.visible = false
-    this.marks.visible = false; this.scene.add(this.table, this.bed, this.glass, this.marks)
+    this.marks.visible = false; this.scene.add(this.table, this.bed, this.glass, this.marks); this.ring = this.outline(this.table, 0.5)
     this.begin()
   }
 
@@ -59,7 +59,7 @@ export class Viewer extends Stage {
     if (this.turned && this.last && !calm) this.slow = now - this.last > 26 ? this.slow + 1 : Math.max(0, this.slow - 0.5)
     this.last = this.turned ? now : 0; this.turned = false
     if (this.slow > 6 && step < STEPS.length - 1) this.lighter()
-    if (this.dirty || calm !== this.calm) { this.dirty = false; this.calm = calm; this.draw(calm) }
+    if (this.dirty || calm !== this.calm) { this.dirty = false; this.calm = calm; this.seeThrough(this.table, this.ring, -0.5); this.draw(calm) }
   }
   private lighter() { const was = STEPS[step][1]; this.slow = 0; if (step < STEPS.length - 1) step++; if (STEPS[step][1] !== was) { this.gl.setPixelRatio(Math.min(devicePixelRatio, STEPS[step][1])); this.resize() } }
   /** Every line when things are still, fewer and thicker ones while they move. */
@@ -106,7 +106,10 @@ export class Viewer extends Stage {
     const [s, t] = this.table.material as THREE.MeshBasicMaterial[]
     s.color.set(side).convertLinearToSRGB(); t.color.set(top).convertLinearToSRGB(); this.dirty = true
   }
-  setColors(hex: string[]) { hex.forEach((h, i) => this.mat.uniforms.colors.value[i].set(h)); this.dirty = true }
+  private hex: string[] = []; private clay = false; private ring: THREE.Object3D
+  setColors(hex: string[]) { this.hex = hex; hex.forEach((h, i) => this.mat.uniforms.colors.value[i].set(this.clay ? '#c9ccd1' : h)); this.dirty = true }
+  /** The working view's display: the filament colours, one clay grey, or cut in half to show the wall. */
+  display(mode: 'colour' | 'clay' | 'section') { this.clay = mode === 'clay'; this.mat.uniforms.cut.value = mode === 'section'; this.setColors(this.hex) }
   setFocus(range: [number, number] | null) {
     this.mat.uniforms.focusOn.value = !!range; if (range) this.mat.uniforms.focus.value.set(range[0], range[1]); this.dirty = true
   }
@@ -177,12 +180,11 @@ export class Viewer extends Stage {
     this.upto = f; this.moved = performance.now(); this.dirty = true
     if (this.frameShape) this.stage()
   }
-  view(which: 'home' | 'side' | 'top' | 'under' | 'close' | 'keep') {
-    // from below the table would be in the way
-    if (which !== 'keep') { const under = which === 'under'; this.table.visible = !under; this.orbit.maxPolarAngle = Math.PI * (under ? 1 : this.frameShape ? 0.497 : 0.56) }
+  view(which: 'home' | 'side' | 'right' | 'top' | 'under' | 'close' | 'keep') {
+    if (which !== 'keep') this.orbit.maxPolarAngle = this.frameShape ? Math.PI * 0.497 : Math.PI // from below, the table turns see-through
     const t = this.orbit.target.set(0, 0, which === 'under' ? 0 : this.height * 0.42)
     const fit = Math.max(which === 'under' ? 0 : this.height * 0.78, this.radius * 1.5 / Math.min(1, this.cam.aspect)) / Math.tan((this.cam.fov * Math.PI) / 360) * (which === 'close' ? 0.3 : this.frameShape ? 0.96 : 1.12)
-    const dir = { home: [0.38, -0.86, 0.36], side: [0, -1, 0.02], close: [0.3, -0.9, 0.3], top: [0, -0.02, 1], under: [0, 0.12, -1], keep: this.cam.position.clone().sub(t).toArray() }[which]
+    const dir = { home: [0.38, -0.86, 0.36], side: [0, -1, 0.02], right: [1, 0, 0.02], close: [0.3, -0.9, 0.3], top: [0, -0.02, 1], under: [0, 0.12, -1], keep: this.cam.position.clone().sub(t).toArray() }[which]
     this.goal = new THREE.Vector3(...(dir as [number, number, number])).normalize().multiplyScalar(fit).add(t)
     if (which === 'home' && !this.path) this.cam.position.copy(this.goal)
   }

@@ -344,3 +344,17 @@ aside :is(.choice button,.soft,button.group,.pick select,.word input,.sections b
 aside .sections [aria-pressed=true]{background:var(--hot)}
 .tree footer .node>button[aria-pressed=true]{background:#fff;box-shadow:inset 3px 0 0 var(--plum),0 1px 3px #1c1f2418}
 @media(max-width:760px){.tree footer .node>button[aria-pressed=true],footer button[aria-pressed=true]{background:var(--plum);color:var(--on-plum);box-shadow:none}.tree footer .node>button[aria-pressed=true] svg{color:var(--on-plum)}aside:has(>.tabs) .head{background:none;border:0;box-shadow:none}footer{border-right:0;border-top:1px solid var(--line);box-shadow:inset 0 2px 0 var(--rule),0 -2px 8px #1c1f2410}aside{border-left:0;border-top:1px solid var(--line);box-shadow:inset 0 2px 0 var(--rule),0 -2px 8px #1c1f2410}}
+/* The model tree: every step its own white card, set apart by the panel's grey; steps with parts inside fold shut with the arrow */
+@media(min-width:1000px){
+.tree footer .node{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;padding:3px;box-shadow:0 1px 2px #1c1f240d}
+.tree footer .node:has(>button[aria-pressed=true]){border-color:var(--plum);box-shadow:0 0 0 1px var(--plum)}
+.tree footer .node>button[aria-pressed=true]{background:color-mix(in srgb,var(--plum) 9%,#fff);box-shadow:none}
+.tree footer .node.tool{margin-top:14px;padding-top:3px;border-top:1px solid var(--line)}.tree footer .node.tool~.node.tool{margin-top:0;padding-top:3px;border-top:1px solid var(--line)}
+.tree footer .node.kids[aria-expanded=true]>.sub:first-of-type{margin-top:3px;padding-top:3px;border-top:1px solid var(--line);border-radius:0}
+.tree footer .node>.sub{margin-left:8px;margin-right:2px}
+.tree footer .twist{position:absolute;right:6px;top:10px;z-index:1;width:28px;height:28px;min-height:0;padding:0;border-radius:8px;color:var(--quiet);display:grid;place-items:center}
+.tree footer .twist svg{width:16px;height:16px;color:inherit;transition:rotate .15s}.tree footer .node[aria-expanded=false] .twist svg{rotate:-90deg}
+.tree footer .twist:hover{background:var(--press);color:var(--ink)}
+.tree footer .node.kids>button{padding-right:38px}
+}
+@media(max-width:999px){.tree footer .twist{display:none}}

@@ -68,6 +68,9 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
   }, [still, fine])
   const mesh = detail && detail.of === later ? detail.mesh : quick
   const shownName = useRef('')
+  // which parts of the model tree are folded shut, kept between visits
+  const [folded, setFolded] = useState<Step[]>(() => { try { return JSON.parse(localStorage.getItem('stlnex.folded') ?? '[]') } catch { return [] } })
+  const fold = (id: Step) => setFolded(f => { const next = f.includes(id) ? f.filter(x => x !== id) : [...f, id]; try { localStorage.setItem('stlnex.folded', JSON.stringify(next)) } catch { /* private browsing */ } return next })
   useEffect(() => {
     // a picture shows more detail than the working area, and a vase-mode skin as the open wall it prints as
     const make = (whole: boolean) => whole ? onPlinth(later, printedMesh(later, holed(later) ? 0.6 : 0.8, TOUCH ? 250_000 : 600_000), 0.8) : printed(later) === later ? mesh : onPlinth(later, printedMesh(later, 1.8, 260_000))
@@ -226,14 +229,15 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
     </aside>}
 
     {!photo && <footer role="tree" aria-label="Model">
-      {STEPS.filter(([id]) => (id !== 'plinth' || m.kind !== 'shade') && (id !== 'lamp' || m.kind === 'shade')).map(([id, label, icon]) => <div key={id} className={`node ${id === 'remix' ? 'tool' : ''}`}>
+      {STEPS.filter(([id]) => (id !== 'plinth' || m.kind !== 'shade') && (id !== 'lamp' || m.kind === 'shade')).map(([id, label, icon]) => { const kids = id === 'shape' || id === 'deform' || id === 'texture', open = kids && !folded.includes(id); return <div key={id} className={`node ${id === 'remix' ? 'tool' : ''} ${kids ? 'kids' : ''}`} aria-expanded={kids ? open : undefined}>
+        {kids && <button className="twist" aria-label={open ? `Fold ${label}` : `Unfold ${label}`} title={open ? 'Fold' : 'Unfold'} onClick={() => fold(id)}><Icon name="down" /></button>}
         <button data-step={id} role="treeitem" aria-selected={id === step && sub.at === undefined && !sub.adding && (id !== 'shape' || !sub.tab)} aria-pressed={id === step} onClick={() => go(id)}>
           <Icon name={icon} /><span>{label}<small>{id === 'colour' ? <>{used.map(i => <i key={i} className="dot" style={{ background: P.colors[i] }} />)}{summary.colour}</> : summary[id]}</small></span></button>
-        {id === 'shape' && (['form', 'turn', 'rim'] as const).map(t => <div key={t} className="sub" role="treeitem" aria-selected={step === 'shape' && sub.tab === t}>
+        {open && id === 'shape' && (['form', 'turn', 'rim'] as const).map(t => <div key={t} className="sub" role="treeitem" aria-selected={step === 'shape' && sub.tab === t}>
           <button onClick={() => go('shape', { tab: t })}>{{ form: 'Form', turn: 'Bend and twist', rim: 'Rim and wall' }[t]}<small>{t === 'form' ? SECTIONS[m.section.type] : t === 'turn' ? `${Math.round(m.twist)}°` : m.cover ? 'Covered' : 'Open'}</small></button></div>)}
-        {id === 'deform' && layer('deform')}
-        {id === 'texture' && layer('texture')}
-      </div>)}
+        {open && id === 'deform' && layer('deform')}
+        {open && id === 'texture' && layer('texture')}
+      </div> })}
     </footer>}
     <p className="toast" role="status">{toast}</p>
   </div>

@@ -1,6 +1,7 @@
 // Stlnex ready designs. Groups marked creators are made from pictures people sent in; the rest are Weavex's own.
 import { type Deform, type Kind, type Model, type Section, type Texture, type Where, TILE, freshSection, fromAny } from './model.ts'
 import { RINGS } from './remix.ts'
+import { freshLamp } from '../engine/design.ts'
 
 export interface Look { label: string; by?: 'creators'; model: Model }
 type Part<T> = Partial<Omit<T, 'where'>> & { where?: Partial<Where> }
@@ -11,6 +12,11 @@ const WHITE = '#f4f2ee', RED = '#c8201c', BLACK = '#1c1c1f'
 const mk = (label: string, kind: Kind, x: Some, by?: 'creators'): Look => ({ label, by, model: fromAny({ ...x, section: freshSection(x.section), name: label, kind }) })
 const shade = (label: string, width: number, height: number, pts: number[], texture: Some['texture'], more: Some = {}) =>
   mk(label, 'shade', { width, height, pts, thick: 1.8, socket: 40, texture: { holes: true, ...texture }, paint: { colors: [WHITE, RED, BLACK, '#5fb7c9'] }, ...more })
+/** A standing lamp shade: no flange, a foot plate and a join to the metal, in parts when it is tall. */
+const stand = (label: string, lamp: Model['lamp']['kind'], width: number, height: number, pts: number[], texture: Some['texture'], more: Some = {}, parts = 1) => {
+  const join = ({ pendant: 'tube', table: 'tube', floor: 'socket', sconce: 'plate', lantern: 'ring' } as const)[lamp]
+  return shade(label, width, height, pts, texture, { socket: 0, lamp: { ...freshLamp(), kind: lamp, join, rod: join === 'socket' ? 16 : 10, parts }, ...more })
+}
 /** black, white and red, the creators' colours */
 const cr = (a: number, inside = -1, more: Partial<Model['paint']> = {}): Partial<Model['paint']> => ({ colors: [WHITE, RED, BLACK, '#c9c9cc'], a, inside, ...more })
 
@@ -55,6 +61,12 @@ export const LOOKS: Look[] = [
   mk('Knit vase', 'vase', { width: 115, height: 210, pts: [0.75, 0.92, 1, 0.92, 0.72, 0.62, 0.68], texture: { type: 'knit', size: 6, depth: 1.2 }, paint: { colors: ['#a998d6', '#f2efe9', BLACK, '#c9a23c'], mode: 'bands', count: 5, b: 1 } }),
   mk('Stone grain', 'vase', { width: 110, height: 190, pts: [0.72, 0.9, 1, 0.98, 0.86, 0.72, 0.7], organic: 0.5, texture: { type: 'grain', size: 4, depth: 0.8 }, paint: { colors: ['#8a8378', '#f2efe9', BLACK, '#c9a23c'] } }),
   mk('Twisted flute', 'vase', { width: 100, height: 230, pts: [0.8, 0.95, 1, 0.9, 0.75, 0.7, 0.78], twist: 120, deform: { type: 'pleats', count: 9, amount: 5, turn: 0.6 }, paint: { colors: ['#1f6b4a', '#f2efe9', BLACK, '#c9a23c'], mode: 'spiral', count: 9, b: 1, amount: 0.3 } }),
+
+  // standing lamps, the same four as in Gcodnex: open at both ends, on a foot plate, the tall one in two parts joined by a split sleeve
+  stand('Walnut desk lamp', 'table', 170, 160, [1, 1, 1, 1, 1, 0.97, 0.84], { type: 'knit', size: 7, depth: 1, holes: false }, { paint: { colors: ['#4a2e1c', '#d8c3a0', BLACK, WHITE], mode: 'bands', count: 6, b: 1 } }),
+  stand('Sand column', 'floor', 170, 400, [1, 0.96, 0.93, 0.92, 0.93, 0.96, 1], { type: 'wavy', size: 8, depth: 1, holes: false }, { paint: { colors: ['#d9c7a6', WHITE, BLACK, RED] } }, 2),
+  stand('Terracotta sconce', 'sconce', 160, 150, [1, 0.97, 0.9, 0.8, 0.68, 0.56, 0.46], { type: 'ribs', size: 5, depth: 1, holes: false }, { paint: { colors: ['#b85c38', WHITE, BLACK, RED] } }),
+  stand('Night lantern', 'lantern', 190, 240, [0.86, 0.96, 1, 1, 1, 0.96, 0.86], { type: 'honeycomb', size: 9, depth: 1, holes: true }, { paint: { colors: ['#f1e6cf', RED, BLACK, WHITE] } }),
 
   // lamp shades that need layers, drawn tiles or a drawn cross-section
   shade('Leaf canopy', 210, 150, [1, 0.96, 0.86, 0.68, 0.46, 0.3, 0.26], { type: 'drawn', tile: LEAF(0), drop: true, size: 24, from: 0.06, to: 0.82 }, { paint: { colors: ['#dfe6d2', '#3f6b46', BLACK, '#c9a23c'] } }),

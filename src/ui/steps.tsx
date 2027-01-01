@@ -81,7 +81,7 @@ export const onShape = (d: Design, id: string): Design => {
 /** The glass or candle a candle holder form is made for first. */
 export const insertFor = (preset: string): Insert => (preset === 'candlestick' ? 'taper' : ['tealight', 'cluster'].includes(preset) ? 'tealight' : ['storm', 'hurricane', 'sleeve'].includes(preset) ? 'pillar' : 'votive')
 
-export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown' | 'test' | 'extreme' | 'tilt' | 'plaque'
+export type SavePart = 'container' | 'body' | 'top' | 'seat' | 'crown' | 'fit' | 'test' | 'extreme' | 'tilt' | 'plaque'
 type Save = (kind: 'gcode' | '3mf', part?: SavePart) => void
 const litres = (d: Design) => { const g = d.glass, ring = outlines(tube(g), 1, 96)[0]; let a = 0; for (let i = 0, n = ring.length; i < n; i += 2) a += ring[i] * ring[(i + 3) % n] - ring[(i + 2) % n] * ring[i + 1]; const ml = (a / 2) * g.height * (1 + g.foot + g.foot ** 2) / 3000; return ml < 1000 ? `${Math.round(ml / 10) * 10} ml` : `${(ml / 1000).toFixed(1)} litres` }
 function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | null; busy: boolean; onSave: Save }) {
@@ -109,30 +109,41 @@ function GlassInside({ d, widest, busy, onSave }: { d: Design; widest: number | 
   </>
 }
 
-/** The lamp's holder, how it holds on, and the plate the shade hangs from or stands on, with its join to the metal. */
-function LampPart({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Save }) {
-  const l = d.lamp!, set = (x: Partial<Lamp>, key = '') => commit({ ...d, lamp: { ...l, ...x } }, key && `lamp.${key}`), hangs = l.kind === 'pendant', onRod = !hangs && (l.join === 'tube' || l.join === 'socket')
-  const fit = useMemo(() => lampFit(d, l), [d.shape, d.print, l]) // eslint-disable-line
-  const kind = PRINTERS[d.print.printer].flavor === 'bambu' ? '3mf' : 'gcode', size = (k: keyof Lamp, label: string, min: number, max: number) => <Slider label={label} value={l[k] as number} min={min} max={max} step={0.5} unit=" mm" onChange={v => set({ [k]: v }, k)} />
+/** The lamp's sizes, the same in Gcodnex and Stlnex: its kind, its join to the metal, the holder and bulb, and how many parts the shade prints in. Stlnex pendants hang on their own flange, so `crowns` is off there. */
+export function LampFields({ l, set, crowns = true }: { l: Lamp; set: (x: Partial<Lamp>, key?: string) => void; crowns?: boolean }) {
+  const hangs = l.kind === 'pendant', onRod = !hangs && (l.join === 'tube' || l.join === 'socket'), holds = !hangs || crowns
+  const size = (k: keyof Lamp, label: string, min: number, max: number) => <Slider label={label} value={l[k] as number} min={min} max={max} step={0.5} unit=" mm" onChange={v => set({ [k]: v }, k)} />
   return <>
     <Choice label="Lamp" value={l.kind} options={LAMP_KINDS} onPick={id => { const k = LAMP_KINDS.find(k => k.id === id)!; set({ kind: k.id, join: k.join, rod: ROD[k.join] }) }} />
     {!hangs && <Choice label="Metal join" value={l.join} options={JOINS} onPick={id => set({ join: id as Lamp['join'], rod: ROD[id as Lamp['join']] })} />}
     <Choice label="Holder" value={l.holder} options={(Object.keys(HOLDERS) as HolderId[]).map(id => ({ id, label: HOLDERS[id].label }))} onPick={id => { const h = HOLDERS[id as HolderId]; set({ holder: id, skirt: h.skirt, body: h.body, length: h.length, nipple: h.nipple, cable: h.cable, bulbD: h.bulbD, bulbL: h.bulbL }) }} />
-    {!onRod && <Choice label="Holder fit" value={l.mount} options={MOUNTS} onPick={mount => set({ mount: mount as Mount })} />}
-    <Choice label={hangs ? 'Crown' : 'Foot plate'} value={l.spider ? 'spider' : 'plate'} options={[{ id: 'plate', label: 'Plate' }, { id: 'spider', label: hangs ? 'Spider' : 'Windows' }]} onPick={v => set({ spider: v === 'spider' })} />
+    {holds && !onRod && <Choice label="Holder fit" value={l.mount} options={MOUNTS} onPick={mount => set({ mount: mount as Mount })} />}
+    {holds && <Choice label={hangs ? 'Crown' : 'Foot plate'} value={l.spider ? 'spider' : 'plate'} options={[{ id: 'plate', label: 'Plate' }, { id: 'spider', label: hangs ? 'Spider' : 'Windows' }]} onPick={v => set({ spider: v === 'spider' })} />}
     {onRod && size('rod', l.join === 'tube' ? 'Tube width' : 'Rod width', 6, 40)}
     {onRod && size('rise', 'Holder base above the plate', 0, 150)}
     {l.join === 'plate' && !hangs && <>{size('screw', 'Screw width', 2, 8)}{size('spacing', 'Screw spacing', 20, 200)}</>}
     {l.join === 'ring' && !hangs && <>{size('ring', 'Ring frame width', 60, 400)}{size('wire', 'Ring wire', 2, 12)}</>}
-    {!onRod && l.mount === 'ring' && size('skirt', 'Skirt thread', 20, 60)}
-    {!onRod && l.mount === 'nipple' && size('nipple', 'Nipple tube', 6, 14)}
-    {!onRod && l.mount === 'snap' && size('body', 'Holder body', 20, 60)}
-    {size('length', 'Holder length', 20, 120)}
-    {size('bulbD', 'Bulb width', 20, 140)}
-    {size('bulbL', 'Bulb length', 20, 220)}
-    {hangs && size('lip', 'Plate depth below the rim', 4, 60)}
+    {holds && !onRod && l.mount === 'ring' && size('skirt', 'Skirt thread', 20, 60)}
+    {holds && !onRod && l.mount === 'nipple' && size('nipple', 'Nipple tube', 6, 14)}
+    {holds && !onRod && l.mount === 'snap' && size('body', 'Holder body', 20, 60)}
+    {holds && size('length', 'Holder length', 20, 120)}
+    {holds && size('bulbD', 'Bulb width', 20, 140)}
+    {holds && size('bulbL', 'Bulb length', 20, 220)}
+    {hangs && crowns && size('lip', 'Plate depth below the rim', 4, 60)}
+    {!hangs && <Choice label="Print the shade in" value={String(l.parts)} options={[1, 2, 3, 4].map(n => ({ id: String(n), label: n === 1 ? 'One piece' : `${n} parts` }))} onPick={v => set({ parts: Number(v) })} />}
+  </>
+}
+
+/** The lamp's holder, how it holds on, and the plate the shade hangs from or stands on, with its join to the metal. */
+function LampPart({ d, busy, onSave }: { d: Design; busy: boolean; onSave: Save }) {
+  const l = d.lamp!, set = (x: Partial<Lamp>, key = '') => commit({ ...d, lamp: { ...l, ...x } }, key && `lamp.${key}`), hangs = l.kind === 'pendant'
+  const fit = useMemo(() => lampFit(d, l), [d.shape, d.print, l]) // eslint-disable-line
+  const kind = PRINTERS[d.print.printer].flavor === 'bambu' ? '3mf' : 'gcode'
+  return <>
+    <LampFields l={l} set={set} />
     <ul className="notes">{fit.say.length ? fit.say.map(t => <li key={t} className="stop">{t}</li>) : <li role="status">{hangs ? `Crown plate ${Math.round(fit.plate)} mm, resting ${Math.round(l.lip)} mm below the rim. The bulb keeps ${Math.floor(fit.bulbRoom)} mm of air.` : `Foot plate ${Math.round(fit.plate)} mm. The bulb keeps ${Math.floor(fit.bulbRoom)} mm of air.`}</li>}</ul>
     <button className="soft" disabled={busy || !fit.ok} onClick={() => onSave(kind, 'crown')}><Icon name="save" />{hangs ? (l.spider ? 'Save crown spider' : 'Save crown plate') : 'Save foot plate'}</button>
+    {!hangs && <button className="soft" disabled={busy} onClick={() => onSave(kind, 'fit')}><Icon name="save" />Save fit test</button>}
   </>
 }
 

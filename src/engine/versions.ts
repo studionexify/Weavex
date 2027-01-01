@@ -3,7 +3,7 @@ import { type Version, encode } from '../stitcher/pack.ts'
 import { seat } from './candle.ts'
 import { type Design, type Material, FLAME_SAFE } from './design.ts'
 import { liner } from './glass.ts'
-import { crown } from './lamp.ts'
+import { crown, lampParts } from './lamp.ts'
 import { join, makePart } from './path.ts'
 import { line } from './printers.ts'
 import { pieces } from './trophy.ts'
@@ -34,7 +34,8 @@ export function layered(d: Design, tip: number, lh: number): Design {
 /** Every piece of a design that prints by itself. */
 export function partsOf(d: Design): [string, Design][] {
   const two = pieces(d), ring = d.candle?.seat ? seat(d, d.candle) : null
-  return [...(two ? [['Body', two.body], ['Top', two.top]] as [string, Design][] : [['Piece', d]] as [string, Design][]),
+  const split = d.lamp ? lampParts(d, d.lamp) : null
+  return [...(two ? [['Body', two.body], ['Top', two.top]] as [string, Design][] : split ? split.map((p, i): [string, Design] => [`Part ${i + 1}`, p]) : [['Piece', d]] as [string, Design][]),
     ...(d.glass.on ? [['Container', liner(d)]] as [string, Design][] : []), ...(ring ? [['Seat ring', ring]] as [string, Design][] : []), ...(d.lamp ? [['Crown', crown(d, d.lamp)]] as [string, Design][] : [])]
 }
 

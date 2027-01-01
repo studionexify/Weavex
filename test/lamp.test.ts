@@ -90,3 +90,56 @@ test('a standing lamp refuses a bulb that shows over the rim, a ring frame small
   const back = fromJSON(toJSON(standing('floorshade', 'floor', { rod: 19, rise: 30 })))
   assert.deepEqual(back.lamp, standing('floorshade', 'floor', { rod: 19, rise: 30 }).lamp)
 })
+
+test('a tall shade prints in parts: each fits the printer, slides over a plug on the one below, and the pattern runs on across the joint', async () => {
+  const { lampParts, partsNeeded } = await import('../src/engine/lamp.ts')
+  for (const loops of [1, 2]) {
+  const d = standing('floorshade', 'floor', { parts: 2 }), tall = { ...d, shape: { ...d.shape, height: 420 }, print: { ...d.print, loops } }
+  assert.equal(partsNeeded(tall), 2)
+  assert.ok(lampFit(tall, tall.lamp!).ok, String(lampFit(tall, tall.lamp!).say))
+  assert.equal(lampFit(tall, { ...tall.lamp!, parts: 1 }).ok, false)
+  const [low, high] = lampParts(tall, tall.lamp!)!
+  for (const p of [low, high]) assert.deepEqual(makePath(p).stats.warnings.filter(w => w.level === 'stop').map(w => w.text), [], p.name)
+  const w = low.shape.win!
+  assert.equal(high.shape.win!.from, 0.5)
+  assert.ok(w.to * 420 > 210 && w.to * 420 < 216, 'the lower part narrows to its plug just above the cut, so the upper one sits at it')
+  // the purge tower stands far off; only the wall near the plug counts
+  const upperInside = makePath(high), lowerPlug = makePath(low)
+  let plugOut = 0, footIn = Infinity
+  for (let i = 0; i < lowerPlug.count; i++) if (lowerPlug.meta[4 * i + 2] !== TRAVEL && lowerPlug.pos[3 * i + 2] > w.to * 420 + 1 && Math.hypot(lowerPlug.pos[3 * i], lowerPlug.pos[3 * i + 1]) < w.rs + 3) plugOut = Math.max(plugOut, Math.hypot(lowerPlug.pos[3 * i], lowerPlug.pos[3 * i + 1]))
+  for (let i = 0; i < upperInside.count; i++) if (upperInside.meta[4 * i + 2] !== TRAVEL && upperInside.pos[3 * i + 2] < w.plug && Math.hypot(upperInside.pos[3 * i], upperInside.pos[3 * i + 1]) > w.rs / 2) footIn = Math.min(footIn, Math.hypot(upperInside.pos[3 * i], upperInside.pos[3 * i + 1]))
+  const gap = footIn - tall.print.lw / 2 - (plugOut + tall.print.lw / 2)
+  assert.ok(gap > 0.05 && gap < 0.6, `${loops} loops: the plug slides into the foot with ${gap.toFixed(2)} mm to spare`)
+  }
+})
+
+test('the fit test proves the metal fits in under 30 minutes, with the logo under it', async () => {
+  const { fitTest } = await import('../src/engine/lamp.ts')
+  const d = standing('floorshade', 'floor'), t = makePath(fitTest(d, d.lamp!))
+  assert.ok(t.stats.seconds < 30 * 60, `${t.stats.seconds / 60} min`)
+  assert.ok(t.stats.logo >= 30)
+  const holes = fitTest(d, d.lamp!).shape.solid!.stages[0].holes
+  assert.equal(holes.length, 4, 'rod, tube and two screw holes')
+})
+
+test('Stlnex lamps: the foot plate, fit test, parts and sleeves are closed solids, and the parts add up to the shade', async () => {
+  const { build } = await import('../src/stlnex/mesh.ts'), { LOOKS } = await import('../src/stlnex/looks.ts'), { footPlateMesh, fitTestMesh, shadeFromMesh, shadeParts } = await import('../src/stlnex/fitted.ts'), { standFit } = await import('../src/engine/lamp.ts')
+  const open = (m: { tri: Uint32Array }) => { const e = new Map<string, number>(); for (let q = 0; q < m.tri.length; q += 3) for (let k = 0; k < 3; k++) { const key = `${m.tri[q + k]} ${m.tri[q + (k + 1) % 3]}`; e.set(key, (e.get(key) ?? 0) + 1) } let bad = 0; for (const [k, n] of e) { const [a, b] = k.split(' '); if (n !== 1 || e.get(`${b} ${a}`) !== 1) bad++ } return bad }
+  for (const name of ['Walnut desk lamp', 'Sand column', 'Terracotta sconce', 'Night lantern']) {
+    const l = LOOKS.find(x => x.label === name)!.model, mesh = build(l, 2, 80_000), shade = shadeFromMesh(name, mesh), fit = standFit(shade, l.lamp)
+    assert.ok(fit.ok, `${name}: ${fit.say}`)
+    const plate = footPlateMesh(shade, l.lamp)
+    assert.equal(open(plate), 0, `${name} plate`); assert.ok(plate.logo, `${name} logo`)
+    const cut = shadeParts(shade, mesh, l.lamp.parts)
+    assert.equal(cut.parts.length, l.lamp.parts); assert.equal(cut.sleeves.length, l.lamp.parts - 1)
+    for (const p of [...cut.parts, ...cut.sleeves]) assert.equal(open(p), 0, name)
+    const sum = cut.parts.reduce((s, p) => s + p.volume, 0)
+    assert.ok(Math.abs(sum - mesh.volume) < mesh.volume * 0.002, `${name}: ${sum} of ${mesh.volume}`)
+    for (const p of cut.parts) assert.ok(p.box[2] <= 256, `${name} part ${p.box}`)
+  }
+  const l = LOOKS.find(x => x.label === 'Sand column')!.model, mesh = build(l, 2, 80_000), shade = shadeFromMesh('x', mesh)
+  assert.equal(open(fitTestMesh(shade, l.lamp)), 0)
+  const [sleeve] = shadeParts(shade, mesh, 2).sleeves, r = Math.max(...Array.from({ length: sleeve.pos.length / 3 }, (_, i) => Math.hypot(sleeve.pos[3 * i], sleeve.pos[3 * i + 1])))
+  const room = shade.inner(mesh.box[2] / 2 - 12, mesh.box[2] / 2 + 12)
+  assert.ok(r > room && r < room + 0.6, `the sleeve springs out ${(r - room).toFixed(2)} mm against the inside`)
+})

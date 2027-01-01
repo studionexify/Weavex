@@ -1,5 +1,5 @@
 // Stlnex: designs saved as solid models (STL or painted 3MF) for any slicer. A design is a base shape, a deform, a texture and paint.
-import type { Knot } from '../engine/design.ts'
+import { type Knot, type Lamp, freshLamp } from '../engine/design.ts'
 
 export type Kind = 'shade' | 'vase' | 'planter' | 'bowl' | 'trophy'
 export const KINDS: { id: Kind; label: string }[] = [{ id: 'shade', label: 'Lamp shades' }, { id: 'vase', label: 'Vases' }, { id: 'planter', label: 'Planters' }, { id: 'bowl', label: 'Bowls' }, { id: 'trophy', label: 'Trophies' }]
@@ -75,8 +75,10 @@ export interface Model {
   rim: { slant: number; waves: number; wave: number }
   /** Points along the foot, how many and how tall in mm. */
   zig: { count: number; depth: number }
-  /** A lamp shade's hole for the lamp holder, mm across. */
+  /** A lamp shade's hole for the lamp holder, mm across, when it hangs as a pendant. */
   socket: number
+  /** A lamp shade's kind, metal join, holder and parts, the same as in Gcodnex. A pendant hangs on its flange; every other kind is open at both ends and stands on a foot plate. */
+  lamp: Lamp
   /** A solid wall closed on top, over a pointed roof inside that prints without supports. */
   cover: boolean
   /** A block for a trophy to stand on, printed on its own: sides (0 round), mm across (0: sized to the trophy) and high, how much narrower on top, a recess for a name plate, and its filament. */
@@ -95,7 +97,7 @@ export const ROUND = Array.from({ length: 12 }, () => 1)
 export const freshModel = (): Model => ({
   v: 1, name: 'Stlnex design', kind: 'vase', wall: 'solid', thick: 2, height: 200, width: 110, pts: [0.8, 0.95, 1, 0.95, 0.85, 0.8, 0.85], knots: null,
   sides: 0, soft: 0.3, ring: ROUND, repeat: 1, morph: [1, 1, 1, 1, 1], section: freshSection(), twist: 0, swirl: 0, turning: [0, 0.25, 0.5, 0.75, 1], flow: { amount: 0, count: 3 }, bend: { path: [0, 0, 0, 0, 0], turn: 0 }, organic: 0,
-  rim: { slant: 0, waves: 0, wave: 0 }, zig: { count: 0, depth: 0 }, socket: 40, cover: false, plinth: { on: false, sides: 4, width: 0, height: 40, taper: 0.06, plate: true, slot: 2 }, deforms: [], textures: [],
+  rim: { slant: 0, waves: 0, wave: 0 }, zig: { count: 0, depth: 0 }, socket: 40, lamp: freshLamp(), cover: false, plinth: { on: false, sides: 4, width: 0, height: 40, taper: 0.06, plate: true, slot: 2 }, deforms: [], textures: [],
   paint: { colors: ['#f2efe9', '#c8201c', '#1c1c1f', '#c9a23c'], mode: 'solid', a: 0, b: 1, count: 6, amount: 0.5, inside: -1, where: { ...freshWhere(), type: 'windows' }, accent: { mode: 'solid', c: 2, count: 8, amount: 0.5 } },
 })
 
@@ -128,6 +130,12 @@ export function fromAny(x: any): Model {
   for (const k of ['skew', 'skew2'] as const) S[k] = within(S[k], -0.9, 0.9)
   for (const k of ['aspect', 'aspect2'] as const) S[k] = within(S[k], 0.4, 1)
   if (!KINDS.some(k => k.id === m.kind)) m.kind = 'vase'
+  const L = m.lamp, fl = freshLamp()
+  if (!['pendant', 'table', 'floor', 'sconce', 'lantern'].includes(L.kind)) L.kind = fl.kind
+  if (!['tube', 'socket', 'plate', 'ring'].includes(L.join)) L.join = fl.join
+  if (!['ring', 'nipple', 'snap'].includes(L.mount)) L.mount = fl.mount
+  L.parts = within(Math.round(L.parts), 1, 4); L.rod = within(L.rod, 4, 60); L.rise = within(L.rise, 0, 150); L.screw = within(L.screw, 2, 10); L.spacing = within(L.spacing, 10, 300); L.ring = within(L.ring, 40, 500); L.wire = within(L.wire, 2, 20)
+  L.length = within(L.length, 5, 150); L.bulbD = within(L.bulbD, 0, 200); L.bulbL = within(L.bulbL, 0, 300); L.body = within(L.body, 10, 80); L.thick = within(L.thick, 3, 12)
   if (m.pts.some(p => !(p > 0))) m.pts = f.pts
   if (m.ring.length !== 12) m.ring = ROUND
   if (m.paint.colors.length !== 4) m.paint.colors = f.paint.colors

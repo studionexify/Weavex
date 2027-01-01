@@ -21,16 +21,26 @@ function reach(d: Design, t: number) {
 export function pieces(d: Design): { body: Design; top: Design } | null {
   const T = d.shape.trophy
   if (!T?.top) return null
-  const H = d.shape.height, cut = clamp(T.split, 0.3, 0.95) * H, plug = Math.min(PLUG, (H - cut) * 0.6)
-  // the plug is round, inside the narrowest the top gets over its length, less the top's wall and the fit
-  let least = Infinity
-  for (let z = cut; z <= cut + plug; z += 2) least = Math.min(least, reach(d, z / H)[0])
-  const rs = least - wallOf(d) - T.fit, out = reach(d, cut / H)[1], ramp = Math.max(2, (out - rs) * 1.25) // about 40 degrees, so twisted forms stay printable too
+  const H = d.shape.height, cut = clamp(T.split, 0.3, 0.95) * H
   const name = (x: string) => `${d.name} ${x}`
   return {
-    body: { ...d, name: name('body'), shape: { ...d.shape, height: cut + plug, win: { from: 0, to: cut / H, whole: H, flip: false, plug, rs, ramp } } },
+    body: { ...d, name: name('body'), shape: plugged(d, 0, cut, T.fit) },
     top: { ...d, name: name('top'), shape: { ...d.shape, height: H - cut, win: { from: cut / H, to: 1, whole: H, flip: true, plug: 0, rs: 0, ramp: 0 } }, print: { ...d.print, floor: Math.max(d.print.floor, 6) } },
   }
+}
+
+/**
+ * The piece from height `from` (0..1) up to the cut at `cut` mm, ending in a round plain plug that the next piece slides over.
+ * The plug is inside the narrowest the next piece gets over its length, less that piece's wall and the fit. With `above`, the
+ * wall narrows to the plug above the cut, so the next piece's foot sits right at the cut, as a lamp's parts stack.
+ */
+export function plugged(d: Design, from: number, cut: number, fit: number, above = false): Design['shape'] {
+  const H = d.shape.height, plug = Math.min(PLUG, (H - cut) * 0.6)
+  let least = Infinity
+  for (let z = cut; z <= Math.min(H, cut + plug + (above ? 8 : 0)); z += 2) least = Math.min(least, reach(d, z / H)[0])
+  const rs = least - wallOf(d) - fit, out = reach(d, cut / H)[1], ramp = Math.max(2, (out - rs) * 1.25) // about 40 degrees, so twisted forms stay printable too
+  const end = above ? cut + ramp : cut
+  return { ...d.shape, height: end + plug - from * H, win: { from, to: end / H, whole: H, flip: false, plug, rs, ramp } }
 }
 
 /** Room inside for weight, ml: up to the cut when the top prints by itself, else up to the rim. */

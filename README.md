@@ -23,7 +23,7 @@ npm run build  # one self-contained dist/index.html
 | `glass.ts` | Room for a container inside, and the container as a printable design |
 | `candle.ts` | Candle holders: the glass or taper inside, 8 mm of air and PETG for a real flame, fitting the piece to it, and the seat ring |
 | `ui/graph.tsx` | The shape graph at the top of Shape: drag, add or take away outline points, set runs curved or straight, type sizes in mm. Saved as `shape.knots` and read by `knotAt` in `shape.ts` |
-| `lamp.ts` | Lamps: holder sizes (from Lumos); the crown plate or spider a pendant hangs on; the foot plate a table, floor, sconce or lantern shade stands on, with its join to the metal (M10 tube, rod socket and grub screw, flat plate and screws, ring frame); bulb and fit checks. Fitted parts print through the solid-part slicer in `path.ts` |
+| `lamp.ts` | Lamps: holder sizes (from Lumos); the crown plate or spider a pendant hangs on; the foot plate a table, floor, sconce or lantern shade stands on, with its join to the metal (M10 tube, rod socket and grub screw, flat plate and screws, ring frame); a tall standing shade in up to four parts, each sliding over a plug on the one below; a fit test under 30 minutes for the metal; bulb and fit checks. The fit code takes any `Shade`, so Stlnex uses it too. Fitted parts print through the solid-part slicer in `path.ts` |
 | `trophy.ts` | A trophy's top printed by itself over a round plug, the room for weight, and the plaque as DXF. The plaque face and pocket are cut in `shape.ts` |
 | `design.ts` | What a design holds, and the libraries: shapes, stitches, `MOTIONS` (how columns travel) and patterns |
 | `path.ts` | The nozzle path, layer by layer, plus time, weight and warnings |
@@ -65,6 +65,8 @@ Packages are not encrypted yet, and there is no sign-in.
 Every design belongs to a section (vases, planters, bowls, trophies, lamps, candle holders), which picks its ready designs and base shapes. A trophy has a flat or curved plaque face with a pocket as deep as the plaque, plain of stitches, facing the viewer on the nearest side; walls of at least 3 loops, a 6-layer floor and a waist of at least 24 mm. Its top can print upside down by itself and slide over a round plug on the body, which narrows at about 40°. The top carries no logo, since its underside is the trophy's top face. Fits are estimates until printed.
 
 ## Render
+
+Stlnex lamps (`src/stlnex/fitted.ts`) use the same fit code as Gcodnex: the foot plate and fit test come out as closed meshes with the logo underneath, and a tall shade is cut into closed parts joined by split sleeves that spring out inside both parts.
 
 Gcodnex and Stlnex share one Render, so change it once and both follow: `src/ui/render.tsx` (panel, settings, shots, saving), `src/stage.ts` (camera and canvas, under both 3D views) and `src/studio.ts` (light and plastic). Only how the piece gets there differs: Gcodnex hands over its toolpath, Stlnex a fine mesh from `src/stlnex/photo.ts`, on which the light shows 0.2 mm layers.
 

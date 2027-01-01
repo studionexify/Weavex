@@ -1,5 +1,7 @@
 import { type Design, type Join, type Lamp, type LampKind, type Mount, type Stage, clamp, defaultDesign, presetShape } from './design.ts'
 import { outlines } from './shape.ts'
+import { pieces, plugged } from './trophy.ts'
+import { PRINTERS } from './printers.ts'
 
 /** Nominal holder sizes in mm, from the Lumos holder library. Real parts vary by supplier, so every size can be changed. */
 export const HOLDERS = {
@@ -52,9 +54,9 @@ function inside(d: Design, t: number) {
 
 export type LampFit = { plate: number; rest: number; bulbRoom: number; ok: boolean; say: string[] }
 /** How the crown plate meets this shade: it goes in from the open foot and rises until the narrowing top stops it, l.lip mm below the rim. The bulb hangs below it. */
-export const lampFit = (d: Design, l: Lamp): LampFit => (l.kind === 'pendant' ? pendantFit(d, l) : standFit(d, l))
+export const lampFit = (d: Design, l: Lamp): LampFit => (l.kind === 'pendant' ? pendantFit(d, l) : standFit(shadeOf(d), l))
 /** The part the shade hangs on or stands on: a pendant's crown plate, or every other lamp's foot plate. */
-export const crown = (d: Design, l: Lamp): Design => (l.kind === 'pendant' ? crownPlate(d, l) : footPlate(d, l))
+export const crown = (d: Design, l: Lamp): Design => (l.kind === 'pendant' ? crownPlate(d, l) : footPlate(shadeOf(d), l))
 
 function pendantFit(d: Design, l: Lamp): LampFit {
   const H = d.shape.height, rest = H - l.lip, at = (z: number) => inside(d, clamp(z, 0, H) / H)
@@ -106,23 +108,35 @@ const middle = (l: Lamp) => (l.join === 'tube' || l.join === 'socket' ? l.rod + 
 /** How high the holder's top stands over the plate, where the bulb begins: on the tube or rod, in a cup or on a nipple, or through the plate with its ring screwed on top. */
 const holderTop = (l: Lamp) => (l.join === 'tube' || l.join === 'socket' ? l.rise + l.length : l.mount === 'ring' ? 15 : l.length)
 const footOuter = (d: Design) => { let r = 0; for (const o of outlines(d.shape, 0, 120)) for (let k = 0; k < o.length; k += 2) r = Math.max(r, Math.hypot(o[k], o[k + 1])); return r + d.print.lw / 2 }
+/** What a standing lamp's plate needs to know of its shade, in mm: how tall it is, the least room inside between two heights, how far out its foot reaches, and the tallest piece the printer makes (Infinity when none is known). Gcodnex and Stlnex shades both give one. */
+export interface Shade { name: string; height: number; inner: (z0: number, z1: number) => number; outer: number; top: number; print: Design['print']; color: Design['color'] }
+export function shadeOf(d: Design): Shade {
+  const H = d.shape.height
+  return {
+    name: d.name, height: H, outer: footOuter(d), top: PRINTERS[d.print.printer].bed[2] - 4, print: d.print, color: d.color,
+    inner: (z0, z1) => { let r = Infinity; for (let i = 0, n = Math.max(1, Math.ceil((z1 - z0) / 3)); i <= n; i++) r = Math.min(r, inside(d, clamp(z0 + ((z1 - z0) * i) / n, 0, H) / H)); return r },
+  }
+}
+/** The fewest parts, each but the last with its plug on top, that a printer this tall makes of a shade this tall; 5 for more than four. */
+export const partsFor = (height: number, top: number) => { if (height <= top) return 1; for (let n = 2; n <= 4; n++) if (height / n + 24 <= top) return n; return 5 }
 const hubOf = (l: Lamp) => (l.join === 'socket' ? middle(l) / 2 + SEAT.sock : l.join !== 'tube' && l.mount === 'snap' ? l.body / 2 + CUP.wall : middle(l) / 2 + 3)
 
 /** A standing lamp: the shade stands on the plate, round a collar that fits inside its foot, the holder points up, and the bulb sits inside the shade. */
-function standFit(d: Design, l: Lamp): LampFit {
-  const H = d.shape.height, at = (z: number) => inside(d, clamp(z, 0, H) / H), say: string[] = [], collar = at(0) - 0.4, hub = hubOf(l)
-  const plate = l.join === 'ring' ? l.ring / 2 + l.wire / 2 : footOuter(d) + 3
-  const b0 = holderTop(l), b1 = b0 + l.bulbL
-  let bulbRoom = Infinity
-  for (let i = 0; i <= 60; i++) { const z = b0 + ((b1 - b0) * i) / 60; bulbRoom = Math.min(bulbRoom, at(z) - l.bulbD / 2) }
+export function standFit(s: Shade, l: Lamp): LampFit {
+  const H = s.height, say: string[] = [], collar = s.inner(0, 0) - 0.4, hub = hubOf(l), foot = s.outer
+  const plate = l.join === 'ring' ? l.ring / 2 + l.wire / 2 : foot + 3
+  const b0 = holderTop(l), b1 = b0 + l.bulbL, bulbRoom = s.inner(Math.min(b0, H), Math.min(b1, H)) - l.bulbD / 2
   if (bulbRoom < BULB_AIR) say.push(`The bulb comes within ${Math.max(0, Math.floor(bulbRoom))} mm of the weave. It needs ${BULB_AIR} mm of air: widen the shade or use a smaller bulb.`)
   if (b1 > H - 5) say.push(`The bulb stands ${Math.ceil(b1 - H + 5)} mm too high and shows above the rim. Make the shade taller, lower the holder or use a shorter bulb.`)
   if (collar - SEAT.wall < hub + 4) say.push('The shade\'s foot is too narrow for the collar and the hub. Widen the foot.')
   if (l.join === 'ring') {
-    if (plate < footOuter(d) + 2) say.push(`The ring frame (${Math.round(l.ring)} mm) is smaller than the shade's foot. It needs at least ${Math.ceil(2 * (footOuter(d) + 2) - l.wire)} mm.`)
+    if (plate < foot + 2) say.push(`The ring frame (${Math.round(l.ring)} mm) is smaller than the shade's foot. It needs at least ${Math.ceil(2 * (foot + 2) - l.wire)} mm.`)
     if (l.ring / 2 - l.wire / 2 - 0.5 < hub + 4) say.push('The ring frame is too small for the hub.')
   }
   if (l.join === 'plate' && (l.spacing / 2 - l.screw / 2 < hub + 2 || l.spacing / 2 + l.screw / 2 > collar - SEAT.wall - 2)) say.push(`The screws must sit between the hub and the collar: ${Math.ceil(2 * (hub + 2) + l.screw)} to ${Math.floor(2 * (collar - SEAT.wall - 2) - l.screw)} mm apart.`)
+  const need = partsFor(H, s.top), printer = s.top < Infinity ? `the ${PRINTERS[s.print.printer].name}` : 'the printer'
+  if (need > 4) say.push(`The shade is too tall for ${printer} even in four parts. Make it lower.`)
+  else if (need > Math.round(l.parts)) say.push(`The shade is too tall for ${printer} in ${l.parts === 1 ? 'one piece' : `${l.parts} parts`}. Print it in ${need} parts.`)
   return { plate: 2 * plate, rest: 0, bulbRoom, ok: !say.length, say }
 }
 
@@ -135,8 +149,8 @@ function slotted(R: number, r: number, w: number, n = 96) {
 }
 
 /** The foot plate, printed flat side down: for a ring frame a 45 degree cone first that seats in the ring, then the plate with the middle hole, screw holes and windows, then the collar that centres the shade, beside the socket or cup that holds the rod or holder. */
-function footPlate(d: Design, l: Lamp): Design {
-  const f = standFit(d, l), R = f.plate / 2, lh = d.print.lh, collar = inside(d, 0) - 0.4, mid = middle(l) / 2, holes = [circle(mid)]
+export function footPlate(s: Shade, l: Lamp): Design {
+  const f = standFit(s, l), R = f.plate / 2, lh = s.print.lh, collar = s.inner(0, 0) - 0.4, mid = middle(l) / 2, holes = [circle(mid)]
   if (l.join === 'plate') for (const s of [-1, 1]) holes.push(circle((l.screw + HOLE) / 2, 48, (s * l.spacing) / 2, 0))
   if (l.spider) {
     const hub = hubOf(l) + 4, rim = collar - SEAT.wall - 3, wide = 44 / rim, thin = 14 / rim
@@ -167,8 +181,45 @@ function footPlate(d: Design, l: Lamp): Design {
   }
   const base = defaultDesign()
   return {
-    ...base, name: `${d.name} foot plate${l.spider ? ' spider' : ''}`, section: 'lamp',
+    ...base, name: `${s.name} foot plate${l.spider ? ' spider' : ''}`, section: 'lamp',
     shape: { ...presetShape('cylinder'), width: 2 * R, height: stages[stages.length - 1].to, solid: { stages } },
-    color: { ...d.color, mode: 'solid' }, print: { ...d.print, loops: clamp(d.print.loops, 2, 4) },
+    color: { ...s.color, mode: 'solid' }, print: { ...s.print, loops: clamp(s.print.loops, 2, 4) },
   }
+}
+
+/** What is taken off the plug's outline so it slides into the next part's foot with about 0.3 mm to spare, mm: the lines lie a little outside the outline. */
+const PART_FIT = 0.7
+/** A standing shade in parts, from the foot up: each but the last ends in a plug the next slides over, so the joint sits in a course of the weave. None for one part or a pendant. */
+export function lampParts(d: Design, l: Lamp): Design[] | null {
+  const n = l.kind === 'pendant' ? 1 : clamp(Math.round(l.parts), 1, 4)
+  if (n < 2) return null
+  const H = d.shape.height
+  return Array.from({ length: n }, (_, i) => ({
+    ...d, name: `${d.name} part ${i + 1} of ${n}`,
+    shape: i === n - 1 ? { ...d.shape, height: H - (i * H) / n, win: { from: i / n, to: 1, whole: H, flip: false, plug: 0, rs: 0, ramp: 0 } } : plugged(d, i / n, ((i + 1) * H) / n, PART_FIT, true),
+  }))
+}
+/** The fewest parts each of which the printer can make. */
+export const partsNeeded = (d: Design) => partsFor(d.shape.height, PRINTERS[d.print.printer].bed[2] - 4)
+/** The pieces a design prints as, beside its fitted parts: a trophy's body and top, a tall lamp's parts, or the design itself. */
+export function printsAs(d: Design): Design[] {
+  const two = pieces(d)
+  return two ? [two.body, two.top] : (d.lamp && lampParts(d, d.lamp)) || [d]
+}
+
+/**
+ * A quick print that proves the foot plate's fits on the real metal, before the whole plate: a 3 mm disc with the M10 tube hole,
+ * two screw holes at the set width, and in the middle a shorter rod socket with its grub screw hole, all at the sizes set for this lamp. Under 30 minutes.
+ */
+export function fitTest(d: Design | Shade, l: Lamp): Design {
+  const rod = (l.join === 'socket' ? l.rod : ROD.socket) + HOLE, sock = rod / 2 + SEAT.sock, tube = (l.join === 'tube' ? l.rod : ROD.tube) + HOLE, screw = l.screw + HOLE
+  const tx = sock + 3 + tube / 2, sx = sock + 3 + screw / 2, R = Math.max(tx + tube / 2, Math.hypot(sx, screw) + screw / 2) + 4, thick = 3
+  const holes = [circle(rod / 2), circle(tube / 2, 64, -tx, 0), ...[-1, 1].map(s => circle(screw / 2, 48, sx, s * screw))]
+  const stages: Stage[] = [{ from: 0, to: thick, outer: circle(R), holes }]
+  const tall = 14, g = SEAT.grub / 2, at = thick + tall / 2, lh = d.print.lh, cuts = [thick, ...Array.from({ length: Math.ceil((2 * g) / lh) }, (_, i) => at - g + i * lh), at + g, thick + tall]
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const a = cuts[i], b = cuts[i + 1], dz = (a + b) / 2 - at, w = Math.abs(dz) < g ? Math.sqrt(g * g - dz * dz) : 0
+    stages.push({ from: a, to: b, ...(w > 0.2 ? { outer: slotted(sock, rod / 2, w), holes: [] } : { outer: circle(sock), holes: [circle(rod / 2)] }) })
+  }
+  return { ...defaultDesign(), name: `${d.name} fit test`, section: 'lamp', shape: { ...presetShape('cylinder'), width: 2 * R, height: thick + tall, solid: { stages } }, color: { ...d.color, mode: 'solid' }, print: { ...d.print, loops: 2 } }
 }

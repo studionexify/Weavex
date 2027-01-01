@@ -268,7 +268,7 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   hood: { label: 'Dome pendant', set: { pts: [1, 0.97, 0.9, 0.8, 0.68, 0.56, 0.46], height: 210, width: 205, open: true } },
   tulipshade: { label: 'Bell pendant', set: { pts: [1, 0.84, 0.72, 0.64, 0.58, 0.54, 0.48], height: 200, width: 200, open: true } },
   drum: { label: 'Drum pendant', set: { pts: [1, 1, 1, 1, 1, 0.97, 0.84], height: 190, width: 220, open: true } },
-  floorshade: { label: 'Floor column', set: { pts: [1, 0.96, 0.93, 0.92, 0.93, 0.96, 1], height: 420, width: 170, open: true } },
+  floorshade: { label: 'Floor column', set: { pts: [1, 0.96, 0.93, 0.92, 0.93, 0.96, 1], height: 250, width: 170, open: true } },
   barrel: { label: 'Lantern barrel', set: { pts: [0.86, 0.96, 1, 1, 1, 0.96, 0.86], height: 240, width: 190, open: true } },
   globe: { label: 'Open globe', set: { pts: [0.62, 0.9, 1, 1, 0.92, 0.74, 0.5], height: 230, width: 205, open: true } },
   spire: { label: 'Faceted spire', set: { pts: [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4], height: 240, width: 96, sides: 6, soft: 0.1, swing: 18, swingCount: 1.5 } },
@@ -455,8 +455,8 @@ export type LampKind = 'pendant' | 'table' | 'floor' | 'sconce' | 'lantern'
 /** How a standing lamp's foot plate meets the metal: an M10 tube and nuts, a rod or tube in a socket with a grub screw, a flat plate with screws, or a ring frame it sits in. */
 export type Join = 'tube' | 'socket' | 'plate' | 'ring'
 /** A lamp's fitted parts, sizes in mm. A pendant's shade hangs on a crown plate that goes in from its open foot; every other lamp's shade stands on a foot plate. */
-export interface Lamp { kind: LampKind; join: Join; /** Tube or rod width, holder base above the plate, screw width and spacing, ring frame width and its wire. */ rod: number; rise: number; screw: number; spacing: number; ring: number; wire: number; holder: string; mount: Mount; spider: boolean; skirt: number; body: number; length: number; nipple: number; cable: number; bulbD: number; bulbL: number; /** How far below the rim the crown plate rests. */ lip: number; thick: number }
-export const freshLamp = (): Lamp => ({ kind: 'pendant', join: 'tube', rod: 10, rise: 10, screw: 4, spacing: 60, ring: 240, wire: 5, holder: 'E27', mount: 'ring', spider: false, skirt: 40, body: 40, length: 60, nipple: 10, cable: 10, bulbD: 60, bulbL: 85, lip: 14, thick: 5 })
+export interface Lamp { kind: LampKind; join: Join; /** Tube or rod width, holder base above the plate, screw width and spacing, ring frame width and its wire. */ rod: number; rise: number; screw: number; spacing: number; ring: number; wire: number; /** A standing shade taller than the printer prints in this many parts, each sliding over a plug on the one below. */ parts: number; holder: string; mount: Mount; spider: boolean; skirt: number; body: number; length: number; nipple: number; cable: number; bulbD: number; bulbL: number; /** How far below the rim the crown plate rests. */ lip: number; thick: number }
+export const freshLamp = (): Lamp => ({ kind: 'pendant', join: 'tube', rod: 10, rise: 10, screw: 4, spacing: 60, ring: 240, wire: 5, parts: 1, holder: 'E27', mount: 'ring', spider: false, skirt: 40, body: 40, length: 60, nipple: 10, cable: 10, bulbD: 60, bulbL: 85, lip: 14, thick: 5 })
 
 /** What a candle holder holds. Sizes in mm; a taper is held by the neck and stands on the floor. */
 export type Insert = 'tealight' | 'votive' | 'pillar' | 'ledtea' | 'taper'

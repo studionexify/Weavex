@@ -125,7 +125,7 @@ function lampOf(l: any): Lamp | null {
   const f = freshLamp(), n = (k: keyof Lamp, a: number, b: number) => (typeof l[k] === 'number' && Number.isFinite(l[k]) ? clamp(l[k], a, b) : f[k] as number)
   return {
     kind: ['pendant', 'table', 'floor', 'sconce', 'lantern'].includes(l.kind) ? l.kind : f.kind, join: ['tube', 'socket', 'plate', 'ring'].includes(l.join) ? l.join : f.join,
-    rod: n('rod', 4, 60), rise: n('rise', 0, 150), screw: n('screw', 2, 10), spacing: n('spacing', 10, 300), ring: n('ring', 40, 500), wire: n('wire', 2, 20), holder: typeof l.holder === 'string' ? l.holder.slice(0, 8) : f.holder, mount: ['ring', 'nipple', 'snap'].includes(l.mount) ? l.mount : f.mount, spider: l.spider === true,
+    rod: n('rod', 4, 60), rise: n('rise', 0, 150), screw: n('screw', 2, 10), spacing: n('spacing', 10, 300), ring: n('ring', 40, 500), wire: n('wire', 2, 20), parts: Math.round(n('parts', 1, 4)), holder: typeof l.holder === 'string' ? l.holder.slice(0, 8) : f.holder, mount: ['ring', 'nipple', 'snap'].includes(l.mount) ? l.mount : f.mount, spider: l.spider === true,
     skirt: n('skirt', 10, 80), body: n('body', 10, 80), length: n('length', 5, 150), nipple: n('nipple', 4, 20), cable: n('cable', 3, 20), bulbD: n('bulbD', 0, 200), bulbL: n('bulbL', 0, 300), lip: n('lip', 3, 30), thick: n('thick', 3, 12),
   }
 }

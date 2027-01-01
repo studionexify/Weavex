@@ -623,7 +623,8 @@ function judge(d: Design, m: Facts, { seconds, drawn, slow, aside, primed, grams
   const warnings: Stats['warnings'] = [], stop = (text: string, printer?: true) => warnings.push({ level: 'stop', text, ...(printer && { printer }) }), care = (text: string) => warnings.push({ level: 'care', text })
   const w = m.box[2] - m.box[0], h = m.box[3] - m.box[1], [bw, bd, bh] = printer.bed
   if (w > bw - 6 || h > bd - 6) stop(`${Math.round(Math.max(w, h))} mm wide is too big for the ${printer.name} bed${m.tower ? ' with its purge tower' : ''}. Make it narrower.`, true)
-  if (m.top > bh - 4) stop(`${Math.round(m.top)} mm is too tall for the ${printer.name}. Its limit is ${bh - 4} mm.`, true)
+  // a lamp in parts is checked part by part, by the lamp's own fit
+  if (m.top > bh - 4 && !(d.lamp && d.lamp.kind !== 'pendant' && d.lamp.parts > 1 && !S.win)) stop(`${Math.round(m.top)} mm is too tall for the ${printer.name}. Its limit is ${bh - 4} mm.`, true)
   if (m.changes && !printer.multi && m.changes > 12) stop(`${m.changes} colour changes by hand is too many for the ${printer.name}. Use one colour or a few wide stripes.`, true)
   else if (m.changes && !printer.multi) care(`The ${printer.name} will pause ${m.changes === 1 ? 'once' : `${m.changes} times`} for you to swap the filament.`)
   if (m.slots > printer.slots && printer.multi) stop(`The ${printer.name} holds ${printer.slots} colours.`, true)

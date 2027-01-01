@@ -9,7 +9,7 @@ import { touched } from './engine/parts.ts'
 import { profile } from './engine/shape.ts'
 import { liner } from './engine/glass.ts'
 import { cups, seat } from './engine/candle.ts'
-import { crown } from './engine/lamp.ts'
+import { crown, fitTest, printsAs } from './engine/lamp.ts'
 import { pieces, plaqueDxf } from './engine/trophy.ts'
 import { surprise } from './engine/surprise.ts'
 import Engine from './engine/worker.ts?worker&inline'
@@ -207,7 +207,7 @@ function App({ onPart }: { onPart: () => void }) {
     await attempt(async () => {
       const now = dyed(current(), spoolsOf(current().print.printer)), two = pieces(now)
       if (part === 'plaque') return saveFiles('', { [`${fileName(now)}-plaque.dxf`]: plaqueDxf(now.shape.trophy!) })
-      const designs = part === 'container' ? [liner(now)] : part === 'seat' ? [seat(now, now.candle!)!] : part === 'crown' ? [crown(now, now.lamp!)] : part === 'test' ? [testPiece(now)] : part === 'extreme' ? [extremePiece(now)] : part === 'tilt' ? [tiltPiece(now)] : part ? [two![part]] : two ? [two.body, two.top] : [now], files: Record<string, string | Uint8Array> = {}
+      const designs = part === 'container' ? [liner(now)] : part === 'seat' ? [seat(now, now.candle!)!] : part === 'crown' ? [crown(now, now.lamp!)] : part === 'fit' ? [fitTest(now, now.lamp!)] : part === 'test' ? [testPiece(now)] : part === 'extreme' ? [extremePiece(now)] : part === 'tilt' ? [tiltPiece(now)] : part ? [two![part]] : printsAs(now), files: Record<string, string | Uint8Array> = {}
       for (const design of designs) {
         const a = await gcode(design)
         files[`${fileName(design)}.gcode${kind === '3mf' ? '.3mf' : ''}`] = kind === '3mf' ? to3mf(design, a.text, a.stats, await view.current!.photo()) : a.text
@@ -220,10 +220,10 @@ function App({ onPart }: { onPart: () => void }) {
   const send = async (print: boolean) => {
     setBusy(true)
     await attempt(async () => {
-      const now = dyed(current(), spoolsOf(current().print.printer)), two = pieces(now)
-      for (const [i, design] of (two ? [two.body, two.top] : [now]).entries()) await sendPrint(now.print.printer, `${fileName(design)}.gcode`, (await gcode(design)).text, print && !i)
-      setPrintTab('live'); return two
-    }, two => two ? print ? 'Both parts are sent. The body prints first.' : 'Both parts are sent.' : 'The print is on its way.')
+      const now = dyed(current(), spoolsOf(current().print.printer)), all = printsAs(now)
+      for (const [i, design] of all.entries()) await sendPrint(now.print.printer, `${fileName(design)}.gcode`, (await gcode(design)).text, print && !i)
+      setPrintTab('live'); return all.length
+    }, n => n > 1 ? print ? `All ${n} parts are sent. The first prints now.` : `All ${n} parts are sent.` : 'The print is on its way.')
     setBusy(false)
   }
   /** Every design in the library as G-code in one zip if there are several, a trophy's body and top as two files. */
@@ -232,8 +232,8 @@ function App({ onPart }: { onPart: () => void }) {
     await attempt(async () => {
       const files: Record<string, string> = {}
       for (const x of items) {
-        const now = dyed(x, spoolsOf(current().print.printer)), two = pieces(now)
-        for (const design of two ? [two.body, two.top] : [now]) files[`${fileName(design)}.gcode`] = (await gcode(design)).text
+        const now = dyed(x, spoolsOf(current().print.printer))
+        for (const design of printsAs(now)) files[`${fileName(design)}.gcode`] = (await gcode(design)).text
         if (now.shape.trophy?.plaque) files[`${fileName(now)}-plaque.dxf`] = plaqueDxf(now.shape.trophy)
       }
       return saveFiles(`weavex-batch-${new Date().toISOString().slice(0, 10)}-${Object.keys(files).length}`, files)

@@ -138,7 +138,7 @@ export function ShapeStep({ m, set, start = 'side' }: { m: Model; set: Set_; sta
       {m.rim.waves > 0 && <Slider label="Wave height" value={m.rim.wave} min={0} max={40} unit=" mm" onChange={wave => rim({ wave })} />}
       {m.kind === 'shade' && <><Slider label="Points along the edge" value={m.zig.count} min={0} max={48} onChange={count => zig({ count })} />
         {m.zig.count > 0 && <Slider label="Point height" value={m.zig.depth} min={2} max={20} unit=" mm" onChange={depth => zig({ depth })} />}
-        <Slider label="Lamp holder hole" value={m.socket} min={0} max={60} unit=" mm" onChange={socket => set({ socket })} /></>}
+        {m.lamp.kind === 'pendant' && <Slider label="Lamp holder hole" value={m.socket} min={0} max={60} unit=" mm" onChange={socket => set({ socket })} />}</>}
       <Title icon="base">Wall</Title>
       {m.kind !== 'shade' && m.wall === 'solid' && <Toggle label="Covered top" on={m.cover} onChange={cover => set({ cover })} />}
       {m.kind !== 'shade' && <><Title icon="base">Plinth</Title>

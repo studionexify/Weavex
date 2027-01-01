@@ -100,7 +100,7 @@ test('every ready design builds closed, standing up, within the bed', async () =
   for (const l of LOOKS) {
     const m = build(l.model, 2.5, 60_000)
     assert.equal(closed(m), 0, l.label); assert.ok(m.volume > 0, l.label); assert.equal(broken(m, rand, l.model.cover), '', l.label)
-    assert.ok(m.box.every(x => x <= 256), `${l.label} ${m.box}`)
+    assert.ok(m.box.every((x, i) => (i === 2 && l.model.kind === 'shade' && l.model.lamp.kind !== 'pendant' ? x / l.model.lamp.parts : x) <= 256), `${l.label} ${m.box}`)
     assert.ok(steepest(m) <= 57 || m.holes > 0, `${l.label} ${steepest(m)}`)
   }
 })

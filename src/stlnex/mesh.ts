@@ -151,7 +151,7 @@ export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
       for (let k = M + i; k < V; k += M) Ri[k] = Math.min(Ri[k], Ri[k - M] + s); for (let k = V - 2 * M + i; k >= 0; k -= M) Ri[k] = Math.min(Ri[k], Ri[k + M] + s) }
   }
   let mouth = Infinity; for (let k = 0; k < V; k++) if (Z[k] > H - solidEnd - 2 * cell) mouth = Math.min(mouth, Ri[k])
-  const hole = m.socket / 2, flange = shade && hole > 0 && mouth > hole + 2
+  const hole = m.lamp.kind === 'pendant' ? m.socket / 2 : 0, flange = shade && hole > 0 && mouth > hole + 2
   if (!skin) for (let i = 0; i < M; i++) { // the inside starts on top of the floor, or ends under the flange
     const base = Z[i], dz = (Z[N * M + i] - base) / N, squeeze = (z: number) => z < solidEnd ? floor + (z * (solidEnd - floor)) / solidEnd : z, col = Float32Array.from({ length: N + 1 }, (_, j) => Ri[j * M + i])
     for (let j = 0; j <= N; j++) {

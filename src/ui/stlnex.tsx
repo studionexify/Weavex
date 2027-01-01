@@ -9,6 +9,9 @@ import { dropDesign, keepSolid, useSolids } from '../library.ts'
 import { stl, threeMF } from '../stlnex/files.ts'
 import { onPlinth, plinthMesh } from '../stlnex/plinth.ts'
 import { BY_LABEL, LOOKS } from '../stlnex/looks.ts'
+import { fitTestMesh, footPlateMesh, shadeFromMesh, shadeParts } from '../stlnex/fitted.ts'
+import { LAMP_KINDS, standFit } from '../engine/lamp.ts'
+import { LampFields } from './steps.tsx'
 import { printed, printedMesh } from '../stlnex/photo.ts'
 import { type Display, type Side, MeshView } from '../stlnex/view.ts'
 import type { Mesh } from '../stlnex/mesh.ts'
@@ -18,9 +21,9 @@ import { RenderButton, useRender, useView } from './render.tsx'
 import { ColourStep, LayerStep, RemixStep, ShapeStep, type ShapeTab, SolidThumb, holed } from './solid.tsx'
 import { Gallery, Icon, type IconName, Pages, Tabs, Title, useKeys } from './bits.tsx'
 
-type Step = 'design' | 'shape' | 'deform' | 'texture' | 'colour' | 'plinth' | 'remix' | 'save'
+type Step = 'design' | 'shape' | 'deform' | 'texture' | 'colour' | 'plinth' | 'lamp' | 'remix' | 'save'
 /** The model tree, top to bottom: where the piece comes from, what builds it, and what is done with it. */
-const STEPS: [Step, string, IconName][] = [['design', 'Library', 'design'], ['shape', 'Shape', 'shape'], ['deform', 'Deform', 'form'], ['texture', 'Texture', 'pattern'], ['colour', 'Colour', 'colour'], ['plinth', 'Plinth', 'base'], ['remix', 'Variations', 'shuffle'], ['save', 'Export', 'save']]
+const STEPS: [Step, string, IconName][] = [['design', 'Library', 'design'], ['shape', 'Shape', 'shape'], ['deform', 'Deform', 'form'], ['texture', 'Texture', 'pattern'], ['colour', 'Colour', 'colour'], ['plinth', 'Plinth', 'base'], ['lamp', 'Lamp', 'sun'], ['remix', 'Variations', 'shuffle'], ['save', 'Export', 'save']]
 /** Display and view keys, the same in Gcodnex: 1 to 5 look from a side, 6 to 0 change how the piece is shown. */
 const DISPLAYS: [Display, string, IconName, string][] = [['colour', 'Colour', 'colour', '6'], ['clay', 'Clay', 'shape', '7'], ['slope', 'Overhang check', 'limit', '8'], ['section', 'Section', 'cut', '9'], ['wire', 'Wireframe', 'grid', '0']]
 const SIDES: [Side, string][] = [['home', '3D'], ['front', 'Front'], ['side', 'Side'], ['top', 'Top'], ['under', 'Under']]
@@ -73,13 +76,24 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
   const say = (s: string) => { setToast(s); setTimeout(() => setToast(t => t === s ? '' : t), 4000) }
   const render = useRender({ view, life, design: m, piece: () => ({ name: m.name, file: fileName(m) }), say }), photo = render.on
 
+  const stands = m.kind === 'shade' && m.lamp.kind !== 'pendant'
+  const fit = useMemo(() => (stands ? standFit(shadeFromMesh(m.name, mesh), m.lamp) : null), [mesh, stands, m.lamp]) // eslint-disable-line
+  const saveFit = () => attempt(async () => { const name = `${fileName(m)}-fit-test`; saveFiles(name, { [`${name}.stl`]: stl(fitTestMesh(shadeFromMesh(m.name, mesh), m.lamp), `${m.name} fit test`) }); return `Saved as ${name}.stl` })
   const save = (kind: 'stl' | '3mf') => {
     setBusy(kind === 'stl' ? 'Writing the STL…' : 'Writing the 3MF…')
     setTimeout(() => {
       try {
         const fine = build(m, holed(m) ? 0.5 : m.textures.length ? 0.6 : 0.8, 1_600_000), name = fileName(m)
-        const base = plinthMesh(m, 0.8, 400_000), more = base ? [{ mesh: base, name: `${m.name} plinth` }] : []
-        saveFiles(name, kind === 'stl' ? { [`${name}.stl`]: stl(fine, m.name), ...(base ? { [`${name}-plinth.stl`]: stl(base, `${m.name} plinth`) } : {}) } : { [`${name}.3mf`]: threeMF(fine, m.name, m.paint.colors, [128, 128], more) })
+        const base = plinthMesh(m, 0.8, 400_000), all = [{ mesh: fine, name: m.name, file: name }, ...(base ? [{ mesh: base, name: `${m.name} plinth`, file: `${name}-plinth` }] : [])]
+        if (stands) { // a standing lamp: its parts from the foot up, the sleeves that join them, and the foot plate
+          const shade = shadeFromMesh(m.name, fine), cut = shadeParts(shade, fine, m.lamp.parts), many = cut.parts.length > 1
+          all.length = 0
+          cut.parts.forEach((p, i) => all.push({ mesh: p, name: many ? `${m.name} part ${i + 1}` : m.name, file: many ? `${name}-part-${i + 1}` : name }))
+          cut.sleeves.forEach((p, i) => all.push({ mesh: p, name: `${m.name} sleeve ${i + 1}`, file: `${name}-sleeve-${i + 1}` }))
+          if (standFit(shade, m.lamp).ok) all.push({ mesh: footPlateMesh(shade, m.lamp), name: `${m.name} foot plate`, file: `${name}-foot-plate` })
+        }
+        const [first, ...more] = all
+        saveFiles(name, kind === 'stl' ? Object.fromEntries(all.map(o => [`${o.file}.stl`, stl(o.mesh, o.name)])) : { [`${name}.3mf`]: threeMF(first.mesh, first.name, m.paint.colors, [128, 128], more) })
         say(`Saved as ${name}.${kind}, ${Math.round(fine.tri.length / 3).toLocaleString()} triangles.`)
       } catch (e) { say(e instanceof Error ? e.message : String(e)) }
       setBusy('')
@@ -114,7 +128,7 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
   const summary: Record<Step, string> = {
     design: BY_LABEL.has(m.name) ? kind.label : `${kind.label}, your own`, shape: `${Math.round(m.width)} × ${Math.round(m.height)} mm`, deform: m.deforms.length ? `${m.deforms.filter(l => !l.off).length} of ${m.deforms.length} on` : 'None',
     texture: m.textures.length ? `${m.textures.filter(l => !l.off).length} of ${m.textures.length} on` : 'None', colour: PAINTS[P.mode], plinth: m.plinth.on ? `${{ 0: 'Round', 4: 'Square', 6: 'Six sides', 8: 'Eight sides' }[m.plinth.sides] ?? `${m.plinth.sides} sides`}, ${m.plinth.height} mm` : 'Off',
-    remix: 'Remix and blend', save: '3MF with colours, STL',
+    lamp: LAMP_KINDS.find(k => k.id === m.lamp.kind)!.label, remix: 'Remix and blend', save: '3MF with colours, STL',
   }
   const tris = Math.round(mesh.tri.length / 3)
 
@@ -183,6 +197,12 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
       {step === 'remix' && <RemixStep m={m} set={set} own={own} />}
       {step === 'shape' && <ShapeStep key={`shape ${sub.n}`} m={m} set={set} start={sub.tab} />}
       {step === 'plinth' && <ShapeStep key={`plinth ${sub.n}`} m={m} set={set} start="rim" />}
+      {step === 'lamp' && <Pages>
+        <Title icon="sun">Lamp</Title>
+        <LampFields l={m.lamp} set={x => set({ lamp: { ...m.lamp, ...x } })} crowns={false} />
+        {fit && <ul className="notes">{fit.say.length ? fit.say.map(t => <li key={t} className="stop">{t}</li>) : <li role="status">{`Foot plate ${Math.round(fit.plate)} mm. The bulb keeps ${Math.floor(fit.bulbRoom)} mm of air.`}</li>}</ul>}
+        {stands && <button className="soft" disabled={!!busy} onClick={saveFit}><Icon name="save" />Export fit test</button>}
+      </Pages>}
       {step === 'deform' && <LayerStep key={`deform ${sub.n}`} what="deform" m={m} set={set} say={say} start={sub.at} adding={sub.adding} />}
       {step === 'texture' && <LayerStep key={`texture ${sub.n}`} what="texture" m={m} set={set} say={say} start={sub.at} adding={sub.adding} />}
       {step === 'colour' && <ColourStep m={m} set={set} />}
@@ -197,7 +217,8 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
           {m.cover && m.wall === 'solid' && m.kind !== 'shade' && <li>Closed on top: inside, the hollow ends in a point no flatter than 50° under the lid, so the lid prints without supports.</li>}
           {m.plinth.on && m.kind !== 'shade' && <li>The plinth is a second object in the 3MF, and a second STL file.</li>}
           {[...m.deforms, ...m.textures].some(l => l.off) && <li>Hidden layers are left out of the files.</li>}
-          {mesh.flipped && <li>It prints upside down, standing on the flange for the lamp holder.</li>}
+          {mesh.flipped && !stands && <li>It prints upside down, standing on the flange for the lamp holder.</li>}
+          {stands && <li>{m.lamp.parts > 1 ? `The shade is cut into ${m.lamp.parts} parts, each printed upside down, joined by split sleeves that spring out inside both parts. ` : ''}The foot plate is a separate object, with the Nexify logo under it.</li>}
           <li>{mesh.logo ? 'The Nexify logo is sunk 0.6 mm into the underside.' : 'There is no flat underside here for the Nexify logo.'}</li>
           <li>The 3MF opens painted in Bambu Studio (checked), Orca Slicer and PrusaSlicer, with filament {[...new Set([P.a, ...(P.mode === "solid" ? [] : [P.b]), P.inside, ...(P.accent.mode === "solid" ? [] : [P.accent.c])].filter(x => x >= 0))].map(x => x + 1).join(', ')} in use.</li>
         </ul>
@@ -205,7 +226,7 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
     </aside>}
 
     {!photo && <footer role="tree" aria-label="Model">
-      {STEPS.filter(([id]) => id !== 'plinth' || m.kind !== 'shade').map(([id, label, icon]) => <div key={id} className={`node ${id === 'remix' ? 'tool' : ''}`}>
+      {STEPS.filter(([id]) => (id !== 'plinth' || m.kind !== 'shade') && (id !== 'lamp' || m.kind === 'shade')).map(([id, label, icon]) => <div key={id} className={`node ${id === 'remix' ? 'tool' : ''}`}>
         <button data-step={id} role="treeitem" aria-selected={id === step && sub.at === undefined && !sub.adding && (id !== 'shape' || !sub.tab)} aria-pressed={id === step} onClick={() => go(id)}>
           <Icon name={icon} /><span>{label}<small>{id === 'colour' ? <>{used.map(i => <i key={i} className="dot" style={{ background: P.colors[i] }} />)}{summary.colour}</> : summary[id]}</small></span></button>
         {id === 'shape' && (['form', 'turn', 'rim'] as const).map(t => <div key={t} className="sub" role="treeitem" aria-selected={step === 'shape' && sub.tab === t}>

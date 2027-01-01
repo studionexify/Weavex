@@ -61,6 +61,7 @@ export function sectionAt(m: Model, a: number, t = 0) {
 
 /** A mesh of the design with cells of about `cell` mm. More cells than `most` make the cells larger. It is always one closed solid: no gaps, no loose bits, no faces inside each other. */
 export function build(m: Model, cell = 1.6, most = 400_000): Mesh {
+  if ([...m.deforms, ...m.textures].some(l => l.off)) m = { ...m, deforms: m.deforms.filter(l => !l.off), textures: m.textures.filter(l => !l.off) } // a hidden layer is left out of the view and the files alike
   const S = baseShape(m), H = m.height, shade = m.kind === 'shade', skin = m.wall === 'skin' && !shade, covered = m.cover && !shade && !skin, P = m.paint, thick = m.thick, floor = Math.max(1.6, thick)
   const LEVELS = 512, radius = Float64Array.from({ length: LEVELS + 1 }, (_, q) => Math.max(profile(S, q / LEVELS), 1)), rMax = Math.max(...radius), rMean = radius.reduce((a, b) => a + b) / (LEVELS + 1)
   const around = TAU * rMean, out = rMax * (m.sides >= 3 ? 1 / Math.cos(Math.PI / m.sides) : 1) * Math.max(1, ...m.ring) + m.deforms.reduce((s, d) => s + Math.abs(d.amount), 0) + m.textures.reduce((s, d) => s + d.depth, 0)

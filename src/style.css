@@ -263,3 +263,59 @@ input,select{font-size:16px}.value input,.pick select{font-size:14px}
 .pad>canvas{width:min(100%,calc(100cqh - 6px))}.choice.kin{grid-template-columns:repeat(3,minmax(0,1fr))}.choice.kin button{padding:3px}.choice.kin :is(img,.thumbwait){width:100%;height:auto;max-height:none;aspect-ratio:1.1;object-fit:contain}
 @media(max-width:760px){.choice.kin{grid-template-columns:repeat(4,minmax(0,1fr))}.choice.kin button{min-height:0}.choice.kin :is(img,.thumbwait){height:min(76px,calc(50cqh - 16px));aspect-ratio:auto}}
 .kinds button[aria-pressed=true]:hover{color:var(--on-hot)}
+
+/* ── The application shell, 2027: one plum accent, a model tree on the left, properties on the right, the view in between ── */
+:root{--plum:light-dark(#7b2d6e,#e7a2d9);--on-plum:light-dark(#fff,#2a0f24);--ground:light-dark(#ebe5ea,#1d1519);--ground-hi:light-dark(#f8f4f7,#2b2026)}
+[data-step][data-step]{--hot:var(--plum);--on-hot:var(--on-plum)}
+body{background:radial-gradient(ellipse at 55% 38%,var(--ground-hi),var(--ground) 72%)}
+header{border-bottom:1px solid var(--line)}
+aside{box-shadow:none}
+.head>.icon{background:color-mix(in srgb,var(--plum) 14%,var(--card));color:var(--plum)}
+.head h2 small{margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px;box-shadow:0 0 0 1px #0002}
+
+/* the status bar: size, weight and the checks, always in sight */
+.solid .status{zoom:1;position:absolute;inset:auto 0 0 calc(var(--side)*var(--k));top:auto;max-width:none;height:28px;min-height:0;border-radius:0;border-top:1px solid var(--line);padding:0 14px;display:flex;align-items:center;gap:18px;font-size:12px;color:var(--quiet)}
+.solid .status span{white-space:nowrap}.solid .status .ok{color:light-dark(#1f7a4d,#7fd8a6);font-weight:600}.solid .status .ok::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px}
+.solid .status:hover{color:var(--ink)}
+.solid:not(.photo) .stage{bottom:28px}
+@media(min-width:761px){.solid.open.right .status{right:calc(var(--panel)*var(--k))}}
+
+/* the view's own toolbar: which side to look from, and how to show the piece */
+.viewbar{position:absolute;z-index:2;top:calc(var(--bar)*var(--k) + 10px);left:calc(var(--side)*var(--k));right:0;display:flex;justify-content:center;gap:8px;pointer-events:none}
+.seg{display:flex;gap:2px;padding:3px;background:var(--card);border:1px solid var(--line);border-radius:11px;box-shadow:0 2px 10px #35192c14;pointer-events:auto}
+.seg button{min-height:30px;padding:0 10px;font-size:12.5px;font-weight:600;color:var(--quiet);border-radius:8px;display:flex;align-items:center;gap:6px}.seg svg{width:17px;flex:none}
+.seg button:hover{background:var(--press);color:var(--ink)}.seg [aria-pressed=true]{background:var(--plum);color:var(--on-plum)}
+.legend{position:absolute;z-index:2;top:calc(var(--bar)*var(--k) + 56px);left:calc(var(--side)*var(--k));right:0;width:max-content;margin:auto;display:flex;align-items:center;gap:6px;padding:4px 12px;border-radius:9px;background:var(--card);font-size:12px;color:var(--ink)}
+.legend i{width:10px;height:10px;border-radius:3px;margin-left:6px}.legend .ok{background:#cfd8d2}.legend .near{background:#e8b04a}.legend .over{background:#d2452f}
+@media(min-width:761px){.solid.open.right :is(.viewbar,.legend){right:calc(var(--panel)*var(--k))}}
+
+/* the model tree: each part of the piece, what it is set to now, and its layers */
+.tree footer .node{display:contents}
+@media(min-width:1000px){
+.app.tree{--side:244px}
+.tree footer{display:block;overflow:auto;padding:8px;border-right:1px solid var(--line);scrollbar-width:thin}
+.tree footer .node{display:grid;gap:1px;margin-bottom:3px}
+.tree footer .node.tool{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}.tree footer .node.tool~.node.tool{margin-top:0;padding-top:0;border:0}
+.tree footer .node>button{grid-template-columns:22px 1fr;justify-items:start;align-items:center;gap:11px;height:auto;min-height:46px;padding:6px 10px;text-align:left;font-size:13.5px;font-weight:600;border-radius:10px;color:var(--ink)}
+.tree footer .node>button svg{color:var(--plum);width:21px;height:21px}
+.tree footer .node>button small{margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+.tree footer .node>button[aria-pressed=true]{background:color-mix(in srgb,var(--plum) 13%,var(--card));color:var(--ink)}.tree footer .node>button[aria-pressed=true] svg{color:var(--plum)}
+.tree footer .node>button[aria-selected=true]{box-shadow:inset 0 0 0 1.5px var(--plum)}
+.sub{display:flex;align-items:center;margin-left:43px;border-radius:8px}
+.sub>button:first-child{flex:1;display:flex;align-items:center;justify-content:space-between;gap:8px;height:auto;min-height:30px;padding:0 8px;font-size:12.5px;font-weight:500;text-align:left;color:var(--ink);border-radius:8px}
+.sub>button:first-child small{font-size:11.5px;white-space:nowrap}
+.sub[aria-selected=true]>button:first-child{background:color-mix(in srgb,var(--plum) 13%,var(--card));font-weight:600}
+.sub>button:hover,.tree footer .node>button:hover{background:var(--press)}
+.sub .eye{width:28px;min-height:28px;padding:0;color:var(--quiet)}.sub .eye svg{width:16px;height:16px;color:inherit}
+.sub.off>button:first-child{color:var(--quiet);text-decoration:line-through}
+.sub.add>button:first-child{justify-content:flex-start;color:var(--plum);font-weight:600}.sub.add svg{width:14px;height:14px;color:inherit}
+}
+@media(max-width:999px){.tree footer .sub,.tree footer small{display:none}}
+@media(max-width:760px){.tree footer .node.tool,.tree footer [data-step=plinth],.viewbar .seg:first-child,.solid .status span:nth-child(n+3){display:none}
+.viewbar{justify-content:flex-start;left:10px;top:calc(var(--bar)*var(--k) + 8px)}.solid .status{inset:calc(var(--bar)*var(--k)) auto auto 0;height:26px;border:0;border-radius:0 0 10px 0;background:color-mix(in srgb,var(--card) 88%,transparent)}.solid .viewbar{top:calc(var(--bar)*var(--k) + 34px)}.solid:not(.photo) .stage{bottom:calc(var(--foot)*var(--k))}.solid.open:not(.photo) .stage{bottom:calc(var(--tray) + var(--foot)*var(--k))}}
+.menus{flex:none}.menus>div>button{white-space:nowrap}
+@media(max-width:1279px){.seg [aria-label] span{display:none}}
+@media(max-width:760px){.solid nav :is([aria-label="Keep in My designs"],[aria-label=Redo]){display:none}.solid nav .go{padding:0 9px;margin-left:2px}.solid nav .go span,.solid nav .render span{display:none}.solid nav .render{padding:0 10px}.menus>div>button{padding:0 7px}header{gap:4px}}
+@media(max-width:760px){nav :is(.go,.render) span{display:none}nav .go{padding:0 9px!important;margin-left:2px!important}nav .render{padding:0 10px!important}nav [aria-label=Redo]{display:none}}
+:root{--hot:var(--plum);--on-hot:var(--on-plum)}

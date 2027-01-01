@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { type Design, PAINT, defaultDesign } from './engine/design.ts'
+import { type Design, PAINT, PATTERNS, SHAPES, STITCHES, defaultDesign } from './engine/design.ts'
 import { type Piece, type Shown, gather } from './engine/thin.ts'
 import type { Answer, Ask } from './engine/worker.ts'
 import { PRINTERS, dyed } from './engine/printers.ts'
@@ -108,7 +108,7 @@ function App({ onPart }: { onPart: () => void }) {
   const [printTab, setPrintTab] = useState<PrintTab>('save')
   const file = useRef<HTMLInputElement>(null)
   const tab = STEPS.find(x => x[0] === step)
-  const [wall, setWall] = useState<Wall>('parts'), [part, setPart] = useState(0), placing = !photo && step === 'pattern' && wall === 'parts', nth = STEPS.findIndex(x => x[0] === step), next = STEPS[nth + 1]
+  const [wall, setWall] = useState<Wall>('parts'), [part, setPart] = useState(0), placing = !photo && step === 'pattern' && wall === 'parts'
   const painting = !photo && step === 'pattern' && brush.on
 
   useEffect(() => {
@@ -275,7 +275,8 @@ function App({ onPart }: { onPart: () => void }) {
   const pick = (f: () => void) => () => { setMenu(''); f() }, bambu = PRINTERS[d.print.printer].flavor === 'bambu'
   const s = path?.stats, stop = s?.warnings.filter(w => w.level === 'stop').length ?? 0, layer = s ? Math.max(1, Math.round(upto * s.layers)) : 0
 
-  return <div className={`app ${photo ? 'open photo' : step ? 'open' : ''} ${photo || step === 'print' ? 'right' : ''} ${innerWidth / size < 370 ? 'narrow' : ''}`} style={{ '--k': size } as CSSProperties}>
+  const summary: Record<Step, string> = { design: d.name, shape: `${SHAPES[d.shape.preset]?.label ?? 'Own shape'}, ${Math.round(d.shape.width)} × ${Math.round(d.shape.height)} mm`, stitch: STITCHES.find(x => x[0] === d.stitch.type)?.[1] ?? '', pattern: PATTERNS.find(x => x[0] === d.pattern.type)?.[1] ?? 'None', colour: '', layers: d.bands.length ? `${d.bands.length} bands` : 'Whole piece', print: PRINTERS[d.print.printer].name }
+  return <div className={`app tree ${photo ? 'open photo' : step ? 'open' : ''} ${photo || step ? 'right' : ''} ${innerWidth / size < 370 ? 'narrow' : ''}`} style={{ '--k': size } as CSSProperties}>
     <div className="stage" ref={host} aria-label="3D view of the piece" role="img" />
     {render.picture}
     {fail && <p className="broken">{fail}</p>}
@@ -316,7 +317,7 @@ function App({ onPart }: { onPart: () => void }) {
 
     {render.panel}
     {!photo && tab && <aside key={step + String(resets)} data-step={step} aria-label={tab[1]}>
-      <div className="head"><Icon name={tab[0]} /><h2>{nth < 4 && <small>Step {nth + 1} of 4</small>}{tab[1]}</h2>
+      <div className="head"><Icon name={tab[0]} /><h2>{tab[1]}<small>{step === 'colour' ? (PRINTERS[d.print.printer].multi ? 'Filaments' : 'One colour') : summary[step!]}</small></h2>
         <button aria-label={`Reset ${tab[1]}`} title={`Reset ${tab[1]}`} onClick={reset}><Icon name="reset" /></button>
         <button aria-label="Close" title="Close" onClick={() => setStep(null)}><Icon name="close" /></button></div>
       {step === 'design' && <DesignStep d={d} say={say} onKeep={shelve} busy={busy} onBatch={batch} />}
@@ -326,7 +327,6 @@ function App({ onPart }: { onPart: () => void }) {
       {step === 'colour' && <ColorStep d={d} say={say} toLayers={() => setStep('layers')} />}
       {step === 'layers' && <LayersStep d={d} path={path} picked={band} pick={setBand} />}
       {step === 'print' && <PrintStep d={d} path={path} busy={busy} onSave={save} onSend={send} onPack={packUp} packing={packing} say={say} tab={printTab} setTab={setPrintTab} />}
-      <div className="walk">{nth > 0 && <button aria-label={`Back to ${STEPS[nth - 1][1]}`} onClick={() => setStep(STEPS[nth - 1][0])}><Icon name="down" />{STEPS[nth - 1][1]}</button>}{next && <button className="next" onClick={() => setStep(next[0])}>Next: {next[1]}<Icon name="down" /></button>}</div>
     </aside>}
 
     {!photo && <div className="rail">
@@ -334,7 +334,7 @@ function App({ onPart }: { onPart: () => void }) {
       <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
       <output>{layer}</output>
     </div>}
-    {!photo && <footer role="toolbar" aria-label="Steps">{STEPS.filter(x => x[0] !== 'print').map(([id, label], i) => <button key={id} className={id === 'layers' || (id === 'colour' && !PRINTERS[d.print.printer].multi) ? 'minor' : ''} data-step={id} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}>{i < 4 && <b>{i + 1}</b>}<Icon name={id} />{label}</button>)}</footer>}
+    {!photo && <footer role="tree" aria-label="Design">{STEPS.map(([id, label]) => <div key={id} className={`node ${id === 'print' ? 'tool' : ''}`}><button className={id === 'layers' || (id === 'colour' && !PRINTERS[d.print.printer].multi) ? 'minor' : ''} data-step={id} role="treeitem" aria-selected={id === step} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><Icon name={id} /><span>{label}<small>{id === 'colour' ? <>{[...new Set([d.color.a, d.color.b])].map(i => <i key={i} className="dot" style={{ background: d.color.palette[i] }} />)}{PRINTERS[d.print.printer].multi ? 'Filaments' : 'One colour'}</> : summary[id]}</small></span></button></div>)}</footer>}
     <p className="toast" role="status">{toast}</p>
   </div>
 }
@@ -342,6 +342,8 @@ function App({ onPart }: { onPart: () => void }) {
 function Root() {
   const [part, setPart] = useState(() => { try { return localStorage.getItem('weavex.part') === 'stlnex' ? 'stlnex' : 'gcodnex' } catch { return 'gcodnex' } })
   const flip = () => { const n = part === 'stlnex' ? 'gcodnex' : 'stlnex'; try { localStorage.setItem('weavex.part', n) } catch { /* kept for this visit only */ } setPart(n) }
-  return part === 'stlnex' ? <Stlnex onPart={flip} size={startSize()} /> : <App onPart={flip} />
+  const [size, setSize] = useState(startSize), sizes = sizesHere(), k = sizes.includes(size) ? size : sizes[sizes.length - 1]
+  useEffect(() => { try { localStorage.setItem(SIZE, String(size)) } catch { /* storage off or full */ } }, [size])
+  return part === 'stlnex' ? <Stlnex onPart={flip} size={k} setSize={setSize} sizes={sizes} /> : <App onPart={flip} />
 }
 createRoot(document.getElementById('root')!).render(<Root />)

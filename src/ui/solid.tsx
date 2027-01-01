@@ -82,8 +82,9 @@ export function RemixStep({ m, set, own }: { m: Model; set: Set_; own: { id: str
   </>
 }
 
-export function ShapeStep({ m, set }: { m: Model; set: Set_ }) {
-  const plinth = (x: Partial<Model['plinth']>) => set({ plinth: { ...m.plinth, ...x } }), [tab, setTab] = useState<'side' | 'form' | 'above' | 'turn' | 'rim'>('side'), S = m.section, sec = (x: Partial<Section>) => set({ section: { ...S, ...x } }), rim = (x: Partial<Model['rim']>) => set({ rim: { ...m.rim, ...x } }), zig = (x: Partial<Model['zig']>) => set({ zig: { ...m.zig, ...x } })
+export type ShapeTab = 'side' | 'form' | 'above' | 'turn' | 'rim'
+export function ShapeStep({ m, set, start = 'side' }: { m: Model; set: Set_; start?: ShapeTab }) {
+  const plinth = (x: Partial<Model['plinth']>) => set({ plinth: { ...m.plinth, ...x } }), [tab, setTab] = useState<ShapeTab>(start), S = m.section, sec = (x: Partial<Section>) => set({ section: { ...S, ...x } }), rim = (x: Partial<Model['rim']>) => set({ rim: { ...m.rim, ...x } }), zig = (x: Partial<Model['zig']>) => set({ zig: { ...m.zig, ...x } })
   const ring = Object.entries(RINGS).find(([, c]) => c.ring.join() === m.ring.join())?.[0] ?? null
   return <>
     <Tabs label="Shape" value={tab} onPick={setTab} options={[{ id: 'side', icon: 'shape', label: 'Side' }, { id: 'form', icon: 'form', label: 'Form' }, { id: 'above', icon: 'above', label: 'Drawn' }, { id: 'turn', icon: 'turn', label: 'Bend' }, { id: 'rim', icon: 'base', label: 'Edges' }]} />
@@ -162,8 +163,8 @@ const DEFORM_GROUPS: { label: string; items: DeformType[] }[] = [{ label: 'Geome
 const TEXTURE_GROUPS: { label: string; items: TextureType[] }[] = [{ label: 'Surface', items: ['drawn', 'knit', 'herring', 'basket', 'linen', 'bricks', 'waffle', 'studs', 'triangles', 'zigzag', 'wavy', 'ribs', 'grain', 'crackle', 'topo', 'fishscale'] }, { label: 'Holes and lace', items: ['lace', 'stars', 'diamondholes', 'honeycomb', 'dots'] }]
 
 /** Deforms or textures as layers: pick one, tune it, and say where it goes. */
-export function LayerStep({ what, m, set, say }: { what: 'deform' | 'texture'; m: Model; set: Set_; say: (s: string) => void }) {
-  const isD = what === 'deform', list: (Deform | Texture)[] = isD ? m.deforms : m.textures, [tab, setTab] = useState<'kind' | 'tune' | 'where'>('kind'), [at, setAt] = useState(0), [adding, setAdding] = useState(false)
+export function LayerStep({ what, m, set, say, start = 0, adding: add = false }: { what: 'deform' | 'texture'; m: Model; set: Set_; say: (s: string) => void; start?: number; adding?: boolean }) {
+  const isD = what === 'deform', list: (Deform | Texture)[] = isD ? m.deforms : m.textures, [tab, setTab] = useState<'kind' | 'tune' | 'where'>(add ? 'kind' : 'tune'), [at, setAt] = useState(start), [adding, setAdding] = useState(add)
   const i = Math.min(at, list.length - 1), L = list[i], save = (l: (Deform | Texture)[]) => set(isD ? { deforms: l as Deform[] } : { textures: l as Texture[] }), put = (x: Partial<Deform & Texture>) => save(list.map((l, k) => k === i ? { ...l, ...x } as Deform | Texture : l))
   const name = (l: Deform | Texture) => isD ? DEFORMS[l.type as DeformType] : TEXTURES[l.type as TextureType], art = (type: string): ReactNode => isD ? <DeformArt type={type as DeformType} /> : <TextureArt type={type as TextureType} />
   const take = (type: string) => {

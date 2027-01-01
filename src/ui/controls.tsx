@@ -2,7 +2,7 @@ import { type PointerEvent, type ReactNode, useId, useLayoutEffect, useRef, useS
 import { clamp } from '../engine/clamp.ts'
 
 const ICONS = {
-  find: 'M14 5a9 9 0 1 0 .1 0M21 21l7 7', tune: 'M5 10h11M24 10h3M20 6.500v7M5 22h3M16 22h11M12 18.500v7',
+  find: 'M14 5a9 9 0 1 0 .1 0M21 21l7 7', cube: 'M16 4l11 6v12l-11 6-11-6V10zM5 10l11 6 11-6M16 16v12', fit: 'M5 11V5h6M21 5h6v6M27 21v6h-6M11 27H5v-6', grid: 'M5 5h22v22H5zM12.300 5v22M19.700 5v22M5 12.300h22M5 19.700h22', hide: 'M4 16s4-8 12-8 12 8 12 8-4 8-12 8S4 16 4 16zM6 26L26 6', tune: 'M5 10h11M24 10h3M20 6.500v7M5 22h3M16 22h11M12 18.500v7',
   shape: 'M9 4h14l-3 7c6 4 7 14 1 17H11C5 25 6 15 12 11z', stitch: 'M3 21c4 0 3-11 7-11s3 11 7 11 3-11 7-11 3 11 6 11', pattern: 'M16 4l5 5-5 5-5-5zM9 11l5 5-5 5-5-5zM23 11l5 5-5 5-5-5zM16 18l5 5-5 5-5-5z',
   colour: 'M16 4c6 7 9 11 9 15a9 9 0 0 1-18 0c0-4 3-8 9-15z', layers: 'M16 4l12 6-12 6L4 10zM4 16l12 6 12-6M4 22l12 6 12-6', print: 'M6 27V5h20v22M3 27h26M13 5v5l3 3 3-3V5M11 27v-8h10v8',
   undo: 'M12 8 6 14l6 6M7 14h12a7 7 0 0 1 0 12h-4', redo: 'm20 8 6 6-6 6M25 14H13a7 7 0 0 0 0 12h4', dice: 'M7 7h18v18H7zM12 12h.1M20 12h.1M16 16h.1M12 20h.1M20 20h.1', dots: 'M8 16h.1M16 16h.1M24 16h.1', play: 'M11 7v18l14-9z', pause: 'M12 8v16M20 8v16',

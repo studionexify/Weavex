@@ -52,7 +52,7 @@ export interface Where { type: Place; at: number; size: number; soft: number; co
 export const BLENDS = { add: 'Add', over: 'On top', cut: 'Carve', times: 'Multiply' } as const
 export type Blend = keyof typeof BLENDS
 /** where: which part it covers. curve: how strong it is from foot to rim, 0..1; holes get smaller with it. */
-interface Layer { where: Where; curve: number[]; blend: Blend }
+interface Layer { where: Where; curve: number[]; blend: Blend; /** Hidden: kept in the design, left out of the piece. */ off?: boolean }
 export interface Deform extends Layer { type: DeformType; amount: number; count: number; up: number; turn: number; seed: number; holes: boolean }
 /** tile: a drawing of TILE x TILE heights 0..9, top row first. drop: every other column half a repeat lower. */
 export interface Texture extends Layer { type: TextureType; size: number; depth: number; holes: boolean; from: number; to: number; tile: string; drop: boolean }
@@ -111,8 +111,8 @@ const layer = <T extends Layer>(l: T): T => ({ ...l, where: whereFrom(l.where), 
 export function fromAny(x: any): Model {
   const f = freshModel(), m = like({ ...f, knots: null, deforms: null, textures: null } as any, { ...x, knots: null, deforms: null, textures: null }) as Model, list = (many: any, one: any): any[] => (Array.isArray(many) ? many : one ? [one] : []).slice(0, MOST_LAYERS)
   const k = x?.knots; m.knots = Array.isArray(k) && k.length > 2 && k.length < 60 && k.every((p, i) => Number.isFinite(p?.z) && p.r > 0 && p.r < 20 && (!i || p.z > k[i - 1].z)) && k[0].z === 0 && k[k.length - 1].z === 1 ? k.map(p => ({ z: p.z, r: p.r, line: !!p.line })) : null
-  m.deforms = list(x?.deforms, x?.deform).map(d => layer(like(freshDeform(), d))).filter(d => d.type in DEFORMS && d.type !== 'none')
-  m.textures = list(x?.textures, x?.texture).map(d => layer(like(freshTexture(), d))).filter(d => d.type in TEXTURES && d.type !== 'none')
+  m.deforms = list(x?.deforms, x?.deform).map(d => ({ ...layer(like(freshDeform(), d)), ...(d?.off === true && { off: true }) })).filter(d => d.type in DEFORMS && d.type !== 'none')
+  m.textures = list(x?.textures, x?.texture).map(d => ({ ...layer(like(freshTexture(), d)), ...(d?.off === true && { off: true }) })).filter(d => d.type in TEXTURES && d.type !== 'none')
   for (const d of m.textures) if (!/^[0-9]+$/.test(d.tile) || d.tile.length !== TILE * TILE) d.tile = freshTexture().tile
   if (!(m.paint.mode in PAINTS)) m.paint.mode = 'solid'
   const within = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))

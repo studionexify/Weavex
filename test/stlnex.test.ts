@@ -208,3 +208,10 @@ test('a plinth is its own closed block with a plate recess and the logo undernea
     assert.equal(model.match(/<object /g)!.length, 2); assert.equal(model.match(/<item /g)!.length, 2)
   }
 })
+
+test('a hidden layer is kept in the design but left out of the piece, and stays hidden after loading', () => {
+  const f = freshModel(), m: Model = { ...small(), deforms: [freshDeform({ type: 'spiral', amount: 4 })], textures: [freshTexture({ type: 'waffle' })] }
+  const hid = { ...m, deforms: m.deforms.map(d => ({ ...d, off: true })) }, bare = { ...m, deforms: [] }
+  assert.equal(build(hid, 2).volume, build(bare, 2).volume)
+  assert.equal(fromAny(JSON.parse(JSON.stringify(hid))).deforms[0].off, true); assert.equal(fromAny(JSON.parse(JSON.stringify(m))).deforms[0].off, undefined); void f
+})

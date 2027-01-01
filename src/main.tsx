@@ -269,7 +269,7 @@ function App({ onPart }: { onPart: () => void }) {
     if (photo && busy) return // the picture being saved must not change
     if ((e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox])')) return
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
-    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (mod && k === 's') { e.preventDefault(); shelve() } else if (mod && k === 'o') { e.preventDefault(); file.current!.click() } else if (k === 'escape') setMenu('')
+    if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (mod && k === 's') { e.preventDefault(); shelve() } else if (mod && k === 'o') { e.preventDefault(); file.current!.click() } else if (k === 'escape') { if (menu) setMenu(''); else setStep(null) } else if (!mod && !e.altKey && !e.shiftKey && ['1', '2', '3', '4'].includes(k)) { e.preventDefault(); view.current?.view((['home', 'side', 'top', 'under'] as const)[Number(k) - 1]) }
   })
   const fresh = () => { commit(inFilaments({ ...defaultDesign(), print: current().print })); setStep('design'); setBand(null); setPart(0); setUpto(1); setPhoto(false) }
   const pick = (f: () => void) => () => { setMenu(''); f() }, bambu = PRINTERS[d.print.printer].flavor === 'bambu'
@@ -295,7 +295,7 @@ function App({ onPart }: { onPart: () => void }) {
             <Item icon="dice" onClick={pick(() => roll())}>Surprise me</Item>
             <form onSubmit={e => { e.preventDefault(); const n = Number(new FormData(e.currentTarget).get('n')); if (n > 0) { roll(Math.floor(n)); setMenu('') } }}>
               <label htmlFor="design-number">Surprise number</label><input id="design-number" name="n" inputMode="numeric" placeholder="48213" /><button>Go</button></form></>}
-          {m === 'View' && <><div className="sides">{(['home', 'side', 'top', 'under'] as const).map(v => <button key={v} role="menuitem" onClick={pick(() => view.current?.view(v))}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}</div>
+          {m === 'View' && <><div className="sides">{(['home', 'side', 'top', 'under'] as const).map((v, i) => <button key={v} role="menuitem" title={`${{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]} (${i + 1})`} onClick={pick(() => view.current?.view(v))}>{{ home: '3D', side: 'Side', top: 'Top', under: 'Under' }[v]}</button>)}</div>
             <Item icon={playing ? 'pause' : 'play'} disabled={photo} onClick={pick(() => setPlaying(!playing))}>{playing ? 'Pause' : 'Watch it print'}</Item>
             <Item icon={step ? 'close' : 'tune'} disabled={photo} onClick={pick(() => setStep(step ? null : 'design'))}>{step ? 'Hide the panel' : 'Show the panel'}</Item>
             <Item icon="camera" disabled={photo && busy} onClick={pick(() => { setPhoto(false); setStep('print'); setPrintTab('live') })}>Printers</Item><hr />

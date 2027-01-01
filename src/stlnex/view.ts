@@ -19,16 +19,16 @@ export function geometry(m: Mesh, colors: string[]) {
 }
 
 const lit = (scene: THREE.Scene) => {
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x6a5560, 1.4))
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x5f636a, 1.4))
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-300, -500, 700); scene.add(key)
-  const rim = new THREE.DirectionalLight(0xffeedd, 0.9); rim.position.set(400, 500, 200); scene.add(rim)
+  const rim = new THREE.DirectionalLight(0xffffff, 0.9); rim.position.set(400, 500, 200); scene.add(rim)
 }
 const material = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide, flatShading: false })
 
 /** How the working view shows the piece: its paint, one clay colour, how steeply each face looks down, cut in half, or its triangles. */
 export type Display = 'colour' | 'clay' | 'slope' | 'section' | 'wire'
 export type Side = 'home' | 'front' | 'side' | 'top'
-const CLAY = new THREE.Color('#d9d2d6'), FINE = new THREE.Color('#cfd8d2'), NEAR = new THREE.Color('#e8b04a'), OVER = new THREE.Color('#d2452f')
+const CLAY = new THREE.Color('#c9ccd1'), FINE = new THREE.Color('#c6cad0'), NEAR = new THREE.Color('#e8b04a'), OVER = new THREE.Color('#d2452f')
 
 /** Each triangle coloured by how far it leans out over the layer below, as it stands on the printer (a shade shown hanging prints the other way up): grey up to 45°, amber to 55°, red past 55°. Flat undersides stand on the bed or the plinth and stay grey. */
 function slopes(g: THREE.BufferGeometry, flipped: boolean) {
@@ -48,10 +48,10 @@ const LINE = 0.45, LAYER = 0.2
 export class MeshView extends Stage {
   private shown = new THREE.Mesh(new THREE.BufferGeometry(), material()); private size = 0
   /** The inside of a cut, seen through the open half, and the triangles' edges. */
-  private inside = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x8a2f74, side: THREE.BackSide }))
-  private edges = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x35192c, wireframe: true, transparent: true, opacity: 0.18 }))
+  private inside = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x2757d6, side: THREE.BackSide }))
+  private edges = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x1c1f24, wireframe: true, transparent: true, opacity: 0.18 }))
   private cut = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); private mode: Display = 'colour'; private last: { m: Mesh; colors: string[] } | null = null
-  private plate = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 4, 96).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xfbf6fb, roughness: 0.9 }))
+  private plate = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 4, 96).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xeceef1, roughness: 0.9 }))
   private uniforms = { size: { value: new THREE.Vector2(LINE, LAYER) }, extra: { value: 0 }, colors: { value: [0, 1, 2, 3].map(() => new THREE.Color()) } }
   /** The piece for the studio, made when it is first asked for. */
   private make = (_whole: boolean): Mesh | null => null; private photos: { draft?: THREE.BufferGeometry; whole?: THREE.BufferGeometry } = {}

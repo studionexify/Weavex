@@ -37,9 +37,14 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
   useEffect(() => { const f = () => { fresh.current = true }; addEventListener('pointerdown', f, true); addEventListener('keydown', f, true); return () => { removeEventListener('pointerdown', f, true); removeEventListener('keydown', f, true) } }, [])
   const undo = () => { if (!past.length) return; setAhead([m, ...ahead]); setM(past[past.length - 1]); setPast(past.slice(0, -1)) }
   const redo = () => { if (!ahead.length) return; setPast([...past, m]); setM(ahead[0]); setAhead(ahead.slice(1)) }
+  // shortcuts: the usual ones with Ctrl or ⌘, and single keys for the view and the layers, as in other modelling tools
   useKeys(e => {
-    if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).matches?.('input:not([type=range]),textarea,select')) return
-    const k = e.key.toLowerCase(), f = k === 'z' ? (e.shiftKey ? redo : undo) : k === 'y' ? redo : null; if (f) { e.preventDefault(); f() }
+    if (render.busy || (e.target as HTMLElement).matches?.('input:not([type=range]):not([type=checkbox]),textarea,select')) return
+    const k = e.key.toLowerCase(), n = Number(e.key), mod = e.ctrlKey || e.metaKey
+    const f = mod ? ({ z: e.shiftKey ? redo : undo, y: redo, s: keep, e: () => go('save') } as Record<string, () => void>)[k]
+      : e.altKey || e.shiftKey ? undefined : n >= 1 && n <= 4 ? () => view.current?.look(SIDES[n - 1][0]) : n >= 5 && n <= 9 ? () => setShown(DISPLAYS[n - 5][0])
+      : ({ h: hideAt, d: () => go('deform', { adding: true }), t: () => go('texture', { adding: true }), r: roll, escape: () => menu ? setMenu('') : setStep(null) } as Record<string, () => void>)[k]
+    if (f) { e.preventDefault(); f() }
   })
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(m)) } catch { /* private mode: the design still works, it is only not kept */ } }, [m])
   const later = useDeferredValue(m), [still, setStill] = useState(m), fine = still === later // light while something moves, full once it rests
@@ -85,10 +90,12 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
     const list = what === 'deform' ? m.deforms : m.textures, key = what === 'deform' ? 'deforms' : 'textures'
     return <>{list.map((l, k) => <div key={k} className={`sub ${l.off ? 'off' : ''}`} role="treeitem" aria-selected={step === what && sub.at === k && !sub.adding}>
       <button onClick={() => go(what, { at: k })}>{what === 'deform' ? DEFORMS[l.type as keyof typeof DEFORMS] : TEXTURES[l.type as keyof typeof TEXTURES]}</button>
-      <button className="eye" aria-label={l.off ? 'Show this layer' : 'Hide this layer'} title={l.off ? 'Show' : 'Hide'} onClick={() => set({ [key]: list.map((x, j) => j === k ? { ...x, off: !x.off } : x) })}><Icon name={l.off ? 'hide' : 'eye'} /></button>
+      <button className="eye" aria-label={l.off ? 'Show this layer' : 'Hide this layer'} title={l.off ? 'Show (H)' : 'Hide (H)'} onClick={() => set({ [key]: list.map((x, j) => j === k ? { ...x, off: !x.off } : x) })}><Icon name={l.off ? 'hide' : 'eye'} /></button>
     </div>)}
       <div className="sub add" role="treeitem" aria-selected={step === what && !!sub.adding}><button onClick={() => go(what, { adding: true })}><Icon name="plus" />Add {what}</button></div></>
   }
+  /** Hides or shows the layer open in the properties panel. */
+  const hideAt = () => { const what = step === 'deform' ? 'deforms' : step === 'texture' ? 'textures' : null; if (!what) return; const list = m[what], k = Math.min(sub.at ?? 0, list.length - 1); if (k < 0 || sub.adding) return; set({ [what]: list.map((x, j) => j === k ? { ...x, off: !x.off } : x) }); say(`${list[k].off ? 'Showing' : 'Hiding'} that layer.`) }
   const used = [...new Set([P.a, ...(P.mode === 'solid' ? [] : [P.b]), ...(P.accent.mode === 'solid' ? [] : [P.accent.c])])]
   const summary: Record<Step, string> = {
     design: BY_LABEL.has(m.name) ? kind.label : `${kind.label}, your own`, shape: `${Math.round(m.width)} × ${Math.round(m.height)} mm`, deform: m.deforms.length ? `${m.deforms.filter(l => !l.off).length} of ${m.deforms.length} on` : 'None',
@@ -108,13 +115,13 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
       <div className="menus" role="menubar" aria-label="Menu">{(['File', 'Edit', 'View'] as const).map(w => <div key={w}>
         <button role="menuitem" aria-haspopup="menu" aria-expanded={menu === w} onClick={() => setMenu(menu === w ? '' : w)} onPointerEnter={e => { if (menu && e.pointerType === 'mouse') setMenu(w) }}>{w}</button>
         {menu === w && <div className="menu" role="menu" aria-label={w}>
-          {w === 'File' && <><Item icon="design" onClick={pick(() => go('design'))}>Open from the library</Item><Item icon="heart" onClick={pick(keep)}>Keep in My designs</Item><hr />
+          {w === 'File' && <><Item icon="design" onClick={pick(() => go('design'))}>Open from the library</Item><Item icon="heart" keys={`${MOD}S`} onClick={pick(keep)}>Keep in My designs</Item><Item icon="save" keys={`${MOD}E`} onClick={pick(() => go('save'))}>Export…</Item><hr />
             <Item icon="save" disabled={!!busy} onClick={pick(() => save('3mf'))}>Export 3MF with colours</Item><Item icon="save" disabled={!!busy} onClick={pick(() => save('stl'))}>Export STL</Item></>}
           {w === 'Edit' && <><Item icon="undo" keys={`${MOD}Z`} disabled={!past.length} onClick={pick(undo)}>Undo</Item><Item icon="redo" keys={`${MOD}Y`} disabled={!ahead.length} onClick={pick(redo)}>Redo</Item><hr />
-            <Item icon="plus" onClick={pick(() => go('deform', { adding: true }))}>Add a deform</Item><Item icon="plus" onClick={pick(() => go('texture', { adding: true }))}>Add a texture</Item><hr />
-            <Item icon="dice" disabled={!(step && step in PARTS)} onClick={pick(roll)}>{step && step in PARTS ? `Surprise me: ${tab![1].toLowerCase()}` : 'Surprise me'}</Item><Item icon="shuffle" onClick={pick(() => go('remix'))}>Variations</Item></>}
-          {w === 'View' && <><div className="sides">{SIDES.map(([v, label]) => <button key={v} role="menuitem" onClick={pick(() => view.current?.look(v))}>{label}</button>)}</div>
-            {DISPLAYS.map(([d, label, icon]) => <Item key={d} icon={icon} onClick={pick(() => setShown(d))}>{label}{shown === d ? ' ✓' : ''}</Item>)}<hr />
+            <Item icon="plus" keys="D" onClick={pick(() => go('deform', { adding: true }))}>Add a deform</Item><Item icon="plus" keys="T" onClick={pick(() => go('texture', { adding: true }))}>Add a texture</Item><Item icon="hide" keys="H" disabled={!(step === 'deform' || step === 'texture')} onClick={pick(hideAt)}>Hide or show this layer</Item><hr />
+            <Item icon="dice" keys="R" disabled={!(step && step in PARTS)} onClick={pick(roll)}>{step && step in PARTS ? `Surprise me: ${tab![1].toLowerCase()}` : 'Surprise me'}</Item><Item icon="shuffle" onClick={pick(() => go('remix'))}>Variations</Item></>}
+          {w === 'View' && <><div className="sides">{SIDES.map(([v, label], i) => <button key={v} role="menuitem" title={`${label} (${i + 1})`} onClick={pick(() => view.current?.look(v))}>{label}</button>)}</div>
+            {DISPLAYS.map(([d, label, icon], i) => <Item key={d} icon={icon} keys={String(i + 5)} onClick={pick(() => setShown(d))}>{label}{shown === d ? ' ✓' : ''}</Item>)}<hr />
             <Item icon={step ? 'close' : 'tune'} onClick={pick(() => setStep(step ? null : 'shape'))}>{step ? 'Hide properties' : 'Show properties'}</Item>
             <div className="scale" role="group" aria-label="Interface size"><span>Interface size</span>
               <button aria-label="Smaller interface" disabled={size === sizes[0]} onClick={() => setSize(sizes[sizes.indexOf(size) - 1])}>−</button><button aria-label="Normal size" onClick={() => setSize(1)}>{Math.round(size * 100)}%</button><button aria-label="Larger interface" disabled={size === sizes[sizes.length - 1]} onClick={() => setSize(sizes[sizes.indexOf(size) + 1])}>+</button></div></>}
@@ -131,8 +138,8 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
     {render.panel}
 
     {!photo && <div className="viewbar" role="toolbar" aria-label="View">
-      <div className="seg" role="group" aria-label="Look from">{SIDES.map(([v, label]) => <button key={v} onClick={() => view.current?.look(v)}>{v === 'home' ? <Icon name="cube" /> : null}{label}</button>)}</div>
-      <div className="seg" role="group" aria-label="Show as">{DISPLAYS.map(([d, label, icon]) => <button key={d} aria-pressed={shown === d} aria-label={label} title={label} onClick={() => setShown(d)}><Icon name={icon} /><span>{label === 'Overhang check' ? 'Overhang' : label}</span></button>)}</div>
+      <div className="seg" role="group" aria-label="Look from">{SIDES.map(([v, label], i) => <button key={v} title={`${label} view (${i + 1})`} onClick={() => view.current?.look(v)}>{v === 'home' ? <Icon name="cube" /> : null}{label}</button>)}</div>
+      <div className="seg" role="group" aria-label="Show as">{DISPLAYS.map(([d, label, icon]) => <button key={d} aria-pressed={shown === d} aria-label={label} title={`${label} (${DISPLAYS.findIndex(x => x[0] === d) + 5})`} onClick={() => setShown(d)}><Icon name={icon} /><span>{label === 'Overhang check' ? 'Overhang' : label}</span></button>)}</div>
     </div>}
     {!photo && shown === 'slope' && <p className="legend"><i className="ok" />Up to 45°<i className="near" />45–55°<i className="over" />Needs support</p>}
 

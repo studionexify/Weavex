@@ -34,7 +34,7 @@ const Map_ = memo(({ f }: { f: (a: number, v: number, t: number) => { d: number;
   useEffect(() => {
     const g = ref.current!.getContext('2d')!, W = 56, H = 50, img = g.createImageData(W, H), d = new Float32Array(W * H), o = new Float32Array(W * H); let lo = Infinity, hi = -Infinity
     for (let k = 0; k < W * H; k++) { const y = (H - Math.floor(k / W)) / H, r = f(((k % W) / W) * Math.PI, y * 70, y); d[k] = r.d; o[k] = r.open; lo = Math.min(lo, r.d); hi = Math.max(hi, r.d) }
-    for (let k = 0; k < W * H; k++) { const t = hi > lo ? (d[k] - lo) / (hi - lo) : 0.5, open = o[k] <= 0; img.data.set(open ? [70, 30, 70, 255] : [120 + 125 * t, 100 + 125 * t, 115 + 125 * t, 255], 4 * k) }
+    for (let k = 0; k < W * H; k++) { const t = hi > lo ? (d[k] - lo) / (hi - lo) : 0.5, open = o[k] <= 0; img.data.set(open ? [40, 44, 52, 255] : [112 + 128 * t, 116 + 128 * t, 124 + 128 * t, 255], 4 * k) }
     g.putImageData(img, 0, 0)
   })
   return <canvas ref={ref} width={56} height={50} className="lit" aria-hidden="true" />

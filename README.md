@@ -23,7 +23,7 @@ npm run build  # one self-contained dist/index.html
 | `glass.ts` | Room for a container inside, and the container as a printable design |
 | `candle.ts` | Candle holders: the glass or taper inside, 8 mm of air and PETG for a real flame, fitting the piece to it, and the seat ring |
 | `ui/graph.tsx` | The shape graph at the top of Shape: drag, add or take away outline points, set runs curved or straight, type sizes in mm. Saved as `shape.knots` and read by `knotAt` in `shape.ts` |
-| `lamp.ts` | Pendants: holder sizes (from Lumos), the crown plate or spider the open shade hangs on, and bulb and fit checks. Fitted parts print through the solid-part slicer in `path.ts` |
+| `lamp.ts` | Lamps: holder sizes (from Lumos); the crown plate or spider a pendant hangs on; the foot plate a table, floor, sconce or lantern shade stands on, with its join to the metal (M10 tube, rod socket and grub screw, flat plate and screws, ring frame); bulb and fit checks. Fitted parts print through the solid-part slicer in `path.ts` |
 | `trophy.ts` | A trophy's top printed by itself over a round plug, the room for weight, and the plaque as DXF. The plaque face and pocket are cut in `shape.ts` |
 | `design.ts` | What a design holds, and the libraries: shapes, stitches, `MOTIONS` (how columns travel) and patterns |
 | `path.ts` | The nozzle path, layer by layer, plus time, weight and warnings |

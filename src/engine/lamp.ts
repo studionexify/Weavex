@@ -1,4 +1,4 @@
-import { type Design, type Lamp, type Mount, type Stage, clamp, defaultDesign, presetShape } from './design.ts'
+import { type Design, type Join, type Lamp, type LampKind, type Mount, type Stage, clamp, defaultDesign, presetShape } from './design.ts'
 import { outlines } from './shape.ts'
 
 /** Nominal holder sizes in mm, from the Lumos holder library. Real parts vary by supplier, so every size can be changed. */
@@ -11,6 +11,18 @@ export type HolderId = keyof typeof HOLDERS
 export const MOUNTS: { id: Mount; label: string }[] = [
   { id: 'ring', label: 'Shade-ring clamp' }, { id: 'nipple', label: 'M10 nipple and nut' }, { id: 'snap', label: 'Snap cup' },
 ]
+export const LAMP_KINDS: { id: LampKind; label: string; join: Join }[] = [
+  { id: 'pendant', label: 'Pendant', join: 'tube' }, { id: 'table', label: 'Table or desk', join: 'tube' }, { id: 'floor', label: 'Floor', join: 'socket' },
+  { id: 'sconce', label: 'Wall sconce', join: 'plate' }, { id: 'lantern', label: 'Lantern', join: 'ring' },
+]
+export const JOINS: { id: Join; label: string }[] = [
+  { id: 'tube', label: 'M10 tube and nuts' }, { id: 'socket', label: 'Rod socket, grub screw' }, { id: 'plate', label: 'Flat plate, screws' }, { id: 'ring', label: 'Ring frame' },
+]
+/** Tube or rod width each join starts with, mm. */
+export const ROD: Record<Join, number> = { tube: 10, socket: 16, plate: 10, ring: 10 }
+/** The foot plate's collar that centres the shade, the socket that grips a rod, and its grub screw hole (M4, tapped by the screw). */
+const SEAT = { collar: 8, wall: 3, socket: 22, sock: 5, grub: 3.4 }
+
 /** FDM fits, as in Lumos: holes come out this much small, and a press fit squeezes by this much. */
 const HOLE = 0.2, SQUEEZE = 0.2
 /** Air an LED bulb keeps from the weave. */
@@ -40,7 +52,11 @@ function inside(d: Design, t: number) {
 
 export type LampFit = { plate: number; rest: number; bulbRoom: number; ok: boolean; say: string[] }
 /** How the crown plate meets this shade: it goes in from the open foot and rises until the narrowing top stops it, l.lip mm below the rim. The bulb hangs below it. */
-export function lampFit(d: Design, l: Lamp): LampFit {
+export const lampFit = (d: Design, l: Lamp): LampFit => (l.kind === 'pendant' ? pendantFit(d, l) : standFit(d, l))
+/** The part the shade hangs on or stands on: a pendant's crown plate, or every other lamp's foot plate. */
+export const crown = (d: Design, l: Lamp): Design => (l.kind === 'pendant' ? crownPlate(d, l) : footPlate(d, l))
+
+function pendantFit(d: Design, l: Lamp): LampFit {
   const H = d.shape.height, rest = H - l.lip, at = (z: number) => inside(d, clamp(z, 0, H) / H)
   const R = at(rest) - 0.3, say: string[] = [], hole = holeOf(l)
   let below = Infinity, bulbRoom = Infinity
@@ -61,8 +77,8 @@ export function lampFit(d: Design, l: Lamp): LampFit {
 const holeOf = (l: Lamp) => (l.mount === 'ring' ? l.skirt + HOLE : l.mount === 'nipple' ? l.nipple + HOLE : l.cable + HOLE)
 
 /** The crown plate: a disc that the holder fits through, with windows when it is a spider, and for a snap cup a ring that grips the holder's body. */
-export function crown(d: Design, l: Lamp): Design {
-  const R = lampFit(d, l).plate / 2, hole = holeOf(l) / 2, stages: Stage[] = []
+function crownPlate(d: Design, l: Lamp): Design {
+  const R = pendantFit(d, l).plate / 2, hole = holeOf(l) / 2, stages: Stage[] = []
   const holes = [circle(hole)]
   if (l.spider) {
     // three spokes; the first is wide enough to carry the logo, the others just strong
@@ -80,6 +96,78 @@ export function crown(d: Design, l: Lamp): Design {
   const b = defaultDesign()
   return {
     ...b, name: `${d.name} crown${l.spider ? ' spider' : ''}`, section: 'lamp',
+    shape: { ...presetShape('cylinder'), width: 2 * R, height: stages[stages.length - 1].to, solid: { stages } },
+    color: { ...d.color, mode: 'solid' }, print: { ...d.print, loops: clamp(d.print.loops, 2, 4) },
+  }
+}
+
+/** The hole the metal or the holder goes through: a standing lamp's tube or rod, else the holder's own fit. */
+const middle = (l: Lamp) => (l.join === 'tube' || l.join === 'socket' ? l.rod + HOLE : holeOf(l))
+/** How high the holder's top stands over the plate, where the bulb begins: on the tube or rod, in a cup or on a nipple, or through the plate with its ring screwed on top. */
+const holderTop = (l: Lamp) => (l.join === 'tube' || l.join === 'socket' ? l.rise + l.length : l.mount === 'ring' ? 15 : l.length)
+const footOuter = (d: Design) => { let r = 0; for (const o of outlines(d.shape, 0, 120)) for (let k = 0; k < o.length; k += 2) r = Math.max(r, Math.hypot(o[k], o[k + 1])); return r + d.print.lw / 2 }
+const hubOf = (l: Lamp) => (l.join === 'socket' ? middle(l) / 2 + SEAT.sock : l.join !== 'tube' && l.mount === 'snap' ? l.body / 2 + CUP.wall : middle(l) / 2 + 3)
+
+/** A standing lamp: the shade stands on the plate, round a collar that fits inside its foot, the holder points up, and the bulb sits inside the shade. */
+function standFit(d: Design, l: Lamp): LampFit {
+  const H = d.shape.height, at = (z: number) => inside(d, clamp(z, 0, H) / H), say: string[] = [], collar = at(0) - 0.4, hub = hubOf(l)
+  const plate = l.join === 'ring' ? l.ring / 2 + l.wire / 2 : footOuter(d) + 3
+  const b0 = holderTop(l), b1 = b0 + l.bulbL
+  let bulbRoom = Infinity
+  for (let i = 0; i <= 60; i++) { const z = b0 + ((b1 - b0) * i) / 60; bulbRoom = Math.min(bulbRoom, at(z) - l.bulbD / 2) }
+  if (bulbRoom < BULB_AIR) say.push(`The bulb comes within ${Math.max(0, Math.floor(bulbRoom))} mm of the weave. It needs ${BULB_AIR} mm of air: widen the shade or use a smaller bulb.`)
+  if (b1 > H - 5) say.push(`The bulb stands ${Math.ceil(b1 - H + 5)} mm too high and shows above the rim. Make the shade taller, lower the holder or use a shorter bulb.`)
+  if (collar - SEAT.wall < hub + 4) say.push('The shade\'s foot is too narrow for the collar and the hub. Widen the foot.')
+  if (l.join === 'ring') {
+    if (plate < footOuter(d) + 2) say.push(`The ring frame (${Math.round(l.ring)} mm) is smaller than the shade's foot. It needs at least ${Math.ceil(2 * (footOuter(d) + 2) - l.wire)} mm.`)
+    if (l.ring / 2 - l.wire / 2 - 0.5 < hub + 4) say.push('The ring frame is too small for the hub.')
+  }
+  if (l.join === 'plate' && (l.spacing / 2 - l.screw / 2 < hub + 2 || l.spacing / 2 + l.screw / 2 > collar - SEAT.wall - 2)) say.push(`The screws must sit between the hub and the collar: ${Math.ceil(2 * (hub + 2) + l.screw)} to ${Math.floor(2 * (collar - SEAT.wall - 2) - l.screw)} mm apart.`)
+  return { plate: 2 * plate, rest: 0, bulbRoom, ok: !say.length, say }
+}
+
+/** A ring with a slot through its wall at angle 0, for a grub screw: one outline, as the slot joins the bore to the outside. */
+function slotted(R: number, r: number, w: number, n = 96) {
+  const a = Math.asin(Math.min(0.99, w / R)), b = Math.asin(Math.min(0.99, w / r)), pts: number[] = []
+  for (let i = 0; i <= n; i++) { const t = a + ((2 * Math.PI - 2 * a) * i) / n; pts.push(R * Math.cos(t), R * Math.sin(t)) }
+  for (let i = 0; i <= n; i++) { const t = 2 * Math.PI - b - ((2 * Math.PI - 2 * b) * i) / n; pts.push(r * Math.cos(t), r * Math.sin(t)) }
+  return Float32Array.from(pts)
+}
+
+/** The foot plate, printed flat side down: for a ring frame a 45 degree cone first that seats in the ring, then the plate with the middle hole, screw holes and windows, then the collar that centres the shade, beside the socket or cup that holds the rod or holder. */
+function footPlate(d: Design, l: Lamp): Design {
+  const f = standFit(d, l), R = f.plate / 2, lh = d.print.lh, collar = inside(d, 0) - 0.4, mid = middle(l) / 2, holes = [circle(mid)]
+  if (l.join === 'plate') for (const s of [-1, 1]) holes.push(circle((l.screw + HOLE) / 2, 48, (s * l.spacing) / 2, 0))
+  if (l.spider) {
+    const hub = hubOf(l) + 4, rim = collar - SEAT.wall - 3, wide = 44 / rim, thin = 14 / rim
+    if (rim - hub > 12) for (let k = 0; k < 3; k++) holes.push(window(hub, rim, (k * 2 * Math.PI) / 3 + (k ? thin : wide) / 2, ((k + 1) * 2 * Math.PI) / 3 - (k === 2 ? wide : thin) / 2))
+  }
+  const stages: Stage[] = []
+  let z = 0
+  if (l.join === 'ring') {
+    const r0 = l.ring / 2 - l.wire / 2 - 0.5, n = Math.max(1, Math.ceil((R - r0) / lh))
+    for (let i = 0; i < n; i++, z += lh) stages.push({ from: z, to: z + lh, outer: circle(Math.min(R, r0 + (i + 1) * lh)), holes })
+  }
+  stages.push({ from: z, to: z + l.thick, outer: circle(R), holes }); z += l.thick
+  // above the plate: the collar, and in the middle the socket with its grub screw hole, or the cup
+  const centre = l.join === 'socket' ? { tall: SEAT.socket, R: mid + SEAT.sock } : l.join !== 'tube' && l.mount === 'snap' ? { tall: CUP.tall, R: l.body / 2 - SQUEEZE / 2 + CUP.wall } : null
+  const inner = l.join === 'socket' ? mid : l.body / 2 - SQUEEZE / 2, grubAt = z + SEAT.socket / 2, g = SEAT.grub / 2
+  const cuts = [z, z + SEAT.collar, ...(centre ? [z + centre.tall] : [])]
+  if (l.join === 'socket') for (let q = grubAt - g; q < grubAt + g; q += lh) cuts.push(q)
+  cuts.push(grubAt + g)
+  const at = [...new Set(cuts.map(c => Math.round(c * 1000) / 1000))].filter(c => c >= z).sort((a, b) => a - b)
+  for (let i = 0; i + 1 < at.length; i++) {
+    const a = at[i], b = at[i + 1], m = (a + b) / 2, pieces: { outer: Float32Array; holes: Float32Array[] }[] = []
+    if (m < z + SEAT.collar) pieces.push({ outer: circle(collar), holes: [circle(collar - SEAT.wall)] })
+    if (centre && m < z + centre.tall) {
+      const dz = m - grubAt, w = l.join === 'socket' && Math.abs(dz) < g ? Math.sqrt(g * g - dz * dz) : 0
+      pieces.push(w > 0.2 ? { outer: slotted(centre.R, inner, w), holes: [] } : { outer: circle(centre.R), holes: [circle(inner)] })
+    }
+    if (pieces.length) stages.push({ from: a, to: b, ...pieces[0], islands: pieces.slice(1) })
+  }
+  const base = defaultDesign()
+  return {
+    ...base, name: `${d.name} foot plate${l.spider ? ' spider' : ''}`, section: 'lamp',
     shape: { ...presetShape('cylinder'), width: 2 * R, height: stages[stages.length - 1].to, solid: { stages } },
     color: { ...d.color, mode: 'solid' }, print: { ...d.print, loops: clamp(d.print.loops, 2, 4) },
   }

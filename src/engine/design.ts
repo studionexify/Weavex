@@ -268,6 +268,8 @@ export const SHAPES: Record<string, { label: string; set: Partial<Shape> }> = {
   hood: { label: 'Dome pendant', set: { pts: [1, 0.97, 0.9, 0.8, 0.68, 0.56, 0.46], height: 210, width: 205, open: true } },
   tulipshade: { label: 'Bell pendant', set: { pts: [1, 0.84, 0.72, 0.64, 0.58, 0.54, 0.48], height: 200, width: 200, open: true } },
   drum: { label: 'Drum pendant', set: { pts: [1, 1, 1, 1, 1, 0.97, 0.84], height: 190, width: 220, open: true } },
+  floorshade: { label: 'Floor column', set: { pts: [1, 0.96, 0.93, 0.92, 0.93, 0.96, 1], height: 420, width: 170, open: true } },
+  barrel: { label: 'Lantern barrel', set: { pts: [0.86, 0.96, 1, 1, 1, 0.96, 0.86], height: 240, width: 190, open: true } },
   globe: { label: 'Open globe', set: { pts: [0.62, 0.9, 1, 1, 0.92, 0.74, 0.5], height: 230, width: 205, open: true } },
   spire: { label: 'Faceted spire', set: { pts: [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4], height: 240, width: 96, sides: 6, soft: 0.1, swing: 18, swingCount: 1.5 } },
   blossom: { label: 'Open flower', set: { pts: [0.4, 0.46, 0.52, 0.6, 0.72, 0.86, 1], height: 130, width: 165, lobes: 6, lobeDepth: 0.2, lobeFade: 1, lobeSharp: 0.2 } },
@@ -437,21 +439,24 @@ export const SHAPE_GROUPS = [
   { label: 'Trophy columns', items: ['monument', 'prism', 'blade', 'slab', 'helix'] },
   { label: 'Trophy cups and waists', items: ['pinch', 'crown', 'chalice', 'torch'] },
   { label: 'Trophy spires', items: ['flame', 'spire'] },
-  { label: 'Pendants', items: ['hood', 'tulipshade', 'drum', 'globe'] },
+  { label: 'Lamp shades', items: ['hood', 'tulipshade', 'drum', 'globe', 'floorshade', 'barrel'] },
   { label: 'Candle holders', items: ['storm', 'hurricane', 'votive', 'tealight', 'candlestick', 'sleeve', 'cluster', 'tier', 'bubbles', 'donuts', 'ruffle', 'squat', 'facet'] },
 ] as const
 /** A point of the side outline: z up the piece 0..1, r its width as a share of the piece's width, line when the way up to the next point is straight. */
 export interface Knot { z: number; r: number; line: boolean }
 
 /** One straight run of a solid part, from z to z mm: an outline and the holes through it, as x,y pairs. Each run must stand on the one below. */
-export interface Stage { from: number; to: number; outer: Float32Array; holes: Float32Array[] }
+export interface Stage { from: number; to: number; outer: Float32Array; holes: Float32Array[]; /** More separate pieces at the same height, each with its own holes. */ islands?: { outer: Float32Array; holes: Float32Array[] }[] }
 export interface Solid { stages: Stage[] }
 
 /** How the holder holds on: its own shade ring screwed down, an M10 tube and nuts, or a printed cup it presses into. */
 export type Mount = 'ring' | 'nipple' | 'snap'
-/** A lamp's fitted parts, sizes in mm. The shade hangs on a crown plate that goes in from its open foot. */
-export interface Lamp { kind: 'pendant'; holder: string; mount: Mount; spider: boolean; skirt: number; body: number; length: number; nipple: number; cable: number; bulbD: number; bulbL: number; /** How far below the rim the crown plate rests. */ lip: number; thick: number }
-export const freshLamp = (): Lamp => ({ kind: 'pendant', holder: 'E27', mount: 'ring', spider: false, skirt: 40, body: 40, length: 60, nipple: 10, cable: 10, bulbD: 60, bulbL: 85, lip: 14, thick: 5 })
+export type LampKind = 'pendant' | 'table' | 'floor' | 'sconce' | 'lantern'
+/** How a standing lamp's foot plate meets the metal: an M10 tube and nuts, a rod or tube in a socket with a grub screw, a flat plate with screws, or a ring frame it sits in. */
+export type Join = 'tube' | 'socket' | 'plate' | 'ring'
+/** A lamp's fitted parts, sizes in mm. A pendant's shade hangs on a crown plate that goes in from its open foot; every other lamp's shade stands on a foot plate. */
+export interface Lamp { kind: LampKind; join: Join; /** Tube or rod width, holder base above the plate, screw width and spacing, ring frame width and its wire. */ rod: number; rise: number; screw: number; spacing: number; ring: number; wire: number; holder: string; mount: Mount; spider: boolean; skirt: number; body: number; length: number; nipple: number; cable: number; bulbD: number; bulbL: number; /** How far below the rim the crown plate rests. */ lip: number; thick: number }
+export const freshLamp = (): Lamp => ({ kind: 'pendant', join: 'tube', rod: 10, rise: 10, screw: 4, spacing: 60, ring: 240, wire: 5, holder: 'E27', mount: 'ring', spider: false, skirt: 40, body: 40, length: 60, nipple: 10, cable: 10, bulbD: 60, bulbL: 85, lip: 14, thick: 5 })
 
 /** What a candle holder holds. Sizes in mm; a taper is held by the neck and stands on the floor. */
 export type Insert = 'tealight' | 'votive' | 'pillar' | 'ledtea' | 'taper'
@@ -472,14 +477,14 @@ export const freshCandle = (insert: Insert = 'votive', flame = true): Candle => 
 /** Which groups of base shapes each section offers. */
 const IN_SECTION: Record<Section, string[]> = {
   vase: ['Vases', 'Seen from above', 'Towers', 'Necks and legs'], planter: ['Pots and bowls', 'Seen from above', 'Necks and legs'], bowl: ['Pots and bowls'],
-  trophy: ['Trophy columns', 'Trophy cups and waists', 'Trophy spires', 'Towers'], lamp: ['Pendants', 'Lamps and figures', 'Vases'], candle: ['Candle holders', 'Pots and bowls', 'Vases'],
+  trophy: ['Trophy columns', 'Trophy cups and waists', 'Trophy spires', 'Towers'], lamp: ['Lamp shades', 'Lamps and figures', 'Vases'], candle: ['Candle holders', 'Pots and bowls', 'Vases'],
 }
 export const shapeGroups = (s: Section) => SHAPE_GROUPS.filter(g => IN_SECTION[s].includes(g.label))
 /** The section a base shape belongs to first. */
 export function sectionOf(preset: string): Section {
   if (['bowl', 'dish', 'saucer', 'pebble', 'blossom'].includes(preset)) return 'bowl'
   const g = SHAPE_GROUPS.find(g => (g.items as readonly string[]).includes(preset))?.label ?? ''
-  return g.startsWith('Trophy') ? 'trophy' : g === 'Candle holders' ? 'candle' : g === 'Pendants' ? 'lamp' : g === 'Pots and bowls' ? 'planter' : g === 'Lamps and figures' ? 'lamp' : 'vase'
+  return g.startsWith('Trophy') ? 'trophy' : g === 'Candle holders' ? 'candle' : g === 'Lamp shades' ? 'lamp' : g === 'Pots and bowls' ? 'planter' : g === 'Lamps and figures' ? 'lamp' : 'vase'
 }
 /** The same for raised patterns. */
 export const PUFF_GROUPS = [

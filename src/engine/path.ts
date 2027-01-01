@@ -689,13 +689,15 @@ function solidPart(d: Design, share: number, shares: number): Part {
     const z = top[j], here = z - lh / 2, st = stages.find(s => here >= s.from && here < s.to) ?? stages[stages.length - 1]
     // inside walls first, so the outside one is laid against them and stays true to size
     let outer = st.outer, holes = st.holes
-    const rings: Float32Array[] = []
-    for (let w = 0; w < walls; w++) { rings.push(offset(st.outer, -(w + 0.5) * lw), ...st.holes.map(h => offset(h, (w + 0.5) * lw))) }
-    for (const r of rings.reverse()) line(r, z, 1)
-    outer = offset(st.outer, -(walls - 0.5) * lw); holes = st.holes.map(h => offset(h, (walls - 0.5) * lw))
-    const logoHoles = j < 2 && st === base ? mark : []
-    for (const h of logoHoles) line(h, z, thinFlow)
-    fill(p, [outer, ...holes, ...logoHoles], [lw, ...holes.map(() => lw), ...logoHoles.map(() => thin)], z, lw, lh, j % 2 ? Math.PI / 4 : -Math.PI / 4, slot)
+    for (const piece of [st, ...(st.islands ?? [])]) {
+      const rings: Float32Array[] = []
+      for (let w = 0; w < walls; w++) { rings.push(offset(piece.outer, -(w + 0.5) * lw), ...piece.holes.map(h => offset(h, (w + 0.5) * lw))) }
+      for (const r of rings.reverse()) line(r, z, 1)
+      outer = offset(piece.outer, -(walls - 0.5) * lw); holes = piece.holes.map(h => offset(h, (walls - 0.5) * lw))
+      const logoHoles = j < 2 && piece === base ? mark : []
+      for (const h of logoHoles) line(h, z, thinFlow)
+      fill(p, [outer, ...holes, ...logoHoles], [lw, ...holes.map(() => lw), ...logoHoles.map(() => thin)], z, lw, lh, j % 2 ? Math.PI / 4 : -Math.PI / 4, slot)
+    }
   }
   layerStart[to] = p.n
   p.travel()

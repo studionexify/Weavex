@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { type Design, type Lamp, defaultDesign, freshLamp, presetShape } from '../src/engine/design.ts'
-import { crown, lampFit } from '../src/engine/lamp.ts'
+import { LAMP_KINDS, ROD, crown, lampFit } from '../src/engine/lamp.ts'
 import { TRAVEL, makePath, offset } from '../src/engine/path.ts'
 import { fromJSON, toJSON } from '../src/engine/project.ts'
 
@@ -50,4 +50,43 @@ test('a lamp comes back from a saved file just as it was', () => {
   const back = fromJSON(toJSON(d))
   assert.deepEqual(back.lamp, d.lamp)
   assert.equal(back.shape.open, true)
+})
+
+const standing = (preset: string, kind: Lamp['kind'], more: Partial<Lamp> = {}): Design => { const k = LAMP_KINDS.find(k => k.id === kind)!; return pendant(preset, { kind, join: k.join, rod: ROD[k.join], ...more }) }
+/** Every printed point, with the stage it belongs to, as the slicer laid it. */
+const laid = (c: Design, f: (x: number, y: number, z: number) => void) => { const t = makePath(c); for (let i = 0; i < t.count; i++) if (t.meta[4 * i + 2] !== TRAVEL) f(t.pos[3 * i], t.pos[3 * i + 1], t.pos[3 * i + 2]) }
+
+test('table, floor, sconce and lantern shades stand on a foot plate that fits their foot and the metal', () => {
+  for (const p of ['drum', 'floorshade', 'barrel', 'hood']) for (const { id } of LAMP_KINDS.slice(1)) for (const spider of [false, true]) {
+    const d = standing(p, id, { spider }), f = lampFit(d, d.lamp!), c = crown(d, d.lamp!)
+    assert.ok(f.ok, `${p} ${id}: ${f.say}`)
+    assert.deepEqual(makePath(c).stats.warnings.filter(w => w.level === 'stop').map(w => w.text), [], `${p} ${id}`)
+    assert.ok(makePath(c).stats.logo >= 30, `${p} ${id} logo`)
+  }
+})
+
+test('the foot plate holds the metal: a tube hole, a gripping socket with a grub screw, screw holes, and a cone that seats in the ring frame', () => {
+  const tube = crown(standing('drum', 'table'), standing('drum', 'table').lamp!).shape.solid!.stages[0]
+  assert.ok(Math.abs(Math.hypot(tube.holes[0][0], tube.holes[0][1]) * 2 - 10.2) < 0.05, 'M10 tube hole')
+  const d = standing('floorshade', 'floor'), st = crown(d, d.lamp!).shape.solid!.stages
+  assert.ok(st.some(s => !s.holes.length && s.from > d.lamp!.thick), 'the grub screw slot opens the socket wall')
+  const top = Math.max(...st.map(s => s.to)), plate = d.lamp!.thick
+  assert.ok(top >= plate + 22 - 0.01, `socket stands 22 mm: ${top}`)
+  let gripped = Infinity
+  laid(crown(d, d.lamp!), (x, y, z) => { if (z > plate + 1) gripped = Math.min(gripped, Math.hypot(x, y)) })
+  assert.ok(gripped > 8.1 && gripped < 8.6, `the rod clears the socket wall: ${gripped}`)
+  const s = standing('hood', 'sconce'), holes = crown(s, s.lamp!).shape.solid!.stages[0].holes
+  assert.equal(holes.length, 3, 'a cable hole and two screw holes')
+  const l = standing('barrel', 'lantern'), ls = crown(l, l.lamp!).shape.solid!.stages, lh = l.print.lh
+  const r0 = Math.hypot(ls[0].outer[0], ls[0].outer[1]), r1 = Math.hypot(ls[1].outer[0], ls[1].outer[1])
+  assert.ok(r1 - r0 <= lh + 0.01, 'the cone steps out no more than 45 degrees')
+  assert.ok(r0 < l.lamp!.ring / 2 - l.lamp!.wire / 2, 'the cone starts inside the ring')
+})
+
+test('a standing lamp refuses a bulb that shows over the rim, a ring frame smaller than the shade, and screws off the plate', () => {
+  assert.equal(lampFit(standing('drum', 'table', { bulbL: 170 }), { ...standing('drum', 'table', { bulbL: 170 }).lamp! }).ok, false)
+  const l = standing('barrel', 'lantern', { ring: 120 }); assert.equal(lampFit(l, l.lamp!).ok, false)
+  const s = standing('hood', 'sconce', { spacing: 190 }); assert.equal(lampFit(s, s.lamp!).ok, false)
+  const back = fromJSON(toJSON(standing('floorshade', 'floor', { rod: 19, rise: 30 })))
+  assert.deepEqual(back.lamp, standing('floorshade', 'floor', { rod: 19, rise: 30 }).lamp)
 })

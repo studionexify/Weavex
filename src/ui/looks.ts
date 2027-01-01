@@ -1,12 +1,13 @@
-import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type Trophy, type Insert, FLAME_SAFE, freshCandle, freshLamp, PATTERNS, PUFFS, SHAPES, STITCHES, defaultDesign, freshTrophy, presetShape, sectionOf } from '../engine/design.ts'
+import { type Color, type Design, type Part, type Pattern, type PatternType, type PuffType, type Shape, type Stitch, type Trophy, type Insert, type LampKind, FLAME_SAFE, freshCandle, freshLamp, PATTERNS, PUFFS, SHAPES, STITCHES, defaultDesign, freshTrophy, presetShape, sectionOf } from '../engine/design.ts'
 import { fitTo } from '../engine/candle.ts'
+import { LAMP_KINDS, ROD } from '../engine/lamp.ts'
 import { fitGlass } from '../engine/glass.ts'
 import { PARTS, PART_GROUPS, type PartKind, newPart } from '../engine/parts.ts'
 import { type Motif, story } from './pictures.ts'
 
 /** The container a design opens with: its flat sides, and full for one with a narrower base that fills more of the piece. */
 interface Hold { sides?: 4 | 6; full?: true }
-export interface Look { label: string; bands?: Design['bands']; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold; /** A candle holder, and what it holds. */ light?: Insert }
+export interface Look { label: string; bands?: Design['bands']; shape: Shape; stitch: Partial<Stitch>; pattern: Partial<Pattern>; color: Partial<Color>; cast?: Motif[]; glass?: Hold; /** A candle holder, and what it holds. */ light?: Insert; /** A lamp other than a pendant. */ lamp?: LampKind }
 const on = (preset: string, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), ...more })
 const puffy = (preset: string, puff: PuffType, more: Partial<Shape> = {}): Shape => ({ ...presetShape(preset), puff, ...PUFFS[puff].set, ...more })
 const pal = (a: string, b: string, c = '#2b2b30', d = '#e8b84a') => ({ palette: [a, b, c, d] })
@@ -70,11 +71,15 @@ export const LOOK_GROUPS: { label: string; by?: 'creators'; items: Look[] }[] = 
     { ...moves('Lilac ruffle', on('ruffle'), one('#a998d6'), { type: 'spike', count: 112, out: 1, sway: 2, swayCount: 3 }), light: 'tealight' },
     { ...ribs('Sage squat', on('squat'), two('#7f9a86', '#c9d4c4'), { out: 0.8, alt: 0.5 }), light: 'tealight' },
     { ...yarn('Plum facets', on('facet'), { type: 'gem', count: 96, out: 1.4, tall: 3, drift: 0.5 }, two('#4a2350', '#b07cb6')), light: 'pillar' } ] },
-  { label: 'Pendants', items: [
+  { label: 'Lamps', items: [
     moves('Honey hood', on('hood'), melt('#3d230c', '#9a5a1c', '#e09a3e', '#f9dca0'), { type: 'wave', count: 140, out: 1.4, cross: 8 }),
     yarn('Linen tulip', on('tulipshade'), { type: 'bead', count: 110, out: 1.2, tall: 2, drift: 0.5 }, one('#efe7d8'), { type: 'lace', size: 7 }),
     ribs('Ink drum', on('drum'), two('#1b1f33', '#c9a96a'), { out: 1, alt: 0.6 }),
-    moves('Coral globe', on('globe'), one('#e2765a'), { type: 'spike', count: 96, out: 1.8, sway: 4, swayCount: 2 }) ] },
+    moves('Coral globe', on('globe'), one('#e2765a'), { type: 'spike', count: 96, out: 1.8, sway: 4, swayCount: 2 }),
+    { ...yarn('Walnut desk lamp', on('drum', { height: 160, width: 170 }), { type: 'bead', count: 100, out: 1.2, tall: 2, drift: 0.5 }, two('#4a2e1c', '#d8c3a0')), lamp: 'table' },
+    { ...moves('Sand column', on('floorshade', { height: 250 }), one('#d9c7a6'), { type: 'wave', count: 130, out: 1.2, lift: 2, liftCount: 4 }), lamp: 'floor' },
+    { ...ribs('Terracotta sconce', on('hood', { height: 150, width: 160 }), one('#b85c38'), { out: 1, slant: 0.5 }), lamp: 'sconce' },
+    { ...yarn('Night lantern', on('barrel'), { type: 'bead', count: 96, out: 1.2, tall: 2, drift: 0.5 }, one('#f1e6cf'), { type: 'honeycomb', size: 8 }), lamp: 'lantern' } ] },
   { label: 'Candle holders', items: [
     { ...moves('Amber storm', on('storm'), melt('#3b1d0e', '#8a4a1c', '#d98a3a', '#f6c879'), { type: 'wave', count: 120, out: 1.6, cross: 6 }), light: 'pillar' },
     { ...ribs('Ivory hurricane', on('hurricane'), one('#efe6d6'), { out: 1.2, slant: 0.6 }), light: 'pillar' },
@@ -241,9 +246,9 @@ export const LOOK_GROUPS: { label: string; by?: 'creators'; items: Look[] }[] = 
 /** Everything on a ready design, in words, so that a search finds it. */
 export const about = ({ shape: S, stitch: T, pattern: P, glass }: Look) => [SHAPES[S.preset]?.label, ...S.parts.map(p => `${PARTS[p.kind][0]} ${PART_GROUPS.find(g => g.items.includes(p.kind))!.label}`), S.puff !== 'none' && PUFFS[S.puff].label, STITCHES.find(x => x[0] === T.type)?.[1], P.type !== 'all' && PATTERNS.find(x => x[0] === P.type)?.[1], glass && 'glass container inside'].filter(Boolean).join(' ')
 /** What a ready design is built on. No two may be the same. */
-export function idea({ shape: S, stitch: T, pattern: P, color: C, light }: Look) {
+export function idea({ shape: S, stitch: T, pattern: P, color: C, light, lamp }: Look) {
   if (S.trophy) return `trophy: ${S.preset}`
-  if (S.open) return `lamp: ${S.preset}`
+  if (S.open) return `lamp: ${lamp ?? 'pendant'} ${S.preset}`
   if (light) return `candle: ${S.preset} ${S.lobes} for ${light}`
   if (S.parts.length) return `on the wall: ${S.parts[0].kind}`
   if (S.puff !== 'none') return `raised: ${S.puff}`
@@ -261,7 +266,7 @@ export function openLook(l: Look, now: Design): Design {
   // a trophy's wall and floor are thick enough that it has no weak point
   if (l.shape.trophy) next.print = strong(next.print)
   if (l.glass) next.glass = fitGlass(next, l.glass.full)
-  if (l.shape.open) next.lamp = freshLamp()
+  if (l.shape.open) { const k = LAMP_KINDS.find(k => k.id === (l.lamp ?? 'pendant'))!; next.lamp = { ...freshLamp(), kind: k.id, join: k.join, rod: ROD[k.join] } }
   if (l.light) { const c = { ...freshCandle(l.light, FLAME_SAFE.includes(now.print.material)), cups: l.shape.preset === 'cluster' ? l.shape.lobes : 1 }; Object.assign(next, fitTo({ ...next, candle: c }, c)) }
   next.pattern.cast = l.cast ?? []
   if (l.cast) next.pattern.image = story(l.cast, next)

@@ -352,9 +352,18 @@ aside .sections [aria-pressed=true]{background:var(--hot)}
 .tree footer .node.tool{margin-top:14px;padding-top:3px;border-top:1px solid var(--line)}.tree footer .node.tool~.node.tool{margin-top:0;padding-top:3px;border-top:1px solid var(--line)}
 .tree footer .node.kids[aria-expanded=true]>.sub:first-of-type{margin-top:3px;padding-top:3px;border-top:1px solid var(--line);border-radius:0}
 .tree footer .node>.sub{margin-left:8px;margin-right:2px}
-.tree footer .twist{position:absolute;right:6px;top:10px;z-index:1;width:28px;height:28px;min-height:0;padding:0;border-radius:8px;color:var(--quiet);display:grid;place-items:center}
+.tree footer .node>.twist{position:absolute;right:6px;top:10px;z-index:1;width:28px;height:28px;min-height:0;padding:0;border-radius:8px;color:var(--quiet);display:grid;place-items:center}
 .tree footer .twist svg{width:16px;height:16px;color:inherit;transition:rotate .15s}.tree footer .node[aria-expanded=false] .twist svg{rotate:-90deg}
-.tree footer .twist:hover{background:var(--press);color:var(--ink)}
-.tree footer .node.kids>button{padding-right:38px}
+.tree footer .node>.twist:hover{background:var(--press);color:var(--ink)}
+.tree footer .node.kids>button[data-step]{padding-right:38px}
 }
 @media(max-width:999px){.tree footer .twist{display:none}}
+/* A step that differs from the design as opened shows a restore button that puts that step alone back */
+@media(min-width:1000px){
+.tree footer .node{position:relative}
+.tree footer .node>.restore{position:absolute;top:10px;right:6px;z-index:1;width:28px;height:28px;min-height:0;padding:0;border-radius:8px;display:grid;place-items:center;color:var(--plum);background:color-mix(in srgb,var(--plum) 10%,#fff)}
+.tree footer .restore svg{width:15px;height:15px;color:inherit}.tree footer .node>.restore:hover{background:var(--plum);color:#fff}
+.tree footer .node.kids>.restore{right:38px}
+.tree footer .node:has(>.restore)>button[data-step]{padding-right:38px}.tree footer .node.kids:has(>.restore)>button[data-step]{padding-right:70px}
+}
+@media(max-width:999px){.tree footer .restore{display:none}}

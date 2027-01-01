@@ -14,7 +14,7 @@ import { isRaised, isSingle } from '../engine/relief.ts'
 import { MOST_PARTS } from '../engine/project.ts'
 import { PARTS, PART_GROUPS, type PartKind, newPart, refit } from '../engine/parts.ts'
 import { PALETTES } from '../engine/surprise.ts'
-import { commit, patch, inFilaments, load, spoolsOf, useLoaded } from '../store.ts'
+import { commit, opened, patch, inFilaments, load, spoolsOf, useLoaded } from '../store.ts'
 import { type Kept, dropDesign, openKept, useLibrary } from '../library.ts'
 import { Choice, Gallery, Icon, Layers, More, moved, Pages, Pick, MotionArt, PartArt, PuffArt, ShapeArt, Slider, StitchArt, Tabs, Thumb, Title, Toggle, patternOption, Dye } from './bits.tsx'
 import { LOOK_GROUPS, about, openLook, strong } from './looks.ts'
@@ -218,7 +218,7 @@ function MyDesigns({ d, say, onKeep, busy, onBatch }: { d: Design; say: (s: stri
     <small>{KEPT_IN[place]}</small>
     {items.length > 1 && <button className="soft" disabled={busy} onClick={() => { try { onBatch(items.map(x => inFilaments(openKept(x, d)))) } catch (e) { say(e instanceof Error ? e.message : String(e)) } }}><Icon name="save" />{busy ? 'Writing the G-code…' : `Save all ${items.length} as G-code`}</button>}
     {!!items.length && <ul className="mine">{items.map(x => <li key={x.id}>
-      <button onClick={() => attempt(() => commit(inFilaments(openKept(x, d))))}><Thumb tint={tint} id={x.id} make={() => inFilaments(openKept(x, d))} /><span>{x.name}<small>{new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</small></span></button>
+      <button onClick={() => attempt(() => opened(inFilaments(openKept(x, d))))}><Thumb tint={tint} id={x.id} make={() => inFilaments(openKept(x, d))} /><span>{x.name}<small>{new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</small></span></button>
       <button className={sure === x.id ? 'sure' : ''} aria-label={sure === x.id ? `Tap again to remove ${x.name}` : `Remove ${x.name}`} onClick={() => drop(x)} onBlur={() => setSure('')}>{sure === x.id ? 'Remove?' : <Icon name="bin" />}</button></li>)}</ul>}
   </Pages>
 }
@@ -233,7 +233,7 @@ export function DesignStep({ d, say, onKeep, busy, onBatch }: { d: Design; say: 
   return <>
     <Tabs label="Which designs" value={own ? 'mine' : 'ready'} onPick={v => setOwn(v === 'mine')} options={[{ id: 'ready', icon: 'design', label: `Ready (${groups.reduce((n, g) => n + g.items.length, 0)})` }, { id: 'mine', icon: 'heart', label: `Mine (${mine.items.length})` }]} />
     {!own && <div className="kinds" role="group" aria-label="What you are making">{SECTIONS.map(x => <button key={x.id} aria-pressed={!made && x.id === d.section} onClick={() => { setMade(false); commit({ ...d, section: x.id }) }}>{x.label}</button>)}<button aria-pressed={made} onClick={() => setMade(true)}>Creators</button></div>}
-    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery key={made ? 'creators' : d.section} find dense all={made ? 'All creators' : `All ${kind.toLowerCase()}`} label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => commit(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
+    {own ? <MyDesigns d={d} say={say} onKeep={onKeep} busy={busy} onBatch={onBatch} /> : <Gallery key={made ? 'creators' : d.section} find dense all={made ? 'All creators' : `All ${kind.toLowerCase()}`} label="Ready designs" value={BY_NAME.has(d.name) ? d.name : null} groups={groups} every={ALL_LOOKS} words={id => about(BY_NAME.get(id)!)} options={id => ({ label: id, art: <Thumb tint={tint} id={id} make={() => inFilaments(openLook(BY_NAME.get(id)!, { ...PLAIN, print: { ...PLAIN.print, printer: d.print.printer } }))} /> })} onPick={id => opened(inFilaments(openLook(BY_NAME.get(id)!, d)))} />}
   </>
 }
 const FROM: { id: FromType; label: string }[] = [{ id: 'round', label: 'Round' }, { id: 'heart', label: 'Heart' }, { id: 'drop', label: 'Drop' }, { id: 'leaf', label: 'Leaf' }, { id: 'cross', label: 'Cross' }, { id: 'cloud', label: 'Cloud' }, { id: 'gear', label: 'Gear' }, { id: 'bean', label: 'Bean' }, { id: 'house', label: 'House' }]

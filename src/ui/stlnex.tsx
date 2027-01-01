@@ -12,6 +12,7 @@ import { BY_LABEL, LOOKS } from '../stlnex/looks.ts'
 import { fitTestMesh, footPlateMesh, shadeFromMesh, shadeParts } from '../stlnex/fitted.ts'
 import { LAMP_KINDS, standFit } from '../engine/lamp.ts'
 import { LampFields } from './steps.tsx'
+import { solidChanged, solidRestored } from './restore.ts'
 import { printed, printedMesh } from '../stlnex/photo.ts'
 import { type Display, type Side, MeshView } from '../stlnex/view.ts'
 import type { Mesh } from '../stlnex/mesh.ts'
@@ -39,6 +40,9 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
   const [step, setStep] = useState<Step | null>('design'), [sub, setSub] = useState<{ tab?: ShapeTab; at?: number; adding?: boolean; n: number }>({ n: 0 }), [menu, setMenu] = useState(''), [shown, setShown] = useState<Display>('colour'), [made, setMade] = useState(false), [busy, setBusy] = useState(''), [toast, setToast] = useState('')
   const { host, view, life, fail } = useView(x => new MeshView(x))
   // everything from one press to the next is one step back, a whole drag too
+  // the design as it was opened, which each step of the model tree can be put back to
+  const [origin, setOrigin] = useState<Model>(() => { try { const o = localStorage.getItem('stlnex.origin'); return o ? fromAny(JSON.parse(o)) : m } catch { return m } })
+  const open = (x: Model) => { set(x); setOrigin(x); try { localStorage.setItem('stlnex.origin', JSON.stringify(x)) } catch { /* storage off or full */ } }
   const fresh = useRef(true), set = (x: Partial<Model>) => { if (fresh.current) setPast([...past.slice(-60), m]); fresh.current = false; setAhead([]); setM({ ...m, ...x }) }
   useEffect(() => { const f = () => { fresh.current = true }; addEventListener('pointerdown', f, true); addEventListener('keydown', f, true); return () => { removeEventListener('pointerdown', f, true); removeEventListener('keydown', f, true) } }, [])
   const undo = () => { if (!past.length) return; setAhead([m, ...ahead]); setM(past[past.length - 1]); setPast(past.slice(0, -1)) }
@@ -187,14 +191,14 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
         <button className="soft" onClick={keep}><Icon name="plus" />Keep this design</button>
         <small>{KEPT_IN[shelf.place]}</small>
         {!!own.length && <ul className="mine">{own.map(x => <li key={x.id}>
-          <button onClick={() => set(x.model)}><SolidThumb m={x.model} /><span>{x.name}<small>{new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</small></span></button>
+          <button onClick={() => open(x.model)}><SolidThumb m={x.model} /><span>{x.name}<small>{new Date(x.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</small></span></button>
           <button className={sure === x.id ? 'sure' : ''} aria-label={sure === x.id ? `Tap again to remove ${x.name}` : `Remove ${x.name}`} onBlur={() => setSure('')} onClick={() => { if (sure !== x.id) return setSure(x.id); setSure(''); attempt(async () => { await dropDesign(x.id); return `${x.name} is removed.` }) }}>{sure === x.id ? 'Remove?' : <Icon name="bin" />}</button></li>)}</ul>}
       </Pages>}
       {step === 'design' && !mine && <>
-        <div className="kinds" style={{ gridTemplateColumns: 'repeat(3,1fr)' }} role="group" aria-label="What you are making">{KINDS.map(k => <button key={k.id} aria-pressed={!made && k.id === m.kind} onClick={() => { setMade(false); if (k.id !== m.kind) { const first = LOOKS.find(l => l.model.kind === k.id && !l.by); if (first) set(first.model); else set({ kind: k.id }) } }}>{k.label}</button>)}
+        <div className="kinds" style={{ gridTemplateColumns: 'repeat(3,1fr)' }} role="group" aria-label="What you are making">{KINDS.map(k => <button key={k.id} aria-pressed={!made && k.id === m.kind} onClick={() => { setMade(false); if (k.id !== m.kind) { const first = LOOKS.find(l => l.model.kind === k.id && !l.by); if (first) open(first.model); else set({ kind: k.id }) } }}>{k.label}</button>)}
           <button aria-pressed={made} onClick={() => setMade(true)}>Creators</button></div>
         <Gallery key={made ? 'creators' : m.kind} find dense all={made ? 'All creators' : `All ${kind.label.toLowerCase()}`} label="Ready designs" value={BY_LABEL.has(m.name) ? m.name : null} groups={groups}
-          options={id => ({ label: id, art: <SolidThumb m={BY_LABEL.get(id)!.model} /> })} onPick={id => set(BY_LABEL.get(id)!.model)} />
+          options={id => ({ label: id, art: <SolidThumb m={BY_LABEL.get(id)!.model} /> })} onPick={id => open(BY_LABEL.get(id)!.model)} />
       </>}
 
       {step === 'remix' && <RemixStep m={m} set={set} own={own} />}
@@ -230,6 +234,7 @@ export function Stlnex({ onPart, size, setSize, sizes }: { onPart: () => void; s
 
     {!photo && <footer role="tree" aria-label="Model">
       {STEPS.filter(([id]) => (id !== 'plinth' || m.kind !== 'shade') && (id !== 'lamp' || m.kind === 'shade')).map(([id, label, icon]) => { const kids = id === 'shape' || id === 'deform' || id === 'texture', open = kids && !folded.includes(id); return <div key={id} className={`node ${id === 'remix' ? 'tool' : ''} ${kids ? 'kids' : ''}`} aria-expanded={kids ? open : undefined}>
+        {solidChanged(id, m, origin) && <button className="restore" aria-label={`Restore ${label}`} title={`Restore ${label} as it was opened`} onClick={() => { set(solidRestored(id, m, origin)); say(`${label} is as it was opened. Undo brings your change back.`) }}><Icon name="reset" /></button>}
         {kids && <button className="twist" aria-label={open ? `Fold ${label}` : `Unfold ${label}`} title={open ? 'Fold' : 'Unfold'} onClick={() => fold(id)}><Icon name="down" /></button>}
         <button data-step={id} role="treeitem" aria-selected={id === step && sub.at === undefined && !sub.adding && (id !== 'shape' || !sub.tab)} aria-pressed={id === step} onClick={() => go(id)}>
           <Icon name={icon} /><span>{label}<small>{id === 'colour' ? <>{used.map(i => <i key={i} className="dot" style={{ background: P.colors[i] }} />)}{summary.colour}</> : summary[id]}</small></span></button>

@@ -20,7 +20,8 @@ import { unzip, saveFiles, savePack, saveProject, to3mf } from './export.ts'
 import { keepDesign } from './library.ts'
 import { sendPrint } from './link.ts'
 import { machine } from './machines/index.ts'
-import { canRedo, canUndo, commit, current, patch, redo, undo, useDesign, inFilaments, spoolsOf } from './store.ts'
+import { canRedo, canUndo, commit, current, opened, originOf, patch, redo, undo, useDesign, inFilaments, spoolsOf } from './store.ts'
+import { changed, restored } from './ui/restore.ts'
 import { type Brush, type PrintTab, type SavePart, ColorStep, DesignStep, LayersStep, PatternStep, PrintStep, ShapeStep, StitchStep, type Wall, clock, freshPrint, onShape } from './ui/steps.tsx'
 import { Icon, type IconName, useKeys } from './ui/bits.tsx'
 import { RenderButton, useRender, useView } from './ui/render.tsx'
@@ -257,7 +258,7 @@ function App({ onPart }: { onPart: () => void }) {
   const keep = () => attempt(() => saveProject(d, toJSON(d)), file => `Saved as ${file}.`)
   /** Puts a copy in the person's own library, and gives the open design the name it got there. */
   const shelve = () => attempt(async () => { const now = current(), x = await keepDesign(now); if (x.fresh && x.name !== now.name && current() === now) commit({ ...now, name: x.name }); return x }, x => x.fresh ? `${x.name} is in My designs.` : `This is already in My designs, as ${x.name}.`)
-  const open = async (f?: File) => { if (f) await attempt(async () => { commit(inFilaments(fromJSON(JSON.parse(await f.text())))) }, () => 'Design opened.') }
+  const open = async (f?: File) => { if (f) await attempt(async () => { opened(inFilaments(fromJSON(JSON.parse(await f.text())))) }, () => 'Design opened.') }
   /** Puts everything in the open tab back to its starting settings, as one step that can be undone. */
   const reset = () => {
     const now = current(), b = defaultDesign()
@@ -267,7 +268,7 @@ function App({ onPart }: { onPart: () => void }) {
     }[step!])
     setBrush({ ...brush, on: false }); setBand(null); setPart(0); setResets(resets + 1); say(`${tab![1]} is reset. Undo brings your settings back.`)
   }
-  const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { commit(inFilaments(surprise(n, current()))); setBand(null); setUpto(1) }
+  const roll = (n = 1000 + Math.floor(Math.random() * 99000)) => { opened(inFilaments(surprise(n, current()))); setBand(null); setUpto(1) }
   useEffect(() => { view.current?.display(photo ? 'colour' : look) }, [look, life, photo])
   useKeys(e => {
     if (photo && busy) return // the picture being saved must not change
@@ -275,7 +276,7 @@ function App({ onPart }: { onPart: () => void }) {
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
     if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() } else if (mod && k === 'y') { e.preventDefault(); redo() } else if (mod && k === 's') { e.preventDefault(); shelve() } else if (mod && k === 'o') { e.preventDefault(); file.current!.click() } else if (k === 'escape') { if (menu) setMenu(''); else setStep(null) } else if (!mod && !e.altKey && !e.shiftKey && VIEWS.some(x => x[2] === k)) { e.preventDefault(); view.current?.view(VIEWS.find(x => x[2] === k)![0]) } else if (!mod && !e.altKey && !e.shiftKey && SHOWS.some(x => x[3] === k)) { e.preventDefault(); setLook(SHOWS.find(x => x[3] === k)![0]) }
   })
-  const fresh = () => { commit(inFilaments({ ...defaultDesign(), print: current().print })); setStep('design'); setBand(null); setPart(0); setUpto(1); setPhoto(false) }
+  const fresh = () => { opened(inFilaments({ ...defaultDesign(), print: current().print })); setStep('design'); setBand(null); setPart(0); setUpto(1); setPhoto(false) }
   const pick = (f: () => void) => () => { setMenu(''); f() }, bambu = PRINTERS[d.print.printer].flavor === 'bambu'
   const s = path?.stats, stop = s?.warnings.filter(w => w.level === 'stop').length ?? 0, layer = s ? Math.max(1, Math.round(upto * s.layers)) : 0
 
@@ -343,7 +344,8 @@ function App({ onPart }: { onPart: () => void }) {
       <input type="range" id="layer-rail" aria-label="Show layers up to" aria-valuetext={`Layer ${layer}`} min={0} max={1} step={0.002} value={upto} onChange={e => { setPlaying(false); setUpto(Number(e.target.value)) }} />
       <output>{layer}</output>
     </div>}
-    {!photo && <footer role="tree" aria-label="Design">{STEPS.map(([id, label]) => <div key={id} className={`node ${id === 'print' ? 'tool' : ''}`}><button className={id === 'layers' || (id === 'colour' && !PRINTERS[d.print.printer].multi) ? 'minor' : ''} data-step={id} role="treeitem" aria-selected={id === step} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><Icon name={id} /><span>{label}<small>{id === 'colour' ? <>{[...new Set([d.color.a, d.color.b])].map(i => <i key={i} className="dot" style={{ background: d.color.palette[i] }} />)}{PRINTERS[d.print.printer].multi ? 'Filaments' : 'One colour'}</> : summary[id]}</small></span></button></div>)}</footer>}
+    {!photo && <footer role="tree" aria-label="Design">{STEPS.map(([id, label]) => <div key={id} className={`node ${id === 'print' ? 'tool' : ''}`}><button className={id === 'layers' || (id === 'colour' && !PRINTERS[d.print.printer].multi) ? 'minor' : ''} data-step={id} role="treeitem" aria-selected={id === step} aria-pressed={id === step} onClick={() => setStep(id === step ? null : id)}><Icon name={id} /><span>{label}<small>{id === 'colour' ? <>{[...new Set([d.color.a, d.color.b])].map(i => <i key={i} className="dot" style={{ background: d.color.palette[i] }} />)}{PRINTERS[d.print.printer].multi ? 'Filaments' : 'One colour'}</> : summary[id]}</small></span></button>
+      {changed(id, d, originOf()) && <button className="restore" aria-label={`Restore ${label}`} title={`Restore ${label} as it was opened`} onClick={() => { commit(restored(id, current(), originOf())); setResets(r => r + 1); say(`${label} is as it was opened. Undo brings your change back.`) }}><Icon name="reset" /></button>}</div>)}</footer>}
     <p className="toast" role="status">{toast}</p>
   </div>
 }

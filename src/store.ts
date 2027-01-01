@@ -17,7 +17,7 @@ export function readLoaded(text: unknown): Loaded {
   return out
 }
 
-const KEY = 'weavex.design', LOADED = 'weavex.filaments'
+const KEY = 'weavex.design', LOADED = 'weavex.filaments', ORIGIN = 'weavex.origin'
 const hot = (window as any).claude?.hot
 interface Moment { design: Design; loaded: Loaded }
 let design = defaultDesign(), loaded = readLoaded(null), past: Moment[] = [], future: Moment[] = [], lastKey = '', lastTime = 0, saveTimer = 0
@@ -29,6 +29,9 @@ try {
   if (kept) design = fromJSON(kept)
 } catch { /* nothing kept, or storage is off: start with the default */ }
 hot?.snapshot?.(() => ({ design: toJSON(design) }))
+/** The design as it was opened, which each step of the model tree can be put back to. */
+let origin = design
+try { const o = localStorage.getItem(ORIGIN); if (o) origin = fromJSON(JSON.parse(o)) } catch { /* none kept: the design as it loads */ }
 if (!Object.keys(loaded.by).length) { loaded = { at: 0, by: { [design.print.printer]: places(design) } }; keepLoaded() } // the first colours seen stay until the user changes them
 design = wear(design, spoolsOf(design.print.printer))
 
@@ -83,3 +86,10 @@ export const useDesign = () => useSyncExternalStore(subscribe, () => design)
 export const useLoaded = () => useSyncExternalStore(subscribe, () => loaded)
 export const canUndo = () => past.length > 0
 export const canRedo = () => future.length > 0
+
+/** Opens a design: a change like any other, and from now on what the steps of the model tree put back. */
+export function opened(next: Design) {
+  commit(next); origin = design
+  try { localStorage.setItem(ORIGIN, JSON.stringify(toJSON(origin))) } catch { /* storage off or full */ }
+}
+export const originOf = () => origin
